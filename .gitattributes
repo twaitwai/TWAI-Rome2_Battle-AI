@@ -1,0 +1,5 @@
+# PACK2: the vanilla game file lua_scripts/all_scripted.lua must stay byte for byte (CRLF, no conversion).
+twai_mod/code/twai_all_scripted.lua -text
+# TWO1 fix 29.11.: prompt files keep LF on checkout (test_twai_prompt2), no autocrlf conversion.
+twai_mod/code/strategy_*.md -text
+twai_mod/code/rules_*.md -text

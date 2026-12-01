@@ -1,0 +1,5 @@
+{
+  "player_colors": ["yellow", "orange", "gold", "amber"],
+  "ai_colors": ["red", "crimson", "maroon", "dark red"],
+  "mirror": false
+}

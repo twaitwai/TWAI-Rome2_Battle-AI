@@ -1,0 +1,126 @@
+time=1795038592
+clock=22:49:19
+event=PendingBattle
+pending_battle=ok
+pb.has_attacker=true
+pb.has_defender=true
+pb.is_active=true
+pb.ambush_battle=false
+pb.night_battle=false
+pb.naval_battle=false
+pb.seige_battle=false
+pb.siege_battle=-
+pb.battle_type=land_normal
+pb.attacker_is_stronger=true
+pb.percentage_of_attacker_killed=100
+pb.percentage_of_defender_killed=100
+pb.has_contested_garrison=false
+attacker.cqi=5
+attacker.get_forename=names_name_2147319505
+attacker.get_surname=names_name_2147328419
+attacker.rank=1
+attacker.age=25
+attacker.gravitas=-
+attacker.loyalty=-
+attacker.is_male=true
+attacker.has_military_force=true
+attacker.has_garrison_residence=false
+attacker.logical_position_x=346
+attacker.logical_position_y=350
+attacker.display_position_x=231.29164123535
+attacker.display_position_y=270.16012573242
+attacker.is_ambushing=false
+attacker.in_settlement=false
+attacker.in_port=false
+attacker.battles_fought=1
+attacker.battles_won=1
+attacker.number_of_traits=6
+attacker.body_guard_casulties=0
+attacker.authority=-
+attacker.cunning=-
+attacker.zeal=-
+attacker.command=-
+attacker.subterfuge=-
+attacker.influence=-
+attacker.faction=rom_rome
+attacker.region=emp_italia_cosentia
+attacker.units=9
+attacker.attr(authority)=-
+attacker.trait_points(authority)=0
+attacker.attr(cunning)=-
+attacker.trait_points(cunning)=0
+attacker.attr(zeal)=-
+attacker.trait_points(zeal)=0
+attacker.attr(character_attribute_authority)=-
+attacker.trait_points(character_attribute_authority)=0
+attacker.attr(character_attribute_cunning)=-
+attacker.trait_points(character_attribute_cunning)=0
+attacker.attr(character_attribute_zeal)=-
+attacker.trait_points(character_attribute_zeal)=0
+defender.cqi=164
+defender.get_forename=names_name_2147321390
+defender.get_surname=
+defender.rank=2
+defender.age=40
+defender.gravitas=-
+defender.loyalty=-
+defender.is_male=true
+defender.has_military_force=true
+defender.has_garrison_residence=false
+defender.logical_position_x=346
+defender.logical_position_y=352
+defender.display_position_x=231.29164123535
+defender.display_position_y=271.70388793945
+defender.is_ambushing=false
+defender.in_settlement=false
+defender.in_port=false
+defender.battles_fought=1
+defender.battles_won=0
+defender.number_of_traits=6
+defender.body_guard_casulties=0
+defender.authority=-
+defender.cunning=-
+defender.zeal=-
+defender.command=-
+defender.subterfuge=-
+defender.influence=-
+defender.faction=rom_epirus
+defender.region=emp_italia_cosentia
+defender.units=3
+defender.attr(authority)=-
+defender.trait_points(authority)=0
+defender.attr(cunning)=-
+defender.trait_points(cunning)=0
+defender.attr(zeal)=-
+defender.trait_points(zeal)=0
+defender.attr(character_attribute_authority)=-
+defender.trait_points(character_attribute_authority)=0
+defender.attr(character_attribute_cunning)=-
+defender.trait_points(character_attribute_cunning)=0
+defender.attr(character_attribute_zeal)=-
+defender.trait_points(character_attribute_zeal)=0
+attacker.skill=general_background_roman_public_harmony
+attacker.probe(has_skill)=hits 1, no 370, errors 0, other 0 of 371
+attacker.trait=dei_changing_trait_brawler level=2 points=2
+attacker.trait=dei_changing_trait_commander level=2 points=2
+attacker.trait=dei_changing_trait_scholar level=3 points=3
+attacker.trait=r2_faction_leader_republic_default level=1 points=1
+attacker.trait=r2_sp_trait_all_background_philosopher_civ level=1 points=1
+attacker.trait=r2_sp_trait_greco_roman_humors_phlegm level=1 points=1
+attacker.probe(has_trait)=hits 6, no 695, errors 0, other 0 of 701
+attacker.probe(has_ancillary)=hits 0, no 194, errors 0, other 0 of 194
+defender.skill=general_background_non_roman_public_freedom
+defender.skill=general_skilled_tactician_1
+defender.skill=general_skilled_tactician_2_effective_ambusher
+defender.probe(has_skill)=hits 3, no 368, errors 0, other 0 of 371
+defender.trait=dei_changing_trait_brawler level=2 points=2
+defender.trait=dei_changing_trait_commander level=5 points=5
+defender.trait=dei_changing_trait_scholar level=2 points=2
+defender.trait=r2_faction_leader_kingdom_basileus level=1 points=1
+defender.trait=r2_sp_trait_all_strategist_civ level=1 points=1
+defender.trait=r2_sp_trait_greco_roman_humors_yellow_bile level=1 points=1
+defender.probe(has_trait)=hits 6, no 695, errors 0, other 0 of 701
+defender.probe(has_ancillary)=hits 0, no 194, errors 0, other 0 of 194
+context_character=none
+player_faction=rom_rome
+end

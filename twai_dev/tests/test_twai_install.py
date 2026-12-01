@@ -1,0 +1,89 @@
+"""test_twai_install.py - the setup tool twai_mod\\start\\twai_install.py (requirements parser, pack copy, map check,
+checks with a fake game folder; no pip call, no map dump). Start: python twai_dev\\tests\\test_twai_install.py"""
+import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import os
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_twaipath.TESTS)), "twai_mod", "start"))
+import twai_install as TI   # noqa: E402
+
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  " + str(info)))
+    if not ok:
+        fails.append(name)
+
+
+def rows_of(*a, **k):
+    return {item: (ok, req) for item, ok, req, _h in TI.checks(*a, **k)}
+
+
+reqs = TI.read_requirements(TI.REQ)
+names = dict(reqs)
+check("requirements.txt lists the packages", {"pillow", "numpy", "opencv-python", "dxcam", "mss"} <= set(names), names)
+check("import names from the comments", names.get("pillow") == "PIL" and names.get("opencv-python") == "cv2", names)
+check("the map dump tool is where the installer looks", os.path.isfile(TI.MAPDUMP), TI.MAPDUMP)
+with tempfile.TemporaryDirectory() as tmp:
+    rf = os.path.join(tmp, "req.txt")
+    with open(rf, "w", encoding="utf-8") as f:
+        f.write("# comment only\n\nfoo   # import: bar  what for\nbaz\n")
+    r = TI.read_requirements(rf)
+    check("parser: comment lines skipped, default import name", r == [("foo", "bar"), ("baz", "baz")], r)
+
+    game = os.path.join(tmp, "Rome2")
+    os.makedirs(os.path.join(game, "data"))
+    kart = os.path.join(tmp, "karten")
+    rows = rows_of(game, have=lambda m: True, which=lambda x: None, reqs=reqs, version=(3, 12), karten=kart)
+    check("python 3.12 ok", rows["Python 3.12 (need 3.10 or newer)"] == (True, True), rows)
+    check("game folder found", rows["Game folder"][0] is True)
+    check("pack missing is a required miss", rows["Pack data\\%s" % TI.PACK] == (False, True))
+    check("no maps: city required, field optional", rows["City maps twai_karten"] == (False, True)
+          and rows["Field battle tiles (development)"] == (False, False))
+    check("claude missing is optional", rows["Claude Code (levels 2 and 3 only)"] == (False, False))
+
+    # pack copy: newest source first, copied once, never overwritten
+    src_dir = os.path.join(tmp, "twai")
+    os.makedirs(os.path.join(src_dir, "twai_mod", "pack"))
+    old, new = os.path.join(src_dir, "twai_mod", "pack", TI.PACK), os.path.join(src_dir, TI.PACK)
+    with open(old, "wb") as f:
+        f.write(b"old")
+    with open(new, "wb") as f:
+        f.write(b"new")
+    os.utime(old, (time.time() - 3600, time.time() - 3600))
+    srcs = TI.pack_sources(root=src_dir, mod=os.path.join(src_dir, "twai_mod"))
+    check("pack sources: the newest first", srcs == [new, old], srcs)
+    check("pack copied into the game", TI.copy_pack(game, srcs) == "copied" and
+          open(os.path.join(game, "data", TI.PACK), "rb").read() == b"new")
+    with open(os.path.join(game, "data", TI.PACK), "wb") as f:
+        f.write(b"mine")
+    check("an existing pack is never overwritten", TI.copy_pack(game, srcs) == "present" and
+          open(os.path.join(game, "data", TI.PACK), "rb").read() == b"mine")
+    check("no game folder, no copy", TI.copy_pack(None, srcs) == "no game" and TI.copy_pack(game + "x", srcs) == "no game")
+    os.makedirs(os.path.join(tmp, "Rome2b", "data"))
+    check("game without pack and no source copy", TI.copy_pack(os.path.join(tmp, "Rome2b"), []) == "no source")
+
+    # map state
+    os.makedirs(os.path.join(kart, "tiles4.pack", "terrain", "tiles", "battle", "settlement_greek_cities"))
+    check("city maps found, field tiles not", TI.map_state(kart) == (True, False), TI.map_state(kart))
+    os.makedirs(os.path.join(kart, "tiles_rome2.pack", "terrain", "tiles", "battle", TI.FIELD_SET))
+    check("field tiles found too", TI.map_state(kart) == (True, True))
+    check("missing folder: nothing", TI.map_state(os.path.join(tmp, "none")) == (False, False))
+    rows2 = rows_of(game, have=lambda m: True, which=lambda x: "claude.exe", reqs=reqs, karten=kart)
+    check("pack, maps and claude found", rows2["Pack data\\%s" % TI.PACK][0] and rows2["City maps twai_karten"][0]
+          and rows2["Claude Code (levels 2 and 3 only)"][0])
+
+    rows3 = rows_of(None, have=lambda m: m not in ("numpy", "mss"), which=lambda x: None, reqs=reqs, version=(3, 8))
+    check("old python fails", rows3["Python 3.8 (need 3.10 or newer)"] == (False, True), rows3)
+    check("missing numpy is required, missing mss optional", rows3["Python package numpy"] == (False, True)
+          and rows3["Python package mss"] == (False, False))
+    check("no game folder: game, pack and maps missing", rows3["Game folder"][0] is False and
+          rows3["Pack data\\%s" % TI.PACK][0] is False and rows3["City maps twai_karten"][0] is False)
+check("has_module sees os, not a fake name", TI.has_module("os") and not TI.has_module("no_such_module_twai"))
+check("pip_install with nothing to do calls nothing", TI.pip_install([]) == 0)
+
+print("RESULT install: OK (0 errors)" if not fails else "RESULT install: %d FAILED: %s" % (len(fails), ", ".join(fails)))
+sys.exit(len(fails))

@@ -1,0 +1,6 @@
+# Python packages TWAI needs ("1 Install TWAI.bat" in the TWAI folder installs them). "import:" names the module to check.
+pillow          # import: PIL     map images, terrain photo, map zones, diagnosis
+numpy           # import: numpy   city maps (twai_stadt), fatigue memory read (twai_fatmem), terrain photo, battle map heights (twai_battlemap)
+opencv-python   # import: cv2     needed by dxcam (unused at runtime while twai_terrain.PHOTO_ON is False, TERR2c 30.11.; kept)
+dxcam           # import: dxcam   screen photo of the battle map preview (unused while twai_terrain.PHOTO_ON is False, TERR2c 30.11.; kept)
+mss             # import: mss     fallback screen photo when dxcam fails (optional; unused while PHOTO_ON is False)

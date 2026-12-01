@@ -1,0 +1,19 @@
+{
+ "_note": "REL2: data-free template of the unit data manifest (pack names only, no values). AB1 (twai_autobuild.py) reads it on every PC: the active battle packs that match a set here get that set name, and when the battle packs of the reference set are all in used_mods.txt the reference set is built first from the player's own packs, so the other sets get scale maps (armour_ref, melee_ref) to it. Without the reference packs TWAI uses the raw values.",
+ "ref": "dei",
+ "sets": {
+  "dei": {
+   "packs": [
+    "___divide_et_impera_010_part1.pack",
+    "___divide_et_impera_010_part9.pack",
+    "___divide_et_impera_010_part10.pack",
+    "data.pack",
+    "local_en.pack"
+   ],
+   "battle_packs": [
+    "___divide_et_impera_010_part1.pack"
+   ],
+   "note": "TWAI + DeI (reference set: TWAI's thresholds are tuned on its scale)"
+  }
+ }
+}

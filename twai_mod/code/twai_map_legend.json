@@ -1,0 +1,177 @@
+{
+ "_info": "Legend of the terrain map (2026-11-05). twai_terrain.py builds from it the task for Claude for reading the map image and the text for the commander. Enter new classes here, not in the code. use: field = field battle, siege = siege (city map), both = both. hint = how to recognize it in the preview image (English, for reading the image). effect = what it means for the troops (English, for the briefing). label = display name. speed: factor for march speed (1 normal), null = impassable. 2026-11-05 12:10: hints for city maps after the owner's description (houses grey or red dots with a black border, square = white laurel emblem).",
+ "cells": [
+  {
+   "char": ".",
+   "key": "open",
+   "label": "open",
+   "use": "both",
+   "speed": 1.0,
+   "hint": "open ground, fields, light scrub (tan, ochre or light brown without other marks)",
+   "effect": "freely walkable"
+  },
+  {
+   "char": "R",
+   "key": "road",
+   "label": "Road",
+   "use": "both",
+   "speed": 1.2,
+   "hint": "ROAD: a thin winding band of constant width, dark brown, grey-brown or almost black, often running from one map edge to another. On Rome II battle previews roads look dark, NOT blue. A dark brown or black line is a road, never a river.",
+   "effect": "Road: fast march, no obstacle, good axis for advance and flanking"
+  },
+  {
+   "char": "W",
+   "key": "water",
+   "label": "Water",
+   "use": "both",
+   "speed": null,
+   "hint": "WATER: rivers, lakes, sea, shown in BLUE, teal or blue-green. Rivers are usually wider than roads and have soft banks. Only mark water when the colour is clearly blue or teal. On town maps the sea is dark blue-grey or slate. Sea is water, not a river.",
+   "effect": "Water: passable only at a ford or bridge"
+  },
+  {
+   "char": "F",
+   "key": "crossing",
+   "label": "Ford or bridge",
+   "use": "both",
+   "speed": 0.7,
+   "hint": "ford or bridge: a road or light patch crossing blue water",
+   "effect": "Crossing: choke point, easy to block"
+  },
+  {
+   "char": "T",
+   "key": "forest",
+   "label": "Forest",
+   "use": "both",
+   "speed": 0.75,
+   "hint": "FOREST: clusters of small round tree symbols (circles with dark outline) or dark green patches. Mark every cell that is mostly covered by tree symbols with T.",
+   "effect": "Forest: hides, slows, cavalry fight badly, ambush possible"
+  },
+  {
+   "char": "G",
+   "key": "grass",
+   "label": "Tall grass",
+   "use": "field",
+   "speed": 1.0,
+   "hint": "long grass: pale green or yellow-green hatched areas",
+   "effect": "Tall grass: hides some units"
+  },
+  {
+   "char": "#",
+   "key": "blocked",
+   "label": "Impassable",
+   "use": "both",
+   "speed": null,
+   "hint": "cliffs, rocks, very steep slopes: dense dark lines, grey rock texture",
+   "effect": "impassable"
+  },
+  {
+   "char": "H",
+   "key": "buildings",
+   "label": "Buildings",
+   "use": "both",
+   "speed": null,
+   "hint": "buildings and house blocks. Field maps: small rectangles or grey/green blocks (farms). Town maps (siege): GREY patches drawn with thin dark lines (blocks of houses), and SMALL RED squares or dots with a BLACK outline (single houses). Both are buildings.",
+   "effect": "Buildings: not walkable, units walk around them"
+  },
+  {
+   "char": "S",
+   "key": "street",
+   "label": "Lane or city street",
+   "use": "siege",
+   "speed": 1.0,
+   "hint": "streets on a town map: thin LIGHT lines (white, cream or pale yellow) between and through the house blocks and out into the country. On town maps roads are light, not dark.",
+   "effect": "Lane: walkable, choke point"
+  },
+  {
+   "char": "P",
+   "key": "plaza",
+   "label": "Square",
+   "use": "siege",
+   "speed": 1.0,
+   "hint": "main square / victory point on a town map: marked by a WHITE emblem (laurel wreath with a star). Mark the cell of the emblem with P.",
+   "effect": "Main square (victory point): whoever holds it gets bonuses; if it is lost, that can mean defeat when time runs out. It does not have to be occupied all the time: an army that is destroyed because it only sits on the square loses just the same."
+  },
+  {
+   "char": "M",
+   "key": "wall",
+   "label": "Wall or palisade",
+   "use": "siege",
+   "speed": null,
+   "hint": "town walls or palisades: a THICK BLACK line, often with a red rim, around the town. Small squares on it are towers. Do not confuse with the thin coloured outlines of the deployment zones (yellow, orange, red), which are not walls.",
+   "effect": "Wall: passable only via gates, ladders, siege towers or a breach"
+  },
+  {
+   "char": "D",
+   "key": "gate",
+   "label": "Gate",
+   "use": "siege",
+   "speed": 0.8,
+   "hint": "gate: a gap or marked opening in the wall where a road enters the town",
+   "effect": "Gate: entrance, must be opened or rammed"
+  }
+ ],
+ "lines": [
+  {
+   "key": "road",
+   "label": "Road",
+   "hint": "the course of every road, as a list of cells along it from one end to the other"
+  },
+  {
+   "key": "river",
+   "label": "River",
+   "hint": "the course of every river (blue), as a list of cells"
+  },
+  {
+   "key": "wall",
+   "label": "Wall",
+   "hint": "the course of town walls or palisades, as a list of cells around the town"
+  },
+  {
+   "key": "street",
+   "label": "City street",
+   "hint": "main streets inside a town, as a list of cells"
+  }
+ ],
+ "points": [
+  {
+   "key": "hill",
+   "label": "Hilltop",
+   "hint": "top of a distinct hill or ridge"
+  },
+  {
+   "key": "ford",
+   "label": "Ford",
+   "hint": "a ford across water"
+  },
+  {
+   "key": "bridge",
+   "label": "Bridge",
+   "hint": "a bridge across water"
+  },
+  {
+   "key": "gate",
+   "label": "Gate",
+   "hint": "a gate in the town wall"
+  },
+  {
+   "key": "tower",
+   "label": "Tower",
+   "hint": "a tower on the town wall"
+  },
+  {
+   "key": "plaza",
+   "label": "Square (victory point)",
+   "hint": "the main square or victory point"
+  },
+  {
+   "key": "breach",
+   "label": "Breach",
+   "hint": "a broken part of a wall"
+  },
+  {
+   "key": "village",
+   "label": "Farmstead or village",
+   "hint": "a small group of buildings on a field map"
+  }
+ ]
+}

@@ -1,0 +1,371 @@
+"""twai_alone.py - ALN1 (game test 20261130_151845 battle 2, TWAI defends): no foot unit overextends alone.
+
+Why: A1.7 (Taurini) marched 180 m to an FLD7 overlap spot (z=-154) while line 1 stood at ~-45 (FLD7 placed the overlap
+at the Line 1 slot targets = AP1 anchor 45-80 m ahead, not at the real line); it met three foot units and routed.
+A1.2 (Chalkaspides): DD1 took the whole block as a holding line against his riders, DD_HOLD_ENGAGE 50 m let A1.3/A1.6
+drift 120 m after riders and A1.2 130 m into his foot; "the phalanx block (A1.2) leaves the holding line" (a block of
+one); NR1d held it in the melee t=672-784, his riders came, it routed. No rule checked local power or aloneness.
+Owner: no unit overextends alone; the power ratio decides every move.
+
+Rules (switch ALN1_ON):
+1. `apply` (late pass in twai_general2.Commander.tick right before the NR1 gate, field battles only): a foot unit
+   (not ranged, not the general, not in contact) whose move or melee target lies more than ALN1_AHEAD_M ahead of the
+   real line front (median depth of the other line 1 foot units' positions) while the local value at that target is
+   under ALN1_VALUE is stopped ALN1_AHEAD_M ahead of the front (walk, facing the target). Local value: own land units
+   standing or ordered within ALN1_R_M of the target against his known units within ALN1_R_M of it (sum over own of
+   1 / sum(1 / twai_gangpower.ratio)). No enemy there: no clamp. Groups of the line itself ("Line 1...", "Line 2...",
+   "Pair...") keep their own cohesion rules (PKW1/PKW2, LH1, CO1) and are not clamped.
+2. FLD7 (`overlap_depth`, hook in twai_widenline._apply): the overlap depth comes from the line units' positions
+   (their median) when the slot targets (the AP1 anchor) lie more than ALN1_SLOT_AHEAD_M ahead of it.
+3. DD1 (`dd1_whole`, `dd1_engage`, hooks in twai_detail._split): block members (all own pikes and hoplites,
+   twai_pikewall.wall_pikes) join the holding line only as the whole block; when one leaves, all leave. A holding line
+   with block members engages within ALN1_LEASH_M; `apply` walks a block member of "DD1 hold" that is more than
+   ALN1_LEASH_M from its slot back to it (no drift after riders).
+4. A lone block member (no other block member within ALN1_LONE_M) in contact at a local value under ALN1_VALUE is
+   released from the NR1d hold (`nr_free`, twai_noretreat.gate and twai_meleekeep skip) and walks back beside the
+   nearest block member, latched until it is within ALN1_LONE_M of one or ALN1_BACK_S passed.
+Logs "ALN1:". State tac._aln1. Never raises. No import of twai_tactics at module level.
+"""
+import math
+
+ALN1_ON = True            # owner 17.11.: new switches on
+ALN1_AHEAD_M = 40.0       # brief: a foot target this far ahead of the real line front is clamped ...
+ALN1_VALUE = 1.5          # brief: ... when the local value there is under this
+ALN1_R_M = 80.0           # chosen by us: own and enemy units this close to the target count for the local value
+ALN1_LEASH_M = 30.0       # brief: DD1 takes block members with this leash
+ALN1_LONE_M = 50.0        # chosen by us: no other block member this close: the member is alone (two unit widths)
+ALN1_SLOT_AHEAD_M = 20.0  # chosen by us: FLD7 takes the real line depth only when the slots are this far ahead (a
+                          # marching line is always a few metres behind its slots: no spot churn, iv3 scene 2)
+ALN1_BACK_S = 30          # chosen by us: a lone member walks back at most this long (latched, no flip on the way)
+ALN1_GAP_M = 2.0          # a lone member walks back to this gap beside the nearest block member (PKW1_GAP_M)
+LINE_GROUPS = ("Line 1", "Line 2", "Pair")
+DD1_HOLD = "DD1 hold"
+NEVER = ("withdraw", "rout", "keep", "release")
+
+
+def _mod(name):
+    return __import__(name)
+
+
+def _p(u):
+    return (float(u["x"]), float(u["z"]))
+
+
+def _d(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1]
+
+
+def _now(st):
+    return (st or {}).get("tick") or 0
+
+
+def _mem(tac, now):
+    m = tac.__dict__.get("_aln1")
+    if m is None or now < m.get("tick", -1):   # a new battle
+        m = tac.__dict__["_aln1"] = {"tick": now, "free": set(), "said": {}, "back": {}}
+    m["tick"] = now
+    return m
+
+
+def _say(tac, m, uid, key, text):
+    if m["said"].get(uid) == key:
+        return
+    m["said"][uid] = key
+    try:
+        tac.log(text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _err(tac, where, e):
+    try:
+        if not tac.__dict__.get("_aln1_err"):
+            tac.__dict__["_aln1_err"] = True
+            tac.log("ALN1 error (%s): %s" % (where, e))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _grid(p):
+    return (round(p[0] / 5.0) * 5.0, round(p[1] / 5.0) * 5.0)
+
+
+# ---------------------------------------------------------------- helpers
+
+def block(tac, st):
+    """All own pikes and hoplites (the PKW1/PHX1 block), empty when PKW1 is off."""
+    try:
+        PKW = _mod("twai_pikewall")
+        return list(PKW.wall_pikes(tac, st, [])) if PKW.PKW1_ON else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def his(tac, st):
+    """His known land units, not routing (VIS1 view)."""
+    VI = _mod("twai_enemyview")
+    return [e for e in VI.vis_units(tac, st) if e.get("side") == "E" and e.get("kind") != "ship"
+            and (e.get("men") or 0) > 0 and not e.get("routing")]
+
+
+def value(tac, team, enemies):
+    """Local value: sum over own of 1 / sum(1 / twai_gangpower.ratio(own, enemy)); no enemy: infinite."""
+    if not enemies:
+        return float("inf")
+    GP = _mod("twai_gangpower")
+    s = 0.0
+    for a in team:
+        load = 0.0
+        for f in enemies:
+            try:
+                r = float(GP.ratio(tac, a, f))
+            except Exception:  # noqa: BLE001
+                r = max(1, a.get("men") or 0) / float(max(1, f.get("men") or 0))
+            load += 1.0 / max(1e-3, r)
+        s += 1.0 / max(1e-6, load)
+    return s
+
+
+def _target_point(o, st):
+    if o[0] == "move" and len(o) > 2 and o[1] is not None:
+        try:
+            return float(o[1]), float(o[2])
+        except (TypeError, ValueError):
+            return None
+    if o[0] == "attack" and len(o) > 1:
+        t = (st.get("by_id") or {}).get(o[1])
+        if t is not None and (len(o) < 3 or o[2] != "fire"):
+            return _p(t)
+    return None
+
+
+def _gname(ex, uid):
+    try:
+        return str(((getattr(ex, "mem", None) or {}).get(uid) or {}).get("group", {}).get("name") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _foot(tac, u):
+    LK = _mod("twai_linekeep")
+    return LK.foot(tac, u) and u.get("kind") not in ("cav", "ranged") and not tac.is_general(u)
+
+
+# ---------------------------------------------------------------- 1. the late pass (orders)
+
+def apply(tac, ex, st, orders):
+    """twai_general2.Commander.tick hook right before the NR1 gate: orders with lone advances clamped, DD1 block leash,
+    lone block members back to the block (and freed from NR1d). Never raises."""
+    m = _mem(tac, _now(st))
+    m["free"] = set()
+    if not ALN1_ON or not orders:
+        return orders
+    try:
+        if not _mod("twai_linekeep").gate(tac, st):
+            return orders
+        return _apply(tac, ex, st, orders, m)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "apply", e)
+        return orders
+
+
+def _apply(tac, ex, st, orders, m):
+    NR = _mod("twai_noretreat")
+    X = _mod("twai_exec")
+    LK = _mod("twai_linekeep")
+    fwd = LK.axes(tac)[0]
+    foes = his(tac, st)
+    own = [u for u in tac.own(st)]
+    by = st.get("by_id") or {}
+    skip = set(getattr(tac, "withdrawn", None) or ()) | set(getattr(tac, "hands_off", None) or ())
+    out = dict(orders)
+    blk = block(tac, st)
+    bids = {u["id"] for u in blk}
+    tgt = {}
+    for uid, o in orders.items():
+        if o and o[0] in ("move", "attack"):
+            q = _target_point(o, st)
+            if q is not None:
+                tgt[uid] = q
+    line = [u for u in own if tac.roles.get(u["id"]) == "line1" and _foot(tac, u)]
+    for u in own:
+        uid, o = u["id"], orders.get(u["id"])
+        if not o or o[0] in NEVER or uid in skip or not _foot(tac, u):
+            continue
+        near = NR.touching(u, foes)
+        if uid in bids and (near or uid in m["back"]):
+            h = _lone(tac, st, m, u, blk, near, own, foes)
+            if h is not None:
+                out[uid] = h
+                continue
+        if near:
+            continue   # in contact: NR1 decides
+        gn = _gname(ex, uid)
+        if uid in bids and gn.startswith(DD1_HOLD) and o[0] == "attack":   # 3. DD1 leash
+            home = ((getattr(ex, "mem", None) or {}).get(uid) or {}).get("home")
+            if home and _d(_p(u), home) > ALN1_LEASH_M:
+                out[uid] = ("move", float(home[0]), float(home[1]), "walk", X.bearing_towards(home, _p(by[o[1]]))
+                            if o[1] in by else None)
+                _say(tac, m, uid, ("leash", o[1]), "ALN1: %s (block member in the DD1 hold) %d m from its slot: "
+                     "back, no chase of %s beyond %d m" % (uid, round(_d(_p(u), home)), o[1], ALN1_LEASH_M))
+                continue
+        if gn.startswith(LINE_GROUPS) or uid not in tgt:
+            continue
+        h = _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd)
+        if h is not None:
+            out[uid] = h
+    return out
+
+
+def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd):
+    """1. A target more than ALN1_AHEAD_M ahead of the real line front at a local value under ALN1_VALUE: the move
+    stops ALN1_AHEAD_M ahead of the front."""
+    uid, q = u["id"], tgt[u["id"]]
+    others = sorted(_dot(_p(x), fwd) for x in line if x["id"] != uid)
+    if len(others) < 2:
+        return None
+    n = len(others)
+    front = others[n // 2] if n % 2 else (others[n // 2 - 1] + others[n // 2]) / 2.0
+    lead = _dot(q, fwd) - front
+    if lead <= ALN1_AHEAD_M:
+        m["said"].pop(uid, None)
+        return None
+    ens = [e for e in foes if _d(_p(e), q) <= ALN1_R_M]
+    if not ens:
+        return None
+    team = [x for x in own if x["id"] == uid or _d(_p(x), q) <= ALN1_R_M
+            or (x["id"] in tgt and _d(tgt[x["id"]], q) <= ALN1_R_M)]
+    v = value(tac, team, ens)
+    if v >= ALN1_VALUE:
+        return None
+    stop = front + ALN1_AHEAD_M
+    here = _p(u)
+    du, dq = _dot(here, fwd), _dot(q, fwd)
+    if du < stop and dq > du:
+        s = (stop - du) / (dq - du)
+        p = (here[0] + s * (q[0] - here[0]), here[1] + s * (q[1] - here[1]))
+    else:
+        p = (here[0] - fwd[0] * (du - stop), here[1] - fwd[1] * (du - stop))
+    p = _grid(p)
+    X = _mod("twai_exec")
+    _say(tac, m, uid, ("clamp", round(stop / 10.0)), "ALN1: %s target %d m ahead of the line front, local value %.2f "
+         "under %.1f (%d own, %s): stops %d m ahead at (%.0f, %.0f)" % (
+             uid, round(lead), v, ALN1_VALUE, len(team), ", ".join(sorted(e["id"] for e in ens)[:5]),
+             round(ALN1_AHEAD_M), p[0], p[1]))
+    try:
+        tac.notes[uid] = "ALN1: no advance alone (value %.2f)" % v
+    except Exception:  # noqa: BLE001
+        pass
+    return ("move", p[0], p[1], "walk", X.bearing_towards(p, q))
+
+
+def _lone(tac, st, m, u, blk, near, own, foes):
+    """4. A block member in contact, no other block member within ALN1_LONE_M, local value under ALN1_VALUE: free of
+    NR1d, walk back beside the nearest block member."""
+    uid, now = u["id"], _now(st)
+    mates = [x for x in blk if x["id"] != uid]
+    nm = min(mates, key=lambda x: (_d(_p(x), _p(u)), x["id"])) if mates else None
+    dn = _d(_p(nm), _p(u)) if nm else 0.0
+    t0 = m["back"].get(uid)
+    if t0 is not None and (nm is None or dn <= ALN1_LONE_M or now - t0 > ALN1_BACK_S):
+        m["back"].pop(uid, None)   # back with the block (or the walk took too long): the latch ends
+        return None
+    if nm is None or dn <= ALN1_LONE_M:
+        return None
+    here = _p(u)
+    team = [x for x in own if _d(_p(x), here) <= ALN1_R_M]
+    ens = [e for e in foes if _d(_p(e), here) <= ALN1_R_M]
+    v = value(tac, team, ens)
+    if t0 is None and (not near or v >= ALN1_VALUE):
+        return None
+    if t0 is None:
+        m["back"][uid] = now   # latched until it is back beside the block (no attack-back flip on the way)
+    LK = _mod("twai_linekeep")
+    X = _mod("twai_exec")
+    k = (LK.width(u) + LK.width(nm)) / 2.0 + ALN1_GAP_M
+    p = (nm["x"] + (u["x"] - nm["x"]) * k / dn, nm["z"] + (u["z"] - nm["z"]) * k / dn)
+    if near:
+        m["free"].add(uid)
+    e = min(near or foes or [nm], key=lambda f: (_d(_p(f), here), f["id"]))
+    _say(tac, m, uid, ("lone", nm["id"]), "ALN1: %s alone in contact with %s (value %.2f under %.1f, nearest block "
+         "member %s %d m): NR1d hold released, back beside %s" % (
+             uid, ", ".join(sorted(f["id"] for f in near)) or "-", v, ALN1_VALUE, nm["id"], round(dn), nm["id"]))
+    try:
+        tac.notes[uid] = "ALN1: alone, back to the block"
+    except Exception:  # noqa: BLE001
+        pass
+    return ("move", p[0], p[1], "run", X.bearing_towards(p, _p(e)))
+
+
+def nr_free(tac, st, now):
+    """twai_noretreat.gate and twai_meleekeep skip: lone block members freed by this tick's apply."""
+    m = tac.__dict__.get("_aln1")
+    if not ALN1_ON or not m or m.get("tick") != now:
+        return set()
+    return set(m.get("free") or ())
+
+
+# ---------------------------------------------------------------- 2. FLD7 overlap depth
+
+def overlap_depth(k, f_slot):
+    """twai_widenline._apply hook: the overlap depth (relative to k.a along k.fwd) from the line units' positions
+    (median) when the slot depth f_slot lies more than ALN1_SLOT_AHEAD_M ahead of it, else f_slot."""
+    if not ALN1_ON:
+        return f_slot
+    try:
+        line = _mod("twai_widenline")._line(k)
+        real = sorted(k.rel((float(k.by[uid]["x"]), float(k.by[uid]["z"])))[1] for uid in line if uid in k.by)
+        if not real:
+            return f_slot
+        n = len(real)
+        med = real[n // 2] if n % 2 else (real[n // 2 - 1] + real[n // 2]) / 2.0
+        if med >= f_slot - ALN1_SLOT_AHEAD_M:
+            return f_slot
+        _say(k.tac, _mem(k.tac, _now(k.st)), "_fld7", round(med / 10.0), "ALN1: FLD7 overlap at the real line depth "
+             "(%d m behind the slot targets)" % round(f_slot - med))
+        return med
+    except Exception as e:  # noqa: BLE001
+        _err(k.tac, "overlap_depth", e)
+        return f_slot
+
+
+# ---------------------------------------------------------------- 3. DD1 holding line
+
+def dd1_whole(tac, st, s, foes, busy):
+    """twai_detail._split hook: block members in s["split"] only as the whole block (all alive pikes and hoplites);
+    the rest is added when every one of them is free, else all block members leave the holding line."""
+    if not ALN1_ON:
+        return
+    try:
+        bids = {u["id"] for u in block(tac, st)}
+        have = [i for i in s.get("split") or [] if i in bids]
+        if not have or set(have) == bids:
+            return
+        DD = _mod("twai_detail")
+        free = {u["id"] for u, _r, _c in DD._cands(tac, st, foes, busy)}
+        miss = sorted(bids - set(have))
+        if all(i in free for i in miss):
+            s["split"].extend(miss)
+            tac.log("ALN1: DD1 holding line takes the whole phalanx block (%s joins)" % ", ".join(miss))
+        else:
+            s["split"] = [i for i in s["split"] if i not in bids]
+            tac.log("ALN1: the phalanx block leaves the DD1 holding line as a whole (%s; %s not free)" % (
+                ", ".join(sorted(have)), ", ".join(i for i in miss if i not in free)))
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "dd1_whole", e)
+
+
+def dd1_engage(tac, st, units, engage):
+    """twai_detail._split hook: the engage distance of the holding line, ALN1_LEASH_M with block members in it."""
+    if not ALN1_ON:
+        return engage
+    try:
+        bids = {u["id"] for u in block(tac, st)}
+        return min(engage, ALN1_LEASH_M) if any(i in bids for i in units) else engage
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "dd1_engage", e)
+        return engage

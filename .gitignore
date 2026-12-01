@@ -1,0 +1,62 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Cleanup trash folder (the owner deletes it himself)
+_to_delete/
+
+# Game test session logs (twai_dev/sitzungen)
+sitzungen/
+
+# Output dumps
+out_*.txt
+
+# Big regenerable game extracts (the dev ones live in twai_dev/data)
+twai_packindex*.txt
+twai_karten/
+twai_karten.zip
+twai_packdump/
+schema_rom2.ron
+!/twai_mod/data/schema_rom2.ron
+twai_mauer_objekte.zip
+twai_scripts.zip
+
+# Generated map screenshots (about 5 GB)
+twai_maps/
+
+# Units json: only the active copy in the code folder is tracked.
+# Other variants can be rebuilt with twai_units_build.py
+twai_units_*.json
+/data/twai_units.json
+/twai_mod/data/twai_units.json
+/backup/twai_units.json
+# AB1: automatic unit data sets and the job state are built per PC
+twai_*_auto_*.json
+twai_autobuild_state.json
+twai_autobuild_log.txt
+# Z30: the vanilla set (no battle mods) is built per PC like the auto sets; last good set per PC
+twai_*_vanilla.json
+twai_unitload_state.json
+# REL2: building categories per PC (built with the unit data into twai_mod/data)
+/twai_mod/data/twai_building_cats.json
+# TR0: ground effects cache per PC (rebuilt from the active packs at every start)
+twai_ground_effects.json
+
+# Pack copy in the mod folder (git is not the transport for the pack)
+twai_mod/pack/*.pack
+twai_mod/pack/**/*.pack
+
+# IN3: folder icon file the installer writes per PC
+desktop.ini
+
+# REL1: release output and the local private word list of the release scan
+_release/
+twai_dev/tools/twai_release_private.txt
+twai_mod/twai_install_log.txt
+
+# REL4: memory probe output (dev tool twai_dev/tools/twai_fatigue_probe.py)
+fatigue_probe_out/
+*.dmp
+*.npz
+scan_*.txt
+prof.out

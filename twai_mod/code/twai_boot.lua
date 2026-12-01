@@ -1,0 +1,198 @@
+-- twai_boot.lua (PACK2, 2026-11-29): TWAI entry point, required by the last line of lua_scripts/all_scripted.lua
+-- (pcall(require, "data.lua_scripts.twai_boot")). The game runs all_scripted.lua in the frontend, in every battle and in
+-- every campaign, before the campaign's scripting.lua. This file adds one UICreated callback (GT1, PACK2c: and two
+-- window callbacks that note a pre-battle window opened before the campaign UI; it is handed to twai_campaign3 then).
+-- On the campaign UI it loads lua_scripts/twai_campaign3.lua (prebattle file, fight trigger, general probe) and calls its
+-- register_battlefield (battle bridge twai/twai_battle4f.lua for every campaign battle). So TWAI ships no campaign
+-- scripting.lua and no DeI file. Frontend and battles stay untouched (no log line there unless the hook fails).
+-- Campaign scope: every campaign (ONLY_CAMPAIGNS empty) except EXCLUDE_CAMPAIGNS (PACK2b: the prologue, the three
+-- is_tutorial campaigns of db campaigns_tables, with scripted tutorial battles). twai_campaign3.lua and the battle bridge
+-- hold no region, faction or map data of main_rome. A list like {"main_rome"} limits TWAI to those campaign keys.
+-- Campaign key: model:campaign_name(key), the game's own check (model interface of empire.retail.dll, used in
+-- lua_scripts/politics_trait_defs.lua), on the EpisodicScripting module the campaign has loaded. This file never loads
+-- that module itself (the prologue loads it through CoreUtils.Require; a second copy would add its callbacks twice).
+-- No model: the last campaigns/<key>/ folder on package.path (the prologue start scripts add it).
+-- The old way (a scripting.lua that requires lua_scripts.twai_campaign3) still works next to this one: require loads
+-- the file once, a second registration is harmless (remove, then add). Safe to load twice: the callback is added once
+-- per Lua state. Every call runs in pcall. Off with twai_boot_off.txt in the game folder.
+
+local DIRS = {"", "C:/Users/Public/"}
+local ONLY_CAMPAIGNS = {}   -- empty = every campaign; e.g. {"main_rome"} = only the grand campaign
+local EXCLUDE_CAMPAIGNS = {"prologue_01", "prologue_02", "prologue_03"}   -- the prologue (tutorial): TWAI stays off
+local NAME_KEYS = {"main_rome", "main_emperor", "main_gaul", "main_greek", "main_invasion", "main_3c", "main_punic",
+	"prologue_01", "prologue_02", "prologue_03"}   -- only to name the campaign in the log line
+
+local function open(name, mode)
+	for _, d in ipairs(DIRS) do
+		local f = io.open(d .. name, mode)
+		if f then return f end
+	end
+	return nil
+end
+
+local function log(s)
+	pcall(function()
+		local f = open("twai_log.txt", "a")
+		if f then f:write(os.date("%H:%M:%S ") .. "[boot] " .. tostring(s) .. "\n"); f:close() end
+	end)
+end
+
+-- the EpisodicScripting module the campaign loaded (under its own name, the lower-case name of CoreUtils.Require, the
+-- global module table or the prologue's global scripting), only one with a game interface
+local function loaded_scripting()
+	local pl = type(package) == "table" and type(package.loaded) == "table" and package.loaded or {}
+	local ls = rawget(_G, "lua_scripts")
+	if type(ls) ~= "table" then ls = {} end
+	local cands = {pl["lua_scripts.EpisodicScripting"], pl["lua_scripts.episodicscripting"], ls.EpisodicScripting,
+		ls.episodicscripting, rawget(_G, "scripting"), rawget(_G, "EpisodicScripting")}
+	for i = 1, 6 do
+		local m = cands[i]
+		if type(m) == "table" and m.game_interface then return m end
+	end
+	return nil
+end
+
+-- the last campaign folder on package.path (";data/campaigns/<key>/?.lua"), nil when there is none
+local function path_campaign()
+	local last = nil
+	local pp = type(package) == "table" and package.path
+	if type(pp) == "string" then
+		for k in string.gmatch(string.lower(pp), "campaigns[/\\]([%w_]+)[/\\]") do last = k end
+	end
+	return last
+end
+
+-- first key of the list that is the running campaign; false when the campaign is known and not in the list; nil when
+-- it cannot be told
+local function match(keys)
+	local m = loaded_scripting()
+	if m then
+		local ok, res = pcall(function()
+			local model = m.game_interface:model()
+			for _, key in ipairs(keys) do
+				if model:campaign_name(key) then return key end
+			end
+			return false
+		end)
+		if ok then return res end
+	end
+	local cur = path_campaign()
+	if not cur then return nil end
+	for _, key in ipairs(keys) do
+		if key == cur then return key end
+	end
+	return false
+end
+
+local function campaign_label()
+	local okn, cn = pcall(function() return CampaignName end)
+	if okn and type(cn) == "string" and cn ~= "" then return cn end
+	local ok, key = pcall(match, NAME_KEYS)
+	if ok and key then return key end
+	return "name unknown"
+end
+
+-- GT1 (2026-11-29, game test 20261129_163307): a save loaded at the pre-battle screen opens popup_pre_battle BEFORE
+-- UICreated (old logs 20261124_202720, 20261125_203230: "panel opened: popup_pre_battle" before "custom battlefield
+-- registered"), and PendingBattle does not fire (the battle was pending in the save). twai_campaign3 starts only on
+-- UICreated, so it missed the window: no prebattle, a stale file, no photo. These two callbacks are added with the
+-- UICreated one (at all_scripted time, before any window), note a pre-battle window that opens or closes while
+-- twai_campaign3 is not loaded, and on_ui_created hands an open one to twai_campaign3.panel_opened.
+local early_panel = nil   -- name of a pre-battle window that is open and was not seen by twai_campaign3
+
+local function window_name(context)
+	local s = nil
+	pcall(function() s = context.string end)
+	if type(s) ~= "string" then pcall(function() s = context:string() end) end
+	return type(s) == "string" and s or nil
+end
+
+local function is_prebattle(name)
+	local low = string.lower(name or "")
+	return string.find(low, "pre_battle") ~= nil or string.find(low, "prebattle") ~= nil
+end
+
+local function c3_loaded()
+	return type(package) == "table" and type(package.loaded) == "table"
+		and package.loaded["lua_scripts.twai_campaign3"] ~= nil
+end
+
+-- Once twai_campaign3 is loaded (by this file or by an old scripting.lua) its own callbacks hear every window: these do
+-- nothing then, so a window is never written twice. In pcall: an error must not stop the game's other callbacks.
+local function on_panel_opened_early(context)
+	pcall(function()
+		if c3_loaded() then return end
+		local name = window_name(context)
+		if is_prebattle(name) then early_panel = name end
+	end)
+end
+
+local function on_panel_closed_early(context)
+	pcall(function()
+		if c3_loaded() then return end
+		if is_prebattle(window_name(context)) then early_panel = nil end
+	end)
+end
+
+local function on_ui_created(context)
+	local name = nil
+	pcall(function() name = context.string end)
+	if name ~= "Campaign UI" then return end
+	local oke, ex = pcall(match, EXCLUDE_CAMPAIGNS)
+	if oke and ex then
+		log("campaign " .. ex .. " excluded")
+		return
+	end
+	if #ONLY_CAMPAIGNS > 0 then
+		local okc, key = pcall(match, ONLY_CAMPAIGNS)
+		if okc and key == false then
+			log("campaign " .. campaign_label() .. " not in the TWAI list, TWAI stays off")
+			return
+		end
+	end
+	local ok, mod = pcall(require, "lua_scripts.twai_campaign3")
+	if not ok then
+		log("ERR twai_campaign3: " .. tostring(mod))
+		return
+	end
+	local reg = "no register_battlefield in twai_campaign3 (old version)"
+	if type(mod) == "table" and type(mod.register_battlefield) == "function" then
+		local okr, err = pcall(mod.register_battlefield)
+		reg = okr and "register_battlefield called" or ("ERR register: " .. tostring(err))
+	end
+	log("campaign UI (" .. campaign_label() .. "): twai_campaign3 started, " .. reg)
+	if early_panel then   -- GT1: the pre-battle window of a loaded save opened before the campaign UI
+		local win = early_panel
+		early_panel = nil
+		if type(mod) == "table" and type(mod.panel_opened) == "function" then
+			local okp, errp = pcall(mod.panel_opened, win, nil, "before the campaign UI")
+			log(okp and ("window " .. win .. " was open before the campaign UI: handed to twai_campaign3")
+				or ("ERR window " .. win .. ": " .. tostring(errp)))
+		else
+			log("window " .. win .. " was open before the campaign UI, twai_campaign3 has no panel_opened (old version)")
+		end
+	end
+end
+
+local function install()
+	if rawget(_G, "TWAI_BOOT_ADDED") then return end
+	local ev = rawget(_G, "events")
+	if type(ev) ~= "table" or type(ev.UICreated) ~= "table" then ev = require("data.lua_scripts.events") end
+	table.insert(ev.UICreated, on_ui_created)
+	-- GT1: the pre-battle window of a loaded save opens before UICreated (see on_panel_opened_early)
+	if type(ev.PanelOpenedCampaign) == "table" then table.insert(ev.PanelOpenedCampaign, on_panel_opened_early) end
+	if type(ev.PanelClosedCampaign) == "table" then table.insert(ev.PanelClosedCampaign, on_panel_closed_early) end
+	rawset(_G, "TWAI_BOOT_ADDED", true)
+end
+
+local off = false
+pcall(function()
+	local f = open("twai_boot_off.txt", "r")
+	if f then f:close(); off = true end
+end)
+if not off then
+	local ok, err = pcall(install)
+	if not ok then log("ERR boot: " .. tostring(err)) end
+end
+
+return {}
