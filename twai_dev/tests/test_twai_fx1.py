@@ -28,6 +28,9 @@ CXP.CX1_ON = G3P.GEN3R_ON = False
 MSH.MSH1_ON = False   # MSH1 (01.12.) changes the missile walks of scene 4; FX1's numbers are measured without it
 import twai_riderexit as RXP  # noqa: E402
 RXP.RX1_ON = False   # RX1 (01.12.) changes the rider exits of scene 4 (FX1 56 vs 53 flips, no fix 65 vs 94); pinned off
+import twai_pikefront as PFP  # noqa: E402
+PFP.PIKE1_SIDE_KEEP_ON = False   # PIKE1 fix 02.12. (kept side, arc push) changes scene 4's rider ways (check 16: 7 vs 13,
+#                                 check 20: 20 / 69); FX1's numbers are measured without it, pinned off
 
 fails = []
 N = [0]

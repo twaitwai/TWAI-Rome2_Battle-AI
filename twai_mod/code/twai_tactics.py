@@ -3023,7 +3023,9 @@ class Tactician:
         else:
             stage = "into the rear"
             wp = add(tp, tf, -FLANK_REAR)
+        w0 = wp
         wp = self.clear_path(pos(u), wp, foes, lat, s, target["id"] if stage == "into the rear" else None)
+        wp = PF.arc_keep(self, u, target, w0, wp) if PF.PIKE1_ON else wp   # PIKE1 fix 02.12.: the widest push kept
         wp = PF.hammer_wp(self, u, wp, target) if PF.PIKE1_ON else wp   # PIKE1: round the wall end, never through
         self.notes[uid] = "Hammer: %s around %s (%.0f deg)" % (stage, target["id"], ang)
         return {"name": "Hammer %s" % uid, "units": [uid], "task": "move", "to": [wp[0], wp[1]],

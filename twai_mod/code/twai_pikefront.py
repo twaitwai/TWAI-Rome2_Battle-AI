@@ -15,6 +15,7 @@ test). A mover that already stands in a zone only crosses it through the body.
 Hooks (each behind PIKE1_ON):
 - twai_patharound._route (executor): no side whose way crosses a zone or (riders) that an enemy pike or free spear
   closes (the PA1 cluster members included); the other side, else round a wall end, else hold (backed out of a front).
+  PIKE1_SIDE_KEEP_ON: the chosen other side or wall end is kept PIKE1_SIDE_KEEP_S while free and the goal stays.
 - twai_tactics: hammer_groups hunt prey, flank_order kept target (every tick), soft() and pick() pool, _hammer_route
   arc waypoint: prey that only the way through a front reaches is no prey (a kept target is dropped too); while a
   reachable non-pike target is in the pool the pikes are left out;
@@ -61,6 +62,9 @@ PIKE1_TOUCH_M = 35.0        # a rider this close in a pike's front sector touche
 PIKE1_PIN_DEG = 30.0        # the pinner stands this far off the wall end's facing on the outer side (front sector 60)
 PIKE1_BACK_M = 15.0         # a held mover inside a front backs out to this beyond the zone edge
 PIKE1_KEEP_S = 10          # a dropped kept hammer target is not dropped again for this long (no churn)
+PIKE1_SIDE_KEEP_ON = True   # fix 02.12. (la1 scene 6, A1.7): a mover keeps the side / wall end PIKE1 chose (no zigzag)
+PIKE1_SIDE_KEEP_S = 8       # for this long while that way stays free (guessed)
+PIKE1_SIDE_GOAL_M = 30.0    # and while its goal moved at most this far (guessed)
 PIKE1_SAY_S = 20            # the same log kind for the same unit at most every this many seconds
 PIKE1_LINES_MAX = 200       # buffered executor log lines kept at most
 KEY = "pike1"
@@ -228,9 +232,15 @@ def _corners(d, w, end, p, q, cav, tid, gen=False):
 
 def way(d, p, q, cav, tid=None, free_t=False, gen=False):
     """[] = the straight way is free, [points] = round a wall end, None = no way without crossing a front."""
+    return _way(d, p, q, cav, tid, free_t, gen)[0]
+
+
+def _way(d, p, q, cav, tid=None, free_t=False, gen=False, prefer=None):
+    """(way(), the wall end (x, z) it goes round or None). prefer: a kept wall end (x, z): its way while free and
+    within the detour limit, even when another end is shorter (PIKE1_SIDE_KEEP_ON)."""
     if not d or crossed(d, p, q, cav, tid, free_t) is None:
-        return []
-    best = None
+        return [], None
+    best, kept = None, None
     for w in d["walls"]:
         for end in w["ends"]:
             pts = _corners(d, w, end, p, q, cav, tid, gen)
@@ -238,11 +248,16 @@ def way(d, p, q, cav, tid=None, free_t=False, gen=False):
             if any(crossed(d, a, b, cav, tid, free_t) is not None for a, b in zip(path, path[1:])):
                 continue
             L = sum(_d(a, b) for a, b in zip(path, path[1:]))
+            e = (L, pts, (end["x"], end["z"]))
             if best is None or L < best[0]:
-                best = (L, pts)
-    if best is None or best[0] > PIKE1_DETOUR * _d(p, q) + PIKE1_DETOUR_M + (PIKE1_GEN_DETOUR_M if gen else 0.0):
-        return None
-    return best[1]
+                best = e
+            if prefer is not None and _d(e[2], prefer) <= PIKE1_SIDE_GOAL_M and (kept is None or L < kept[0]):
+                kept = e
+    lim = PIKE1_DETOUR * _d(p, q) + PIKE1_DETOUR_M + (PIKE1_GEN_DETOUR_M if gen else 0.0)
+    best = kept if kept is not None and kept[0] <= lim else best
+    if best is None or best[0] > lim:
+        return None, None
+    return best[1], best[2]
 
 
 def _back(d, here, cav):
@@ -466,6 +481,34 @@ def hammer_wp(tac, u, wp, target):
         return wp
 
 
+def arc_keep(tac, u, target, raw, wp):
+    """_hammer_route (fix 02.12., la1 scene 6): clear_path's push of the arc point raw -> wp (away from enemies) is kept
+    PIKE1_SIDE_KEEP_S for the same target and arc point (PIKE1_SIDE_GOAL_M): a smaller or no push returns the kept
+    offset, a push as wide or wider replaces it. No jump every tick at the FLANK_CLEAR edge."""
+    if not PIKE1_SIDE_KEEP_ON:
+        return wp
+    try:
+        uid, tid, now = u["id"], (target or {}).get("id"), _now(tac)
+        raw, wp = (float(raw[0]), float(raw[1])), (float(wp[0]), float(wp[1]))
+        k = tac.__dict__.setdefault("_pike1_ak", {})
+        e = k.get(uid)
+        if e is not None and not (e[0] == tid and _d(e[1], raw) <= PIKE1_SIDE_GOAL_M
+                                  and 0 <= now - e[3] < PIKE1_SIDE_KEEP_S):
+            k.pop(uid, None)
+            e = None
+        push = _d(raw, wp)
+        if e is not None and push < _d(e[1], e[2]) - 0.5:
+            return (raw[0] + e[2][0] - e[1][0], raw[1] + e[2][1] - e[1][1])
+        if push > 0.5:
+            if e is None:
+                _say(now, "arckeep", uid, "PIKE1: hammer %s keeps its arc point pushed out to (%.0f, %.0f) (%d s)" % (
+                    uid, wp[0], wp[1], PIKE1_SIDE_KEEP_S), tac)
+            k[uid] = (tid, raw, wp, now)
+        return wp
+    except Exception:  # noqa
+        return wp
+
+
 def missile_pen(tac, st, u, e, rng):
     """missile_groups pref (metres): a pike costs PIKE1_MISSILE_PEN_M while a non-pike target is in reach."""
     d = _data(st, tac)
@@ -675,6 +718,38 @@ def _closed(d, bl, here, p, goal, tid, cav, clear0, h0):
     return None
 
 
+def _sk(ex, uid, tid, goal, now):
+    """PIKE1_SIDE_KEEP_ON: the kept choice {"side", "end", ...} of uid for this target and goal, else None (dropped)."""
+    m = getattr(ex, "__dict__", None)
+    if not PIKE1_SIDE_KEEP_ON or m is None:
+        return None
+    k = m.setdefault("_pike1_sk", {})
+    e = k.get(uid)
+    if e is not None and (e["tid"] != tid or _d(e["goal"], goal) > PIKE1_SIDE_GOAL_M
+                          or not 0 <= now - e["t0"] < PIKE1_SIDE_KEEP_S):
+        k.pop(uid, None)
+        e = None
+    return e
+
+
+def _keep(ex, uid, tid, goal, now, side=None, end=None, here=None):
+    """Remember PIKE1's choice (the other side, or the wall end) and say it once."""
+    m = getattr(ex, "__dict__", None)
+    if not PIKE1_SIDE_KEEP_ON or m is None or (side is None and end is None):
+        return
+    m.setdefault("_pike1_sk", {})[uid] = {"tid": tid, "goal": goal, "t0": now, "side": side, "end": end}
+    if side is not None:
+        L = _d(here, goal) or 1.0
+        v = (-(goal[1] - here[1]) / L * side, (goal[0] - here[0]) / L * side)   # the left normal of the way, times side
+        try:
+            what = "the %s side" % _m("twai_backtoback").compass(v)
+        except Exception:  # noqa
+            what = "side %+d" % side
+    else:
+        what = "the wall end at (%.0f, %.0f)" % end
+    _say(now, "keep", uid, "PIKE1: %s keeps %s (%d s)" % (uid, what, PIKE1_SIDE_KEEP_S))
+
+
 def pa1(ex, u, st, here, goal, tid, sides, pick, bl):
     """twai_patharound._route after the side pick: (pick, None) to go on, or (pick, point) to return the point (round a
     wall end, or hold / back out of a front)."""
@@ -702,13 +777,23 @@ def pa1(ex, u, st, here, goal, tid, sides, pick, bl):
                     ex.status[uid] = "PIKE1: backs out of the pike front"
                     return pick, pt
             return pick, None
+        sk = _sk(ex, uid, tid, goal, now)   # fix 02.12.: the kept other side while still free (no zigzag)
+        if sk is not None and sk["side"] is not None:
+            if sk["side"] not in bad:
+                return sk["side"], None
+            ex.__dict__["_pike1_sk"].pop(uid, None)   # the kept side is blocked now: decide again
+            sk = None
         if pick not in bad:
             return pick, None
         if -pick not in bad:
             _say(now, "path", uid, "PIKE1: %s takes the other side to %s (the way past %s crosses a pike or spear "
                  "front)" % (uid, tid or "the slot", bad[pick]))
+            _keep(ex, uid, tid, goal, now, side=-pick, here=here)
             return -pick, None
-        w = way(d, here, goal, cav, tid, free_t, gen=bool(u.get("general")))   # owner 02.12.: a little wider
+        w, end = _way(d, here, goal, cav, tid, free_t, gen=bool(u.get("general")),   # owner 02.12.: a little wider
+                      prefer=(sk or {}).get("end"))
+        if w and not ((sk or {}).get("end") and _d(end, sk["end"]) <= PIKE1_SIDE_GOAL_M):
+            _keep(ex, uid, tid, goal, now, end=end)   # a new wall end; the kept one is not refreshed (expires)
         pt = w[0] if w else _back(d, here, cav)
         rx = None if (w or pt is not None or not (u.get("general") or (cav and tid is None))) else _m(
             "twai_riderexit").hold_exit(ex, u, st, here, goal, d)   # RX1: the general or a rider on a move never holds

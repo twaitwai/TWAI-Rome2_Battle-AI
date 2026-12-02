@@ -471,6 +471,91 @@ _wr, _wg = PF.way(_d, (-20.0, 60.0), (10.0, 170.0), True), PF.way(_d, (-20.0, 60
 check("G7: the general's way round the west wall end lies PIKE1_GEN_END_M farther out than a rider's",
       bool(_wr) and bool(_wg) and abs((_wr[0][0] - _wg[0][0]) - PF.PIKE1_GEN_END_M) < 0.5, (_wr, _wg))
 
+# fix 02.12. (la1 scene 6, A1.7 zigzag t=198-208): a mover keeps the side / wall end PIKE1 chose (PIKE1_SIDE_KEEP_ON)
+print("--- G8-G13. PIKE1_SIDE_KEEP_ON: the chosen side, wall end and hammer arc push are kept (no zigzag)")
+_rider = {"id": "A1.9", "kind": "cav", "width": 30.0, "general": False}
+_SP = {1.0: ((-60.0, 100.0), 90.0, set(), True), -1.0: ((60.0, 20.0), 90.0, set(), True)}   # + north, - south
+_blocked = set()
+
+
+def _fake_crossed(d, a, b, cav, tid=None, free_t=False):
+    return "E1.3" if (tuple(a) in _blocked or tuple(b) in _blocked) else None
+
+
+def side_run(plan, keep_on=True, uid="A1.9"):
+    """plan: [(tick, blocked side signs, goal)] with PA1's pick always +1 -> the sides pa1 returns, the log lines."""
+    _crossed, PF.crossed, PF.PIKE1_SIDE_KEEP_ON = PF.crossed, _fake_crossed, keep_on
+    PF._SAID.clear()
+    del PF._LINES[:]
+    ex, out = _Ex(), []
+    try:
+        for tk, blk, goal in plan:
+            _blocked.clear()
+            _blocked.update(_SP[sg][0] for sg in blk)
+            out.append(PF.pa1(ex, dict(_rider, id=uid, x=0.0, z=60.0), {"tick": tk, KEYP: _d}, (0.0, 60.0), goal, None,
+                              _SP, 1.0, [])[0])
+    finally:
+        PF.crossed, PF.PIKE1_SIDE_KEEP_ON = _crossed, True
+    return out, list(PF._LINES)
+
+
+KEYP = PF.KEY
+G0 = (200.0, 60.0)
+_r8, _l8 = side_run([(10, (1.0,), G0), (11, (), G0), (12, (), G0), (14, (), G0)])
+check("G8: both sides free again: the mover keeps the other side PIKE1 chose first, one 'keeps' line",
+      _r8 == [-1.0, -1.0, -1.0, -1.0] and sum(" keeps the south side (%d s)" % PF.PIKE1_SIDE_KEEP_S in x for x in _l8) == 1,
+      (_r8, _l8))
+_r9, _l9 = side_run([(10, (1.0,), G0), (11, (-1.0,), G0), (12, (), G0)])
+check("G9: the kept side is blocked: decide again (PA1's free side), no way back to the old latch", _r9 == [-1.0, 1.0, 1.0],
+      _r9)
+_r10a, _l = side_run([(10, (1.0,), G0), (11, (), (200.0, 60.0 + PF.PIKE1_SIDE_GOAL_M + 5.0))])
+_r10b, _l = side_run([(10, (1.0,), G0), (10 + PF.PIKE1_SIDE_KEEP_S, (), G0)])
+check("G10: the goal moved more than PIKE1_SIDE_GOAL_M, or PIKE1_SIDE_KEEP_S passed: decide again",
+      _r10a == [-1.0, 1.0] and _r10b == [-1.0, 1.0], (_r10a, _r10b))
+_r11, _l11 = side_run([(10, (1.0,), G0), (11, (), G0)], keep_on=False)
+check("G11: switch off: the old behaviour (PA1's free side next tick, no 'keeps' line)",
+      _r11 == [-1.0, 1.0] and not any(" keeps " in x for x in _l11), (_r11, _l11))
+_both = {1.0: ((20.0, 140.0), 90.0, set(), True), -1.0: ((-20.0, 140.0), 90.0, set(), True)}   # both through the wall
+
+
+def end_run(keep_on):
+    PF.PIKE1_SIDE_KEEP_ON = keep_on
+    ex, out = _Ex(), []
+    try:
+        for tk, x in ((20, 0.0), (21, -5.0)):
+            out.append(PF.pa1(ex, dict(_rider, x=x, z=60.0), {"tick": tk, KEYP: _d}, (x, 60.0), (0.0, 170.0), None,
+                              _both, 1.0, [])[1])
+    finally:
+        PF.PIKE1_SIDE_KEEP_ON = True
+    return out
+
+
+_e_on, _e_off = end_run(True), end_run(False)
+check("G12: round a wall end: the first end (east) is kept when the west end gets shorter; off: the west end",
+      _e_on[0] is not None and _e_on[0][0] > 0 and _e_on[1][0] > 0 and _e_off[1] is not None and _e_off[1][0] < 0,
+      (_e_on, _e_off))
+
+
+class _AT(object):
+    def __init__(self):
+        self.tick, self.log = 30, None
+
+
+_at, _hu, _tg = _AT(), {"id": "A1.9"}, {"id": "E1.7"}
+_a1 = PF.arc_keep(_at, _hu, _tg, (-140.0, 70.0), (-320.0, 70.0))   # clear_path pushed it 180 m out
+_at.tick = 31
+_a2 = PF.arc_keep(_at, _hu, _tg, (-140.0, 67.0), (-140.0, 67.0))   # one tick later no push: the push is kept
+_at.tick = 31 + PF.PIKE1_SIDE_KEEP_S
+_a3 = PF.arc_keep(_at, _hu, _tg, (-140.0, 67.0), (-140.0, 67.0))   # the time passed: decide again
+PF.PIKE1_SIDE_KEEP_ON = False
+_at2 = _AT()
+PF.arc_keep(_at2, _hu, _tg, (-140.0, 70.0), (-320.0, 70.0))
+_a4 = PF.arc_keep(_at2, _hu, _tg, (-140.0, 67.0), (-140.0, 67.0))
+PF.PIKE1_SIDE_KEEP_ON = True
+check("G13: hammer arc: clear_path's push is kept PIKE1_SIDE_KEEP_S when the next tick has none, then decided again; "
+      "off: no keep", _a1 == (-320.0, 70.0) and _a2 == (-320.0, 67.0) and _a3 == (-140.0, 67.0) and _a4 == (-140.0, 67.0),
+      (_a1, _a2, _a3, _a4))
+
 print("RESULT pike1: %d checks, %s" % (N[0], "OK (0 failed)" if not fails else "%d FAILED: %s" % (
     len(fails), "; ".join(fails))))
 raise SystemExit(len(fails))
