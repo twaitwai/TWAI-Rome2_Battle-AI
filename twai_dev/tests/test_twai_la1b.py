@@ -15,6 +15,8 @@ BRC.BR1_ON = False   # pin (01.12.): BR1 brace timing reacts to the small line s
 # WS1 30.11.: the IV3 scene sim keeps every unit at its bridge width and ignores the DP1 order width, so DP1 width
 # slots leave gaps there and scene 6 contact spreads (29 s): pinned off as in test_twai_la1c
 WSG.WS1_ON = False
+import twai_brace as WS1BG   # noqa: E402
+WS1BG.WS1B_ON = False   # pin (02.12.): WS1b brace timing reacts to the small line shift of LA1b; this test isolates LA1b
 
 fails = []
 

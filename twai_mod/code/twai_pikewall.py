@@ -208,6 +208,9 @@ def phalanx_wish(tac, u, g, foes, st):
     try:
         if not PHX1_ON or not LK.gate(tac, st):
             return None
+        bf = LK._mod("twai_brace").braced(tac, st, u["id"])   # WS1b: braced against a closing front foe
+        if bf:
+            return "on", "braced against %s (WS1b)" % bf
         if u["id"] not in block_ids(tac, st):
             return None
         if _ba().running(tac, st):

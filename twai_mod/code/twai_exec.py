@@ -381,6 +381,7 @@ def normalize_plan(plan, st):
                "force": bool(g.get("force")),   # WF1: withdraw not obeyed, the rout line goes out
                "hc1": g.get("hc1"),   # HC1: missile riders of a hammer charge that throw on the run-in (twai_hammercharge)
                "ge1": g.get("ge1"),   # GE1: the general's escape legs always go out (GE.resend)
+               "rn1b": g.get("rn1b"),   # RN1b: ids of this move group that run although the group walks (twai_formrun)
                "order": g.get("order")}   # Package S: line order left to right (twai_startplan.line_order)
         if task in ("zone", "defend") and not (isinstance(grp["to"], (list, tuple)) and len(grp["to"]) == 2):
             # Z13y: zone = occupy_zone at the point (onto the wall), defend = game AI planner defends the point
@@ -683,7 +684,7 @@ class Executor:
     def unit_order(self, u, m, foes, st):
         g = m["group"]
         uid = u["id"]
-        gait = "run" if g["run"] else "walk"
+        gait = "run" if g["run"] or (g["task"] == "move" and uid in (g.get("rn1b") or ())) else "walk"   # RN1b per unit
         here = pos(u)
         nearest = min(foes, key=lambda e: dist(here, pos(e))) if foes else None
 

@@ -28,6 +28,10 @@ import twai_bracecharge as BRCG   # noqa: E402
 # BR1b 01.12.: while a wall member braces for the bait's charge its neighbours halt and the others stay within 15 m of it
 # (owner rule), so the 10 s contact spread of the scene runs no longer holds by design: pinned off the same way
 BRCG.BR1B_ON = False
+import twai_brace as WS1BG   # noqa: E402
+# WS1b 02.12.: a wall member braced against the closing bait keeps its order until melee (no slot move), so the scene 6
+# fault does not show with LA1c off either: pinned off the same way
+WS1BG.WS1B_ON = False
 
 fails = []
 

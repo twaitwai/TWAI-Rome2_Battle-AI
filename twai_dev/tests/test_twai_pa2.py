@@ -186,6 +186,9 @@ PAD.PA2_ON = %s
 # A1.5's lone attack 58 m ahead of the line is stopped 40 m ahead before PA1 routes it) change this scene: pinned off
 import twai_marchline as MLN, twai_alone as AL
 MLN.PKW2_ON = AL.ALN1_ON = False
+# WS1b (02.12.: a braced block member keeps its order until melee) changes this scene too: pinned off
+import twai_brace as WS1BN
+WS1BN.WS1B_ON = False
 pts, seen, xs = [], set(), []
 orig, mark = PA._route, PAD.mark
 def route(ex, u, m, goal, tid, st, foes, move):

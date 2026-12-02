@@ -2,7 +2,7 @@
 
 Deutsch: [README_de.md](README_de.md)
 
-TWAI is an unofficial mod for Total War: Rome II. Works with Rome II with or without mods. Developed and tested with Divide et Impera (DeI). A Python AI commands the AI army in your battles. It reads the battle state once a second and gives orders to every unit. Optionally Claude (through the Claude Code CLI) makes the battle plan at the start and checks it during the battle.
+TWAI is an unofficial mod for Total War: Rome II. Works with vanilla Rome II and with overhaul and unit mods: TWAI reads the unit values from your active mods at every start. Savegame friendly (no new campaign needed). Made for and tested with Divide et Impera (DeI). A Python AI commands the AI army in your battles. It reads the battle state once a second and gives orders to every unit. Optionally Claude (through the Claude Code CLI) makes the battle plan at the start and checks it during the battle.
 
 > Unofficial fan mod. Not affiliated with Creative Assembly, SEGA or the DeI team. TWAI ships no game files and no DeI files. See [NOTICE.md](NOTICE.md).
 
@@ -17,6 +17,7 @@ TWAI is an unofficial mod for Total War: Rome II. Works with Rome II with or wit
 
 1. Download the release zip and unzip it. Right click the zip, "Properties", tick "Unblock" first, so Windows does not warn at every button.
 2. Double click `1 Install TWAI.bat`. It checks Python (and offers to install it if it is missing), finds the game folder, copies the TWAI pack into the game, builds the unit data once from your installed game and mods (about 1 minute) and offers to install Claude Code (answer `n` to play without Claude).
+   The TWAI pack is also on the Steam Workshop: [TWAI on the Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849355481). It is the same pack the installer copies into the game's data folder; the program folder from the zip is needed either way.
 3. Start the Rome II launcher and open the mod manager. Tick `TWAI_Claude_Rome2` (and DeI if you play DeI). TWAI stands above DeI.
 4. Double click `2 Start TWAI.bat`. Rome II starts through Steam. Keep the TWAI window open.
 5. Load your campaign and fight.

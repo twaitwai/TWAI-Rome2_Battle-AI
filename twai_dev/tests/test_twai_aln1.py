@@ -145,8 +145,11 @@ print("--- 3. DD1: the block only as a whole, with a %d m leash" % AL.ALN1_LEASH
 logs = []
 st = b2(his=[unit("E1.8", SWORD, 0, 600)])
 t = tactician(logs, st, ROLES)
+_dd1b = __import__("twai_detail").DD1B_ON   # DD1b (02.12.) keeps every block member out of the hold: 3a checks
+__import__("twai_detail").DD1B_ON = False   # ALN1's own whole-block join with DD1b off
 s = {"split": ["A1.7", "A1.2"]}
 AL.dd1_whole(t, st, s, [], set())
+__import__("twai_detail").DD1B_ON = _dd1b
 check("3a: A1.2 alone in the holding line, A1.3 and A1.6 free: the whole block joins, logged",
       set(s["split"]) == {"A1.7", "A1.2", "A1.3", "A1.6"}
       and any(l.startswith("ALN1: DD1 holding line takes the whole phalanx block") for l in logs), (s, logs))
@@ -170,6 +173,8 @@ check("3e: A1.3 (block member) 50 m from its DD1 slot chasing a rider: walks bac
       and any(l.startswith("ALN1: A1.3 (block member in the DD1 hold) 50 m from its slot") for l in logs), (o, logs))
 
 print("--- 4. a lone block member in contact is freed from the NR1d hold and walks back to the block")
+AL.ALN1_STAY_ON = False   # section 4 pins the old rule 4 release; the ALN1 fix 02.12. (stay unless NR1 lets it go)
+                          # is tested in test_twai_aln1stay.py
 logs = []
 his = [unit("E1.3", SWORD, 0, 145), unit("E1.4", SWORD, 20, 140)]
 st = b2(his=his)
@@ -195,5 +200,6 @@ o3 = AL.apply(tactician([], st3, ROLES), executor({}), st3, {"A1.2": ("attack", 
 check("4e: in contact beside its block mates: no release (NR1d as before)", o3["A1.2"] == ("attack", "E1.3", "melee")
       and not AL.nr_free(t, st3, st3["tick"] + 1), o3)
 
+AL.ALN1_STAY_ON = True
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

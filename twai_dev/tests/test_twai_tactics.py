@@ -315,15 +315,23 @@ def main():
     # BR1 01.12.: plain spears now brace against charging foot too (owner rule); that changes this old-rule run (the
     # general then passes 16 m from an enemy once): pinned off there as well
     import twai_bracecharge as BRG
+    # WS1b/PR1b 02.12.: the braced block members keep their front foe; with both on this old-rule run changes (the
+    # general then passes 14 m from an enemy once; each one alone keeps 20 m): pinned off there as well
+    import twai_brace as BRCG, twai_pairfront as PRFG  # noqa: E401
+    # RN1b 02.12.: A1.4 and A1.5 run their last 90 m to the slots (his general could be there first); this old-rule run
+    # then changes (the general passes 19 m from an enemy once): pinned off there as well
+    import twai_formrun as RNG
     keep = (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
-            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON)
+            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON)
     GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON = False, False, False, False, False
     OSG.OS1_ON = BTG.BA2B_ON = MLG.PKW2_ON = PHG.PHC1_ON = CXG.CX1_ON = G3G.GEN3R_ON = BRG.BR1_ON = False
+    BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
-         MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON) = keep
+         MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON,
+         RNG.RN1B_ON) = keep
     if old < 20:
         fails.append("general in melee (min %.0f m)" % old)
     if r["rear_hits"] + r["flank_hits"] == 0:

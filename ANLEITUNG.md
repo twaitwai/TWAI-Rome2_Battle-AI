@@ -2,7 +2,7 @@ English version: GUIDE.md
 
 # Anleitung: TWAI spielen und mit Claude Code weiterbauen
 
-TWAI führt in Rome 2 die KI-Armee in der Schlacht. Läuft mit Rome II mit oder ohne Mods. Entwickelt und getestet mit Divide et Impera (DeI). Python entscheidet jede Sekunde, Claude macht auf Stufe 2 und 3 den Plan. Diese Datei ist für den Besitzer dieses Repos und für jeden, der TWAI auf einem anderen PC spielen will.
+TWAI führt in Rome 2 die KI-Armee in der Schlacht. Läuft mit Vanilla-Rome-II und mit Overhaul- und Einheiten-Mods (die Einheitenwerte werden bei jedem Start aus deinen aktiven Mods gelesen), funktioniert mit laufenden Spielständen, gemacht für und getestet mit Divide et Impera (DeI). Python entscheidet jede Sekunde, Claude macht auf Stufe 2 und 3 den Plan. Diese Datei ist für den Besitzer dieses Repos und für jeden, der TWAI auf einem anderen PC spielen will.
 
 ## Teil 1: Sicherheitskopie
 
@@ -57,7 +57,7 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
    - **Mit Claude:** Stufe wählen: `1` leicht, `2` normal, `3` schwer (Enter = 3).
 3. Es zeigt eine Prüfliste. Enter drücken.
 4. Frage nach der Anzeige: Enter heißt nein (im Vollbild sieht man sie sowieso nicht).
-5. Windows fragt nach dem Admin-Recht für den Müdigkeits-Leser. "Ja" ist besser, "Nein" geht auch (dann rechnet TWAI die Müdigkeit).
+5. Windows fragt nach dem Admin-Recht für den Leser von Müdigkeit und Moral (er liest sie aus dem Spielspeicher und ändert nichts). "Ja" ist besser, "Nein" geht auch (dann schätzt TWAI Müdigkeit und Moral selbst).
 6. Rome 2 startet über Steam. Lade deine Kampagne und kämpfe. Lass das TWAI-Fenster offen.
 7. Wenn du Rome 2 beendest, beendet TWAI alles selbst und öffnet den Bericht.
 

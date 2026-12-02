@@ -25,6 +25,9 @@ left rear by E1.7 / E1.9 coming down from the wall (turned, but broke 26 s later
 6. Chase guard for foot out of melee: no march away (move/halt/zone/defend over NR_LEAVE_M) while a free enemy that
    charges (not pinned by another own unit, not a missile role) closes in within NR_CHASE_M outside the front cone
    NR_CHASE_DEG of the march, unless much faster. Instead the unit holds where it stands and faces it.
+NR1 help-win fix (game test 20261202_003728, 01:09:32: A1.21 left E1.4 "relieved by A1.11, A1.7" while H4 rated both
+clearly losing against E1.4): with NR1_HELP_WIN_ON a helper that H4 scores as clearly losing now
+(twai_relief2.losing) is no reliever in the gate.
 """
 import math
 
@@ -41,6 +44,7 @@ NR_RELIEF_S = 3         # a reliever has been in contact with the enemy this lon
 NR_RELIEF_MEN = 0.5     # ... and has at least this share of the men of the unit it relieves
 NR_FASTER = 1.4         # much faster: own speed_run at least this many times the fastest enemy in contact
 NR_ONE_EACH = True      # NR1b: every enemy in contact needs its own reliever (False: one reliever may cover all)
+NR1_HELP_WIN_ON = True  # ALN1 fix 02.12.: a helper that H4 scores as clearly losing is no reliever (gate only)
 NR_PHALANX_HOLD = True  # NR1d: a phalanx in melee gets no order (one attack to stop a running march)
 NR_PH_LATCH_S = 15     # NR1d: the hold lasts while an enemy stays in contact, this long after the last hold
 NR_CHASE_M = 30.0       # NR1c (NR1b: 60) chase guard: free enemies this close count (0 = guard off)
@@ -162,15 +166,24 @@ def _matched(cand):
     return all(take(i, set()) for i in range(len(cand)))
 
 
-def relievers(mem, own, u, near, now, orders, foes, skip):
+def _losing(tac, v, foes, now):
+    """NR1_HELP_WIN_ON: H4 scores helper v as clearly losing now (twai_relief2.losing); any error: not losing."""
+    try:
+        return bool(__import__("twai_relief2").losing(tac, v, touching(v, foes), now)[0])
+    except Exception:  # noqa
+        return False
+
+
+def relievers(mem, own, u, near, now, orders, foes, skip, tac=None):
     """Own units that took over the fight with every enemy in contact with u (None if one enemy has nobody, or with
     NR_ONE_EACH if the enemies cannot each have a reliever of their own). All candidates are returned (H4 checks
-    its reliever among them)."""
+    its reliever among them). With tac and NR1_HELP_WIN_ON a helper that H4 scores as clearly losing does not count."""
     cand = []
     for e in near:
         ok = [v["id"] for v in own if v["id"] != u["id"] and v["men"] >= NR_RELIEF_MEN * u["men"]
               and now - mem["pair"].get((v["id"], e["id"]), now) >= NR_RELIEF_S
-              and stays(v, orders.get(v["id"]), foes, skip)]
+              and stays(v, orders.get(v["id"]), foes, skip)
+              and not (tac is not None and NR1_HELP_WIN_ON and _losing(tac, v, foes, now))]
         if not ok:
             return None
         cand.append(ok)
@@ -258,6 +271,15 @@ def chase_hold(tac, ex, mem, u, o, own, foes, now):
     return ("halt", u["x"], u["z"], X.bearing_towards(here, _p(e)), None)
 
 
+def much_faster(tac, u, near):
+    """(u is much faster than every enemy in near, its speed_run, the fastest enemy speed_run): own speed_run at least
+    NR_FASTER times the fastest; an unknown speed is never much faster (NR1 gate, ALN1 lone rule)."""
+    mine = speed(tac, u)
+    fast = [speed(tac, e) for e in near]
+    theirs = max(fast) if fast and None not in fast else None
+    return bool(mine and theirs and mine >= NR_FASTER * theirs), mine, theirs
+
+
 def phalanx(tac, u):
     """NR1d: u has a phalanx ability (PH1)."""
     try:
@@ -326,15 +348,13 @@ def gate(tac, ex, st, orders):
             continue
         if not o or uid in skip or o[0] in NEVER or free_role(tac, u) or not leaving(o, u, {e["id"] for e in near}):
             continue
-        by = relievers(mem, own, u, near, now, orders, foes, skip)
+        by = relievers(mem, own, u, near, now, orders, foes, skip, tac)
         if by:
             _say(tac, mem, uid, "relief", "NR1: %s leaves the melee with %s (relieved by %s)" % (
                 uid, ", ".join(e["id"] for e in near), ", ".join(by)))
             continue
-        mine = speed(tac, u)
-        fast = [speed(tac, e) for e in near]
-        theirs = max(fast) if fast and None not in fast else None
-        if mine and theirs and mine >= NR_FASTER * theirs:
+        fast, mine, theirs = much_faster(tac, u, near)
+        if fast:
             continue
         t = max(near, key=lambda e: e["men"])
         out[uid] = ("attack", t["id"], "melee")

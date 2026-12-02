@@ -36,6 +36,9 @@ run; switches DD2_ON for groups, DD2G_ON for his general):
   twai_front2 keep and twai_pikes no recruit), attack at a run. Re-checked every DD2_CHECK_S: it stops when the target
   is gone (next target of the group, else done), help comes, the ratio drops under its need minus DD2_KEEP_D, or a
   striker cannot catch it any more; the claims are released at once.
+- DD2_MELEE_KEEP (fix 02.12.2026, test_twai_la1 scene 6): a striker in melee with the job still running keeps its
+  strike order (it passes every other striker test). Before, it got no order in melee, the Hammer role default pulled
+  it out, out of contact DD2 sent it back in: a flip each tick while DD2 held the claim (prio 70).
 Log "DD2: ...". Never raises. No import of twai_tactics.
 All values are chosen by us (owner 29.11.: decisions left to us); the owner may change them.
 """
@@ -73,6 +76,7 @@ PHASES = ("hold", "advance", "engage")
 STRIKE_ROLES = ("shock_cav", "melee_cav")
 FREE_CLASSES = ("role", "calm")
 SRC = "DD1"               # the claim class of DD1 (task): no ARB change
+DD2_MELEE_KEEP = True     # fix 02.12.2026: a striker of the running job keeps its order in melee (no Hammer flip)
 NAME = "DD1 strike %s DD2"
 
 
@@ -269,8 +273,8 @@ def blocked(tac, st, his, own, now):
     return out
 
 
-def strikers(tac, st, groups, foes, now):
-    """Idle own melee riders DD2 may take (see the module text)."""
+def strikers(tac, st, groups, foes, now, keep=()):
+    """Idle own melee riders DD2 may take (see the module text). keep: striker ids that may be in melee."""
     LK, AC, ARB, C4 = (_mod("twai_linekeep"), _mod("twai_arbclaim"), _mod("twai_arbiter"), _mod("twai_cmdcav"))
     gof = LK.group_of(groups)
     off = set(getattr(tac, "directives", None) or {}) | set(getattr(tac, "retreating", None) or {}) \
@@ -281,7 +285,7 @@ def strikers(tac, st, groups, foes, now):
         uid = u["id"]
         if (uid in off or _gen(tac, u) or u.get("routing") or _role(tac, u) not in STRIKE_ROLES
                 or (u.get("men") or 0) < DD2_MEN_SHARE * max(1, (tac.init_men or {}).get(uid) or u.get("men") or 1)
-                or LK.melee(u, foes)):
+                or (uid not in keep and LK.melee(u, foes))):
             continue
         g = gof.get(uid) or {}
         name = str(g.get("name") or "")
@@ -423,7 +427,8 @@ def _apply(tac, st, groups, foes):
     m["block"] = blocked(tac, st, his, own, now)
     job = m["job"]
     if job:
-        _run(tac, st, groups, foes, m, job, his, own, cands, now)
+        run_c = strikers(tac, st, groups, foes, now, set(job["ids"])) if DD2_MELEE_KEEP else cands
+        _run(tac, st, groups, foes, m, job, his, own, run_c, now)
         if m["job"]:
             return
     _new(tac, st, groups, foes, m, his, own, body, cands, now)

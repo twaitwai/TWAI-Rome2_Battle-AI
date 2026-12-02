@@ -29,6 +29,8 @@ import math
 import sys
 
 SPG1_ON = True
+SPG1B_ON = True          # fix 02.12.2026 (game test 20261202_003728): pikes never attack his general (A1.2 left the
+                         # pike block for E1.10); hoplites and spears as before
 SPG1_NEAR_M = 80.0       # his general this close to our foot ...
 SPG1_STAND_S = 8         # ... for this long (or in melee with an own unit) draws spears
 SPG1_MAX_N = 2           # at most this many spear units on one general
@@ -218,6 +220,8 @@ def _blocked(u, g, foes):
 
 def _free(tac, st, groups, foes, u, g, now, used_job):
     if not _alive(u) or u["id"] in used_job or not _spear(tac, u):
+        return False
+    if SPG1B_ON and _mod("twai_linekeep").is_pike(tac, u):   # SPG1b: the pikes stay in the block
         return False
     if u["id"] in (getattr(tac, "withdrawn", None) or ()) or u["id"] in (getattr(tac, "retreating", None) or {}):
         return False

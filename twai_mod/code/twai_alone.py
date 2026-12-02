@@ -24,6 +24,14 @@ Rules (switch ALN1_ON):
 4. A lone block member (no other block member within ALN1_LONE_M) in contact at a local value under ALN1_VALUE is
    released from the NR1d hold (`nr_free`, twai_noretreat.gate and twai_meleekeep skip) and walks back beside the
    nearest block member, latched until it is within ALN1_LONE_M of one or ALN1_BACK_S passed.
+   Fix 02.12. (game test 20261202_003728, owner: a foot unit that is not relieved stays in its melee, a phalanx or slow
+   heavy foot loses very many men when it turns its back), switch ALN1_STAY_ON: a lone member in contact (NR1 touching)
+   is released and runs back only through NR1's own exits: much faster than every enemy it touches
+   (twai_noretreat.much_faster) or relieved (twai_noretreat.relievers, no losing reliever); else it stays in its
+   melee (no nr_free, NR1d keeps it) and the nearest free block member (not in contact, not lone in contact, not
+   latched back, within ALN1_CLOSE_M) closes up to its side (latched until it reaches the melee, the lone one leaves
+   contact or ALN1_HELP_S passed). No ping-pong: a run back never goes toward a member that
+   is lone in contact, latched back or closing up itself. Out of contact a latched walk back goes on as before.
 Logs "ALN1:". State tac._aln1. Never raises. No import of twai_tactics at module level.
 """
 import math
@@ -38,6 +46,10 @@ ALN1_SLOT_AHEAD_M = 20.0  # chosen by us: FLD7 takes the real line depth only wh
                           # marching line is always a few metres behind its slots: no spot churn, iv3 scene 2)
 ALN1_BACK_S = 30          # chosen by us: a lone member walks back at most this long (latched, no flip on the way)
 ALN1_GAP_M = 2.0          # a lone member walks back to this gap beside the nearest block member (PKW1_GAP_M)
+ALN1_STAY_ON = True       # fix 02.12. (owner rule): a lone member in melee stays unless much faster; a free one closes up
+ALN1_CLOSE_M = 150.0      # guessed, owner to tune: a free block member this close closes up to a lone one in melee
+ALN1_CLOSE_PACE = "run"   # guessed, owner to tune: the lone one loses men every second ("walk" spares the helper)
+ALN1_HELP_S = 40          # guessed, owner to tune: a helper closes up at most this long (latched, no flip at 50 m)
 LINE_GROUPS = ("Line 1", "Line 2", "Pair")
 DD1_HOLD = "DD1 hold"
 NEVER = ("withdraw", "rout", "keep", "release")
@@ -66,7 +78,7 @@ def _now(st):
 def _mem(tac, now):
     m = tac.__dict__.get("_aln1")
     if m is None or now < m.get("tick", -1):   # a new battle
-        m = tac.__dict__["_aln1"] = {"tick": now, "free": set(), "said": {}, "back": {}}
+        m = tac.__dict__["_aln1"] = {"tick": now, "free": set(), "said": {}, "back": {}, "help": {}}
     m["tick"] = now
     return m
 
@@ -192,13 +204,16 @@ def _apply(tac, ex, st, orders, m):
             if q is not None:
                 tgt[uid] = q
     line = [u for u in own if tac.roles.get(u["id"]) == "line1" and _foot(tac, u)]
+    lone_c = {x["id"] for x in blk if NR.touching(x, foes)
+              and not any(y["id"] != x["id"] and _d(_p(y), _p(x)) <= ALN1_LONE_M for y in blk)}   # lone in contact
+    stays, goals = [], set()
     for u in own:
         uid, o = u["id"], orders.get(u["id"])
         if not o or o[0] in NEVER or uid in skip or not _foot(tac, u):
             continue
         near = NR.touching(u, foes)
         if uid in bids and (near or uid in m["back"]):
-            h = _lone(tac, st, m, u, blk, near, own, foes)
+            h = _lone(tac, st, m, u, blk, near, own, foes, lone_c, stays, goals, orders, skip)
             if h is not None:
                 out[uid] = h
                 continue
@@ -218,6 +233,10 @@ def _apply(tac, ex, st, orders, m):
         h = _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd)
         if h is not None:
             out[uid] = h
+    if ALN1_STAY_ON:
+        _close_up(tac, st, m, blk, foes, orders, out, skip, lone_c, stays, goals)
+    else:
+        m["help"] = {}
     return out
 
 
@@ -263,9 +282,11 @@ def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd):
     return ("move", p[0], p[1], "walk", X.bearing_towards(p, q))
 
 
-def _lone(tac, st, m, u, blk, near, own, foes):
+def _lone(tac, st, m, u, blk, near, own, foes, lone_c=(), stays=None, goals=None, orders=None, skip=()):
     """4. A block member in contact, no other block member within ALN1_LONE_M, local value under ALN1_VALUE: free of
-    NR1d, walk back beside the nearest block member."""
+    NR1d, walk back beside the nearest block member. ALN1_STAY_ON: only through NR1's own exits (much faster than every
+    enemy it touches, twai_noretreat.much_faster, or relieved, twai_noretreat.relievers); else it stays (appended to stays for _close_up), and the run back never goes toward a member that is lone in
+    contact, latched back or closing up."""
     uid, now = u["id"], _now(st)
     mates = [x for x in blk if x["id"] != uid]
     nm = min(mates, key=lambda x: (_d(_p(x), _p(u)), x["id"])) if mates else None
@@ -282,6 +303,33 @@ def _lone(tac, st, m, u, blk, near, own, foes):
     v = value(tac, team, ens)
     if t0 is None and (not near or v >= ALN1_VALUE):
         return None
+    ids = ", ".join(sorted(f["id"] for f in near)) or "-"
+    if ALN1_STAY_ON and near:
+        NR = _mod("twai_noretreat")
+        fast, mine, theirs = NR.much_faster(tac, u, near)
+        by = None if fast else NR.relievers(NR._mem(tac), own, u, near, now, orders or {}, foes, set(skip), tac)
+        if not fast and not by:   # owner 02.12.: not relieved, not faster: it stays in its melee (NR1d / NR1 keep it)
+            m["back"].pop(uid, None)
+            if stays is not None and v < ALN1_VALUE:
+                stays.append((u, near, v))
+            _say(tac, m, uid, ("stay", nm["id"]), "ALN1: %s alone in contact with %s (value %.2f, nearest block "
+                 "member %s %d m): stays in its melee (not relieved, not faster: %s vs %s m/s)" % (
+                     uid, ids, v, nm["id"], round(dn), _f(mine), _f(theirs)))
+            try:
+                tac.notes[uid] = "ALN1: alone in melee, stays (not relieved, not faster)"
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+    if ALN1_STAY_ON:   # no ping-pong: never toward a member that is lone in contact, latched back or closing up
+        busy = set(lone_c) | set(m["back"]) | set(m.get("help") or ())
+        goal = [x for x in mates if x["id"] not in busy]
+        if not goal:
+            m["back"].pop(uid, None)
+            return None
+        nm = min(goal, key=lambda x: (_d(_p(x), _p(u)), x["id"]))
+        dn = _d(_p(nm), _p(u))
+        if goals is not None:
+            goals.add(nm["id"])
     if t0 is None:
         m["back"][uid] = now   # latched until it is back beside the block (no attack-back flip on the way)
     LK = _mod("twai_linekeep")
@@ -293,12 +341,65 @@ def _lone(tac, st, m, u, blk, near, own, foes):
     e = min(near or foes or [nm], key=lambda f: (_d(_p(f), here), f["id"]))
     _say(tac, m, uid, ("lone", nm["id"]), "ALN1: %s alone in contact with %s (value %.2f under %.1f, nearest block "
          "member %s %d m): NR1d hold released, back beside %s" % (
-             uid, ", ".join(sorted(f["id"] for f in near)) or "-", v, ALN1_VALUE, nm["id"], round(dn), nm["id"]))
+             uid, ids, v, ALN1_VALUE, nm["id"], round(dn), nm["id"]))
     try:
         tac.notes[uid] = "ALN1: alone, back to the block"
     except Exception:  # noqa: BLE001
         pass
     return ("move", p[0], p[1], "run", X.bearing_towards(p, _p(e)))
+
+
+def _f(v):
+    return "%.1f" % v if v else "?"
+
+
+def _close_up(tac, st, m, blk, foes, orders, out, skip, lone_c, stays, goals):
+    """ALN1_STAY_ON: the nearest free block member closes up beside a lone member that stays in its melee (one helper
+    each). A helper stays latched until it touches an enemy, the lone one leaves contact or ALN1_HELP_S passed."""
+    NR = _mod("twai_noretreat")
+    LK = _mod("twai_linekeep")
+    X = _mod("twai_exec")
+    now = _now(st)
+    by = {x["id"]: x for x in blk}
+
+    def free(x):
+        o = orders.get(x["id"])
+        return (x["id"] not in skip and x["id"] not in lone_c and x["id"] not in m["back"] and x["id"] not in goals
+                and not (o and o[0] in NEVER) and _foot(tac, x) and not NR.touching(x, foes))
+
+    help_ = {}
+    for hid, (sid, t0) in sorted((m.get("help") or {}).items()):   # latched helpers first
+        h, s = by.get(hid), by.get(sid)
+        if h is None or s is None or now - t0 > ALN1_HELP_S or not free(h) or not NR.touching(s, foes):
+            continue
+        help_[hid] = (sid, t0)
+    for u, near, v in sorted(stays, key=lambda t: t[0]["id"]):
+        if u["id"] in {sid for sid, _t in help_.values()}:
+            continue
+        cand = [x for x in blk if x["id"] != u["id"] and x["id"] not in help_ and free(x)
+                and _d(_p(x), _p(u)) <= ALN1_CLOSE_M]
+        if not cand:
+            _say(tac, m, u["id"], ("nohelp",), "ALN1: %s alone in its melee: no free block member within %d m to "
+                 "close up" % (u["id"], ALN1_CLOSE_M))
+            continue
+        x = min(cand, key=lambda c: (_d(_p(c), _p(u)), c["id"]))
+        help_[x["id"]] = (u["id"], now)
+    m["help"] = help_
+    for hid, (sid, t0) in sorted(help_.items()):
+        h, s = by[hid], by[sid]
+        dx = max(1e-6, _d(_p(h), _p(s)))
+        k = (LK.width(h) + LK.width(s)) / 2.0 + ALN1_GAP_M
+        p = (s["x"] + (h["x"] - s["x"]) * k / dx, s["z"] + (h["z"] - s["z"]) * k / dx)
+        sn = NR.touching(s, foes)
+        e = min(sn, key=lambda f: (_d(_p(f), _p(s)), f["id"]))
+        out[hid] = ("move", p[0], p[1], ALN1_CLOSE_PACE, X.bearing_towards(p, _p(e)))
+        _say(tac, m, hid, ("help", sid), "ALN1: %s closes up beside lone %s (in melee with %s, %d m): %s to "
+             "(%.0f, %.0f)" % (hid, sid, ", ".join(sorted(f["id"] for f in sn)), round(dx), ALN1_CLOSE_PACE,
+                               p[0], p[1]))
+        try:
+            tac.notes[hid] = "ALN1: closes up beside %s (alone in melee)" % sid
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def nr_free(tac, st, now):

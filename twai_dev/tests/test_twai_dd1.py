@@ -10,6 +10,8 @@ import twai_tactics as T
 import twai_giveup as GU
 GU.GIVEUP_ON = False   # as test_twai_el2: no GU1 profiles in these small scenes
 DD.DETAIL_ON = True    # the checks below are for the switch on (the last one turns it off)
+DD.DD1B_JOIN_DEG = 0.0   # DD1b bearing rule off: these scenes put the far group straight behind the near one
+                         # (the 18.11. design case: hold line between both); test_twai_ws1b checks DD1b
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

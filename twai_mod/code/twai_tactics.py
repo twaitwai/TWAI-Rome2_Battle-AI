@@ -170,6 +170,7 @@ import twai_spearsongen as SOG  # SPG1: spears on his mounted general, losing ri
 import twai_linedirect as PAD  # PA2: a closed line member walks straight to the enemy in front of its slot
 import twai_slingele as SLE  # SLE1: slingers prefer free enemy elephants within sling range (SLE.SLE1_ON)
 import twai_huntleash as HLS  # GH6: the general held back by his leash: his hunt group re-checks (HLS.GH6_ON)
+import twai_gather as GTR  # GATHER1: own reinforcements far away: both parts meet half way, one line (GTR.GATHER1_ON)
 
 # ---------------------------------------------------------------- Settings
 
@@ -1962,6 +1963,8 @@ class Tactician:
         if RF.RF1_ON:   # GT2 RF1: his main foot off the line 1 front sector (any field phase): a new front
             RF.update(self, st, line1, TW.main_foes(self, foes))
         PV.pivot(self, st, line1, foes, pv1)   # PV1: a turn about a far anchor pivots the line on itself
+        if GTR.GATHER1_ON:   # GATHER1: own reinforcements far away: the anchor holds the meeting point until the join
+            GTR.update(self, st, foes)
         line1_center = self.anchor
         if SU1_ON:   # SU1: early support where the fight is most likely lost (twai_support.py), before H4
             groups += SU.groups(self, st, foes, used)
@@ -2148,7 +2151,7 @@ class Tactician:
                 self.log("LC1/PKW1/CO1 error: %s" % e)
         if BF.BF1_ON:   # BF1: one binder per spear or pike front, the next walks round (after the late pass)
             BF.apply(self, st, groups, foes)
-        if RN.RN1_ON:   # RN1: the forming phase is run (no walk to the slots)
+        if RN.RN1_ON or RN.RN1B_ON:   # RN1: the forming phase is run; RN1b: far foot runs when he could be there first
             RN.apply(self, st, groups, foes)
         if AQ.TERR2B_ON:   # TERR2c: the army runs to the hill when only running keeps the 10 s lead
             AQ.run_groups(self, st, groups, foes)

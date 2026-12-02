@@ -14,6 +14,7 @@ before the line lists): groups() returns "DD1 delay <id>" / "DD1 hold" groups, t
    a directive, a reliever, retreating, withdrawn, the general, an elephant. "DD1 " is in twai_front2.KEEP_PREFIX
    and twai_pikes.NO_RECRUIT. Log lines "DD1:". Details: Nachtrag_DD1.md.
 """
+import math
 import twai_plantask as PT
 import twai_detail2 as D2
 from twai_detail2 import _T, _p, _d, _c, _toward, _r, _armies, _names   # noqa: F401
@@ -50,6 +51,12 @@ DD_CLOSE_M = 5.0          # ... (metres) over the last DD_CLOSE_S s
 DD_STALL_S = 20           # the holding line is released when the far group has not closed in for this long ...
 DD_RELEASE_M = 250.0      # ... and stands farther than this from the holding line
 DD1_BLOCK_FIX_ON = True   # fix 22.11. (game test 20261122_133832): the PHX1 phalanx block never joins the holding line
+DD1B_ON = True            # fix 02.12.2026 (game test 20261202_003728): no pike or hoplite (twai_alone.block, also held
+                          # ones) ever joins the holding line; a far group that comes close or on the near bearing rejoins
+DD1B_JOIN_M = 100.0       # guessed, owner to tune: far lead this close to a near unit: one group again (sticky, no split)
+DD1B_JOIN_DEG = 0.0       # 0 = off (orchestrator 02.12.: keeps DD1's own 18.11. hold line against a far group straight behind; set 30 to try); guessed, owner to tune: far lead within this of the near group's bearing from our army: no
+                          # holding line (the delay rider may still go); 0 = off
+DD1B_LEAVE_DEG = 40.0     # guessed: ... until the lead is more than this off that bearing (hysteresis)
                           # while enemy foot is within ENGAGE_DIST of a block member (False = as before)
 FIELD =(None, "field", "ambush")
 NO_UNIT_ROLES = ("general", "elephant", "chariot", "artillery")
@@ -157,7 +164,7 @@ def _block_near(tac, st, foes):
     member, else (empty set, None, None). The block ids come from twai_pikewall.block_ids (last PKW1 pass)."""
     try:
         import twai_pikewall as PKW
-        ids = PKW.block_ids(tac, st)
+        ids = PKW.block_ids(tac, st) | (_block_all(tac, st) if DD1B_ON else set())   # DD1b: held members too
     except Exception:  # noqa
         return set(), None, None
     T, by = _T(), st.get("by_id") or {}
@@ -171,10 +178,20 @@ def _block_near(tac, st, foes):
     return {u["id"] for u in mem}, e, dd
 
 
+def _block_all(tac, st):
+    """DD1b: every own pike and hoplite (twai_alone.block), also those the holding line or a melee keeps (PKW1's
+    block_ids leaves out members the holding line holds)."""
+    try:
+        return {u["id"] for u in __import__("twai_alone").block(tac, st)}
+    except Exception:  # noqa
+        return set()
+
+
 def _cands(tac, st, foes, busy):
     T, out = _T(), []
     blk, e_near, d_near = _block_near(tac, st, foes) if DD1_BLOCK_FIX_ON else (set(), None, None)
-    skipped = []
+    allb = _block_all(tac, st) if DD1B_ON else set()
+    skipped, never = [], []
     for u in tac.own(st):
         r = tac.db.role_of(u)
         if (u["id"] in busy or tac.is_general(u) or r in NO_UNIT_ROLES or u.get("routing")
@@ -183,7 +200,14 @@ def _cands(tac, st, foes, busy):
         if u["id"] in blk:
             skipped.append(u["id"])
             continue
+        if u["id"] in allb:   # DD1b: a pike or hoplite keeps its place and brace in the line
+            never.append(u["id"])
+            continue
         out.append((u, r, T.is_cav(r) or u.get("kind") == "cav"))
+    if never and not state(tac).get("b1b_said"):
+        state(tac)["b1b_said"] = True
+        tac.log("DD1b: the phalanx block (%s) never joins the holding line: it stays in the line" % ", ".join(sorted(
+            never)))
     if skipped:
         s = state(tac)
         if not s.get("blk_said"):
@@ -305,6 +329,12 @@ def _split(tac, st, s, foes, far, lead, oc, arr, near_left, busy, used, now):
                 s["blk_left_said"] = True
                 tac.log("DD1: the phalanx block (%s) leaves the holding line: enemy foot %s %.0f m in front" % (
                     ", ".join(sorted(blk)), e_near["id"], d_near))
+    if DD1B_ON:   # DD1b: block members that joined before (an old pass) leave the holding line
+        allb = _block_all(tac, st)
+        left = [i for i in s["split"] if i in allb]
+        if left:
+            s["split"] = [i for i in s["split"] if i not in allb]
+            tac.log("DD1b: the phalanx block (%s) leaves the holding line: it stays in the line" % ", ".join(left))
     have = sum(_power(tac, by[i]) for i in s["split"])
     need = DD_SPLIT_SHARE * far_p
     hp = s["hold_p"] = _toward(oc, _p(lead), min(DD_HOLD_M, 0.5 * _d(oc, _p(lead))))
@@ -343,6 +373,41 @@ def _merge(tac, s, near_left, rout, now):
         near_left * 100, rout * 100, (", %s join" % ", ".join(who)) if who else ""))
     s["merged"] |= P["near"]
     s["pair"], s["delay"], s["split"], s["split_on"], s["hist"], s["closed_t"] = None, None, [], False, [], None
+
+
+def _deg(a, b):
+    na, nb = (a[0] ** 2 + a[1] ** 2) ** 0.5, (b[0] ** 2 + b[1] ** 2) ** 0.5
+    if na < 1e-6 or nb < 1e-6:
+        return 0.0
+    return math.degrees(math.acos(max(-1.0, min(1.0, (a[0] * b[0] + a[1] * b[1]) / (na * nb)))))
+
+
+def _rejoin(tac, s, P, foes, lead, oc):
+    """DD1b: True when the far group is one with the near group again (its lead within DD1B_JOIN_M of a near unit;
+    sticky for the pair): no delay unit, no holding line. Sets P["aligned"] while the lead stands within DD1B_JOIN_DEG
+    of the near group's bearing from our army (until DD1B_LEAVE_DEG): no holding line then."""
+    if P.get("joined"):
+        return True
+    nf = [e for e in foes if e["id"] in P["near"] and not e.get("routing")]
+    if not nf:
+        return False
+    pl, nc = _p(lead), _c(nf)
+    dn = min(_d(pl, _p(e)) for e in nf)
+    ang = _deg((pl[0] - oc[0], pl[1] - oc[1]), (nc[0] - oc[0], nc[1] - oc[1]))
+    who = ([s["delay"]["id"]] if s["delay"] else []) + list(s["split"])
+    if dn <= DD1B_JOIN_M:
+        P["joined"] = True
+        tac.log("DD1b: the far group (lead %s) is %.0f m from the near group: one group again, no split%s" % (
+            lead["id"], dn, (" (%s back to the engine)" % ", ".join(who)) if who else ""))
+        s["split"], s["split_on"], s["delay"] = [], False, None
+        return True
+    was = bool(P.get("aligned"))
+    P["aligned"] = DD1B_JOIN_DEG > 0 and (ang <= DD1B_JOIN_DEG or (was and ang <= DD1B_LEAVE_DEG))
+    if P["aligned"] and not was:
+        tac.log("DD1b: the far group (lead %s) comes on the near group's bearing (%.0f deg off): no holding line%s" % (
+            lead["id"], ang, (" (%s back to the engine)" % ", ".join(s["split"])) if s["split"] else ""))
+        s["split"], s["split_on"] = [], False
+    return False
 
 
 def groups(tac, st, foes, used):
@@ -384,12 +449,14 @@ def _groups(tac, st, foes, used):
     near_m = min([_d(_p(lead), oc)] + [_d(_p(lead), _p(u)) for u in mine])
     arr, busy, out = arrival(tac, far, mine), _busy(tac, st, used), []
     come = D2.closing(s, now, near_m, DD_CLOSE_S, DD_CLOSE_M)
+    if DD1B_ON and _rejoin(tac, s, P, foes, lead, oc):   # DD1b: the far group closed up with the near one
+        return []
     if s["split_on"] and D2.stalled(s, now, P["t0"], DD_STALL_S) and min(
             _d(_p(e), s["hold_p"] or oc) for e in far) > DD_RELEASE_M:   # fix 18.11.: the far group stays away
         tac.log("DD1: holding line released (%s back to the engine): the far group has not closed in for %d s"
                 % (", ".join(s["split"]) or "nobody", DD_STALL_S))
         s["split_on"], s["split"] = False, []
-    if s["split_on"] or (come and arr < DD_SPLIT_S) or near_m < DD_SPLIT_NEAR_M:
+    if (s["split_on"] or (come and arr < DD_SPLIT_S) or near_m < DD_SPLIT_NEAR_M) and not (DD1B_ON and P.get("aligned")):
         g = _split(tac, st, s, foes, far, lead, oc, arr, near_left, busy, used, now)
     else:
         g = _delay(tac, st, s, foes, far, lead, oc, arr, near_left, busy, come, now)

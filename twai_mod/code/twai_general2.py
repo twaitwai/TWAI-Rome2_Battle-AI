@@ -47,6 +47,7 @@ import twai_forestdeploy as FD2  # FD2: the forest detachment deploys hidden in 
 import twai_mapzones as MZ     # MZ1: map calibration with the deployment positions
 import twai_noretreat as NR    # NR1: a unit in melee never leaves it unless relieved or much faster
 import twai_alone as AL        # ALN1: no foot unit advances alone (late pass before NR1)
+import twai_brace as BRC       # WS1b: a braced pike or hoplite keeps its spot and front foe
 import twai_meleekeep as MK    # GT2 MK1: no leave from a melee that is not lost (MK.MK1_ON)
 import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, route auto)
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
@@ -532,6 +533,8 @@ class Commander:
         orders = self.ex.step(st)
         if AL.ALN1_ON:   # ALN1: no lone advance at a bad local value, DD1 block leash, a lone block member back
             orders = AL.apply(self.tac, self.ex, st, orders)
+        if BRC.WS1B_ON:   # WS1b: a block member braced against a closing front foe keeps its order
+            orders = BRC.freeze(self.tac, self.ex, st, orders)
         if T.NORETREAT_ON:   # NR1: no order takes a unit out of a melee unless relieved or much faster
             orders = NR.gate(self.tac, self.ex, st, orders)
         if MK.MK1_ON:   # GT2 MK1: a foot unit in a won or even melee stays in it (no leave without a reason)

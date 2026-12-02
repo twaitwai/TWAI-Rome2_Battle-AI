@@ -23,6 +23,10 @@ import twai_tactics as T
 import test_twai_tactics as TT
 import twai_cavexit as CXP  # noqa: E402
 CXP.CX1_ON = False   # pin 01.12. (CX1): the losing riders' exits change this simulated battle (own lost 3, not 4)
+import twai_brace as WS1BP  # noqa: E402
+import twai_pairfront as PR1BP  # noqa: E402
+WS1BP.WS1B_ON = PR1BP.PR1B_ON = False   # pin 02.12. (WS1b/PR1b): braced pikes keep their front foe; this changes the
+# simulated battle fingerprint (flank 29, rear 38, max switches 11 off); PG1b no doubling stays green with them on
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

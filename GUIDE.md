@@ -2,7 +2,7 @@ Deutsche Version: ANLEITUNG.md
 
 # Guide: play TWAI and keep building it with Claude Code
 
-TWAI commands the AI army in Rome 2 battles. Works with Rome II with or without mods. Developed and tested with Divide et Impera (DeI). Python decides every second. On levels 2 and 3, Claude makes the plan. This file is for the owner and for anyone who wants to play TWAI on another PC. The German version of this file is `ANLEITUNG.md`.
+TWAI commands the AI army in Rome 2 battles. Works with vanilla Rome II and with overhaul and unit mods (unit values are read from your active mods at every start), savegame friendly, made for and tested with Divide et Impera (DeI). Python decides every second. On levels 2 and 3, Claude makes the plan. This file is for the owner and for anyone who wants to play TWAI on another PC. The German version of this file is `ANLEITUNG.md`.
 
 ## Part 1: Backup
 
@@ -57,7 +57,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
    - **With Claude:** choose a level: `1` easy, `2` normal, `3` hard (Enter = 3).
 3. It shows a check list. Press Enter.
 4. Question about the display: Enter means no (you cannot see it in fullscreen anyway).
-5. Windows asks for the admin right for the fatigue reader. "Yes" is better, "No" works too (then TWAI calculates the fatigue).
+5. Windows asks for the admin right for the reader of fatigue and morale (it reads them from the game memory, it changes nothing). "Yes" is better, "No" works too (then TWAI estimates fatigue and morale itself).
 6. Rome 2 starts through Steam. Load your campaign and fight. Keep the TWAI window open.
 7. When you close Rome 2, TWAI ends everything by itself and opens the report.
 

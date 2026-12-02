@@ -44,6 +44,8 @@ PR1_BLOCK_M = 90.0       # ... a block member (pike, hoplite: owner rule 1, only
 PR1_SPAN_M = 40.0        # "in front of the line": laterally within the line's span widened by this
 PR1_CROSS_M2 = 400.0     # fix 22.11.: two contact pairs cross when own x enemy lateral offsets < -this (20 m x 20 m,
                          # the tactics test's crossing count); the greedy pick skips such a pair
+PR1B_ON = True           # fix 02.12.2026 (game test 20261202_003728): a block member keeps the enemy in front of its
+                         # slot (twai_brace.front_foe), no re-pair by distance (A1.2 went to E1.16 67 m, E1.2 in front)
 FRONTAL = ("Pair", "Line 1", "Flank", "others")   # role groups whose line units advance frontally before contact
 
 
@@ -351,6 +353,7 @@ def _contact(tac, st, m, mine, foes):
     to cross is released for its next nearest non-crossing enemy every tick. Melee pairs are never released."""
     pg = LK._mod("twai_pairgreedy").pairs(tac, st, m, mine, foes)   # PG1 (own switch): nearest first, no crossing
     if pg is not None:
+        _front_keep(tac, st, mine, foes, pg[0])   # PR1b
         _log_contact(tac, st, m, pg[0], pg[1])
         return pg[0]
     now = _now(st)
@@ -386,7 +389,37 @@ def _contact(tac, st, m, mine, foes):
         out[uid] = eid
         used.add(eid)
         taken.append((uid, eid, d))
+    _front_keep(tac, st, mine, foes, out)   # PR1b
     _log_contact(tac, st, m, out, taken)
+    return out
+
+
+def _front_keep(tac, st, mine, foes, out):
+    """PR1b: a block member not in melee keeps the enemy foot in front of its slot (twai_brace.front_foe: braced foe,
+    BA2 target in front, nearest in front within PR1_BLOCK_M); PR1/PG1 do not re-pair it by distance. Changes out."""
+    if not PR1B_ON:
+        return out
+    try:
+        BRC, ff, mark = LK._mod("twai_brace"), foot_foes(tac, foes), tac.__dict__.setdefault("_pr1b", {})
+        took = set()
+        for u in mine:
+            uid = u["id"]
+            if not _phalanx(tac, u) or _touch(u, foes):
+                continue
+            f = BRC.front_foe(tac, st, u, ff, PR1_BLOCK_M)
+            if f is None or f in took or out.get(uid) == f:
+                took.add(out.get(uid))
+                continue
+            was = out.get(uid)
+            out[uid] = f
+            took.add(f)
+            if was is not None and mark.get(uid) != (f, was):
+                mark[uid] = (f, was)
+                tac.log("PR1b: %s keeps %s in front of its slot (PR1 by distance wanted %s)" % (uid, f, was))
+    except Exception as e:  # noqa: BLE001
+        if not tac.__dict__.get("_pr1b_err"):
+            tac.__dict__["_pr1b_err"] = True
+            tac.log("PR1b error: %s: %s" % (type(e).__name__, e))
     return out
 
 
