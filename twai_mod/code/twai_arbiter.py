@@ -196,3 +196,150 @@ def meter(tac):
     if m is None:
         m = tac.__dict__["arb0"] = Meter()
     return m
+
+
+# ---------------------------------------------------------------- ARB0b: sent-order churn meter (02.12.2026)
+# ARB0 sees the planned groups. ARB0b (architecture review 02.12., step 2) measures the orders the Commander really
+# sends: after the executor (Commander.tick) mark(tac, "exec", orders) takes a snapshot, after each order gate (ALN1,
+# WS1b, NR1, MK1, TP1, RP1) mark(tac, gate, orders) notes which units that gate changed, and sent(tac, st, orders)
+# records the final order per unit. An order counts as new when its kind, its target or its point (more than
+# ARB0B_MOVE_M away) changes; "keep" is no new order. Log lines:
+#   "ARB0b: A1.4 sent 4 different orders in 10 s: attack E1.2, move (190, -53), halt, attack E1.16 (gates: NR1, WS1b)"
+#       ARB0B_MAX_CHANGES or more changes within ARB0B_WINDOW_S, at most once per window and unit
+#   "ARB0b summary t=420: most sent-order changes A1.4 x23, A1.7 x12, ...; 5 churn lines on 3 units"  (Commander.close)
+# Reads the orders only, never changes or replaces them. Never raises. State tac._arb0b. Switch ARB0B_ON.
+ARB0B_ON = True            # owner 17.11.: new switches on
+ARB0B_WINDOW_S = 10        # owner brief 02.12.: 3+ changes of the sent order in 10 s
+ARB0B_MAX_CHANGES = 3
+ARB0B_MOVE_M = 15.0        # chosen: a move point that shifts less than this is the same order (slot jitter)
+ARB0B_TOP = 5              # units named in the summary
+
+
+def _sent_state(tac):
+    s = tac.__dict__.get("_arb0b")
+    if s is None:
+        s = tac.__dict__["_arb0b"] = {"snap": None, "gates": {}, "last": {}, "hist": {}, "said": {}, "n": {},
+                                      "lines": {}, "tick": None}
+    return s
+
+
+def _point(o):
+    """The target point of a point order, else None."""
+    k = o[0]
+    try:
+        if k in ("move", "zone", "defend") or (k == "halt" and len(o) > 2):
+            return float(o[1]), float(o[2])
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def _same(a, b):
+    """True when two sent orders are the same order (kind, target, point within ARB0B_MOVE_M)."""
+    if a is None or b is None or a[0] != b[0]:
+        return False
+    pa, pb = _point(a), _point(b)
+    if pa is not None or pb is not None:
+        if pa is None or pb is None:
+            return False
+        return (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 <= ARB0B_MOVE_M ** 2
+    if a[0] in ("attack", "attack_building"):
+        return a[1] == b[1]
+    if a[0] == "occupy":
+        return tuple(a[1:3]) == tuple(b[1:3])
+    return True
+
+
+def label(o):
+    """Short text of a sent order: "attack E1.2", "move (190, -53)", "halt"."""
+    p = _point(o)
+    if p is not None:
+        return "%s (%.0f, %.0f)" % (o[0], p[0], p[1])
+    if o[0] in ("attack", "attack_building", "occupy") and len(o) > 1:
+        return "%s %s" % (o[0], o[1])
+    return str(o[0])
+
+
+def mark(tac, gate, orders):
+    """Commander.tick: "exec" right after the executor (snapshot), then after each order gate (which units it changed)."""
+    if not ARB0B_ON:
+        return
+    try:
+        s = _sent_state(tac)
+        if gate == "exec" or s["snap"] is None:
+            s["gates"] = {}
+        else:
+            snap = s["snap"]
+            for uid in set(snap) | set(orders or {}):
+                if snap.get(uid) != (orders or {}).get(uid):
+                    s["gates"].setdefault(uid, []).append(gate)
+        s["snap"] = dict(orders or {})
+    except Exception as e:  # noqa: BLE001 (a meter must never stop the battle)
+        _err(tac, e)
+
+
+def sent(tac, st, orders):
+    """Commander.tick after the last order gate: record the final order per unit, log churn (measure only)."""
+    if not ARB0B_ON:
+        return
+    try:
+        _sent(tac, st, orders)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+
+
+def _err(tac, e):
+    try:
+        tac.log("ARB0b error: %s: %s" % (type(e).__name__, e))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _sent(tac, st, orders):
+    s = _sent_state(tac)
+    now = st.get("tick") or 0
+    s["tick"] = now
+    gates = s["gates"]
+    for uid, o in (orders or {}).items():
+        if not o or o[0] == "keep" or uid[:1] != "A":
+            continue
+        last = s["last"].get(uid)
+        s["last"][uid] = o
+        if last is None or _same(last, o):
+            continue
+        h = s["hist"].setdefault(uid, [])
+        if not h:
+            h.append((None, label(last), ()))
+        h.append((now, label(o), tuple(gates.get(uid) or ())))
+        s["n"][uid] = s["n"].get(uid, 0) + 1
+        inside = [x for x in h if x[0] is not None and x[0] > now - ARB0B_WINDOW_S]
+        before = [x for x in h if x[0] is None or x[0] <= now - ARB0B_WINDOW_S]
+        h[:] = before[-1:] + inside
+        if len(inside) < ARB0B_MAX_CHANGES:
+            continue
+        said = s["said"].get(uid)
+        if said is not None and now - said < ARB0B_WINDOW_S:
+            continue
+        s["said"][uid] = now
+        s["lines"][uid] = s["lines"].get(uid, 0) + 1
+        seq = [x[1] for x in h]
+        gs = list(dict.fromkeys(g for x in inside for g in x[2]))
+        tac.log("ARB0b: %s sent %d different orders in %d s: %s%s" % (
+            uid, len(seq), ARB0B_WINDOW_S, ", ".join(seq), (" (gates: %s)" % ", ".join(gs)) if gs else ""))
+    s["gates"] = {}
+    s["snap"] = None
+
+
+def sent_summary(tac):
+    """Commander.close (end of the battle): one line, the units with the most sent-order changes."""
+    if not ARB0B_ON:
+        return
+    try:
+        s = tac.__dict__.get("_arb0b")
+        if not s or not s["n"]:
+            return
+        top = sorted(s["n"].items(), key=lambda x: (-x[1], x[0]))[:ARB0B_TOP]
+        tac.log("ARB0b summary t=%s: most sent-order changes %s; %d churn lines on %d units" % (
+            s.get("tick"), ", ".join("%s x%d" % kv for kv in top), sum(s["lines"].values()), len(s["lines"])))
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)

@@ -28,7 +28,7 @@ QUICK_EFFORT = "low"         # --effort, only if the claude version has it
 QUICK_TIMEOUT = 10.0         # seconds for the answer (after the process start)
 LEVELS = ("normal", "hard")  # level easy has no Claude
 QUICK_REASONS = ("Battle start", "Enemy reinforcements", "two units of the first line", "own general",
-                 "Battle state change")   # why prefixes that trigger a quick ask
+                 "Battle state change", "Own reinforcements")   # why prefixes that trigger a quick ask (LATE1: own)
 GROUP_M = 250.0              # units closer than this (chain) form one group in the summary
 FOCUS_MAX = 4                # at most this many focus ids are taken over
 POSTURES = ("attack", "hold", "delay")

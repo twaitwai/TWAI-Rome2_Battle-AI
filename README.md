@@ -41,7 +41,7 @@ flowchart LR
     C["Claude, levels 2 and 3"] -->|"plan"| T
 ```
 
-The Lua bridge inside the game writes the battle state to a file once a second and reads orders from another file. The Python tactician decides every second. Claude is a side branch: it gives plans, the engine carries them out.
+The Lua bridge inside the game writes the battle state to a file once a second and reads orders from another file. The Python tactician decides every second. Claude is a side branch: it gives plans, the engine carries them out. How the decisions flow from the commander down to the single unit: [docs/public/decisions.md](docs/public/decisions.md).
 
 ## Battle kinds covered
 

@@ -12,7 +12,7 @@ import struct
 import subprocess
 import sys
 import time
-
+import twai_formmem as FMM   # FORM1: "form" per unit once the formation offset is known
 import twai_moralemem as MM   # MOR1: "morale" per unit once the offset is known, probe file (config mor1_probe)
 import twai_paths
 
@@ -24,7 +24,7 @@ SWEEP_EVERY, LOSS_LIMIT = 60.0, 0.2      # sweep period in a battle; lost share 
 BATTLE_AGE = 5.0                         # state file younger than this (s): battle active
 SUMMARY_EVERY, LOG_KEEP, WAIT_GAME = 60.0, 2000, 900
 OUT_NAME, LOG_NAME, STATE_NAME = "twai_fatigue_mem.json", "twai_fatmem_log.txt", "twai_state.txt"
-
+LAYOUT = (O_UNIT, O_LIVE, O_DEADBYTE)     # soldier fields for MOR1 and FORM1
 PROCESS_QUERY_INFORMATION, PROCESS_VM_READ = 0x0400, 0x0010
 READ_ACCESS = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ     # the only access this module asks for
 MEM_COMMIT, MEM_PRIVATE, PAGE_GUARD, RW_PROTECT = 0x1000, 0x20000, 0x100, 0x04 | 0x08 | 0x40 | 0x80
@@ -249,7 +249,7 @@ class FatMem:
             self.sweep()
             swept = True
             objs, lost = self.read_objects()
-        units = MM.helper_step(self, now, self.units(objs), objs, (O_UNIT, O_LIVE, O_DEADBYTE))   # MOR1
+        units = FMM.helper_step(self, now, MM.helper_step(self, now, self.units(objs), objs, LAYOUT), objs, LAYOUT)
         if swept:
             self.log("sweep: %d objects, %d units, %.1f s" % (len(self.known), len(units), self.sweep_s))
         msg = "%d units" % len(units) if units else "battle, no soldier objects found yet"

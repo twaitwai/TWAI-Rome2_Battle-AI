@@ -223,9 +223,9 @@ check("json written atomically (.tmp then os.replace, no .tmp left)", ok and cal
 check("json top level: exact keys and types, ver 1, dll_ts 0x69ce2041", set(j) == set(TOP)
       and all(type(j[k]) is t for k, t in TOP.items()) and j["ver"] == 1 and j["dll_ts"] == "0x69ce2041"
       and j["time"] == 1234.5, {k: type(v).__name__ for k, v in j.items()})
-# MOR2: the shipped morale layout adds "morale" and "rflag" to each unit (checked in test_twai_mor2.py)
+# MOR2: the shipped morale layout adds "morale" and "rflag" to each unit (checked in test_twai_mor2.py); FORM1 "form"
 check("json units: exact keys and types, ptr hex string", len(j["units"]) == 2 and all(
-    set(u) - {"morale", "rflag"} == set(UNIT) and all(type(u[k]) is t for k, t in UNIT.items()) and re.match(r"^0x[0-9a-f]+$", u["ptr"])
+    set(u) - {"morale", "rflag", "form"} == set(UNIT) and all(type(u[k]) is t for k, t in UNIT.items()) and re.match(r"^0x[0-9a-f]+$", u["ptr"])
     for u in j["units"]), j["units"])
 
 # main --once without the game: quick no_game

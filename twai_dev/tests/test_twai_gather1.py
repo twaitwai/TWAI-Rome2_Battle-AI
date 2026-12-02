@@ -278,10 +278,12 @@ def g_run(n=5, form_at=None):
 
 
 G.GATHER1_ON = False
+T.LT.LATE1_ON = False   # LATE1 (02.12.) gives the role-less A1.16 its default role; F1 pins the old GATHER1-off world
 try:
     t_off, o_off, l_off = g_run()
 finally:
     G.GATHER1_ON = True
+    T.LT.LATE1_ON = True
 check("F1 switch off: no state, no log, the anchor stays; A1.13 (BO1 block) walks to the old line, A1.16 has no role",
       "_gather1" not in t_off.__dict__ and not glog(l_off) and t_off.anchor == (270.0, 0.0)
       and o_off["A1.13"][0] == "move" and abs(o_off["A1.13"][1] - 270.0) < 30.0 and not t_off.roles.get("A1.16"),

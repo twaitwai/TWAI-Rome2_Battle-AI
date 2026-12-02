@@ -32,6 +32,7 @@ Rules (switch PHALANX2_ON in twai_tactics.py; while it is on only this module de
 import json
 import math
 
+import twai_formmem as FMM  # FORM1 (switch FMM.FORM1_ON): the formation read from game memory
 import twai_phaltruth as TR   # PH4/PH3 (switches TR.PH4_ON, TR.PH3_ON): bridge truth, start by side, latch
 
 PH_SPAN_S = 8            # speed window (s) of one reading
@@ -400,6 +401,8 @@ def unit(tac, u, g, keys, foes, st, out):
             _evidence(tac, S, u, g, foes, st, key)
         elif rd is None:
             TR.evidence(tac, S, u, g, foes, st, key)   # PH4: on the real order, block members too
+    if FMM.FORM1_ON:
+        FMM.ph1_fact(tac, S, uid, st)   # FORM1: a formation read from game memory is the belief (no offset: no change)
     if task in GAME_TASKS:
         if uid not in S.handed:
             if (wish == "off" and why == "goes up onto the wall" and guess(tac, S, uid) == "on"

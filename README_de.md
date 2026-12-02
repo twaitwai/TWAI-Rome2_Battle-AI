@@ -41,7 +41,7 @@ flowchart LR
     C["Claude, Stufe 2 und 3"] -->|"Plan"| T
 ```
 
-Die Lua-Brücke im Spiel schreibt einmal pro Sekunde den Stand der Schlacht in eine Datei und liest Befehle aus einer anderen. Der Python-Taktiker entscheidet jede Sekunde. Claude ist ein Seitenast: Er gibt Pläne, die Engine führt sie aus.
+Die Lua-Brücke im Spiel schreibt einmal pro Sekunde den Stand der Schlacht in eine Datei und liest Befehle aus einer anderen. Der Python-Taktiker entscheidet jede Sekunde. Claude ist ein Seitenast: Er gibt Pläne, die Engine führt sie aus. Wie die Entscheidungen vom Feldherrn bis zur einzelnen Einheit laufen: [docs/public/entscheidungen.md](docs/public/entscheidungen.md).
 
 ## Schlachtarten
 

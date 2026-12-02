@@ -61,6 +61,7 @@ import twai_phalsync as PHS    # PHS1: phalanx ability lines are kept in the sta
 import twai_quickask as QA     # RQ1: quick answer first, full plan right after (switch QA.QUICKASK_ON)
 import twai_turnchaser as TC   # TP1: a unit caught from behind turns on the pursuer (switch TC.TP1_ON)
 import twai_meleerepeat as MR  # RP1: attack orders in melee repeated, target that left the contact (switch MR.RP1_ON)
+import twai_arbiter as ARB     # ARB0b: sent-order churn meter after the order gates (switch ARB.ARB0B_ON)
 import twai_localplan as LP    # LV1: local start plan at level easy (switch LP.LP1_ON)
 import twai_basecall as BC     # LV6: Python base plan at levels normal/hard, Claude improves it (switch BC.LV6_ON)
 import twai_naval2 as NV       # SEA: TWAI leads the own ships in a sea battle (switch NV.SEA_ON)
@@ -531,18 +532,26 @@ class Commander:
         if PN.PJ2_ON:   # PJ2: DG1 withdraws, PK1 runs back, withdrawn units never throw; range fallback; log
             PN.mark(self, st)
         orders = self.ex.step(st)
+        ARB.mark(self.tac, "exec", orders)   # ARB0b: snapshot of the executor's orders (measure only)
         if AL.ALN1_ON:   # ALN1: no lone advance at a bad local value, DD1 block leash, a lone block member back
             orders = AL.apply(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "ALN1", orders)   # ARB0b
         if BRC.WS1B_ON:   # WS1b: a block member braced against a closing front foe keeps its order
             orders = BRC.freeze(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "WS1b", orders)   # ARB0b
         if T.NORETREAT_ON:   # NR1: no order takes a unit out of a melee unless relieved or much faster
             orders = NR.gate(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "NR1", orders)   # ARB0b
         if MK.MK1_ON:   # GT2 MK1: a foot unit in a won or even melee stays in it (no leave without a reason)
             orders = MK.gate(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "MK1", orders)   # ARB0b
         if TC.TP1_ON:   # TP1: a slower unit caught from behind within 20 m attacks the pursuer
             orders = TC.apply(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "TP1", orders)   # ARB0b
         if MR.RP1_ON:   # RP1: an attack in melee goes out again every 5 s; a target that left: the enemy in contact
             orders = MR.apply(self.tac, self.ex, st, orders)
+            ARB.mark(self.tac, "RP1", orders)   # ARB0b
+        ARB.sent(self.tac, st, orders)   # ARB0b: final order per unit, "ARB0b:" churn lines (changes nothing)
         # idle units: resend the order (game test 3: attack orders that expired in the game)
         for uid in list(self.tac.kick):
             if uid in orders:
@@ -858,6 +867,8 @@ class Commander:
             self.log("Battle usage: %d answers, %d conversations, cache read %d, written %d, "
                      "output %d tokens, API equivalent about $%.2f, 5-h window now %s %%" % (
                          self.plans, self.sessions + 1, t["read"], t["write"], t["out"], usd, u.get("session_pct", "?")))
+        ARB.sent_summary(self.tac)   # ARB0b: end-of-battle line, units with the most sent-order changes
+        T.AC.summary(self.tac)   # MULTI1a: end-of-battle army census line (arrival events per army key)
         self.backend.stop()
 
 

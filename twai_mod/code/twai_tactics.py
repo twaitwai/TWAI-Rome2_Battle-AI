@@ -171,6 +171,8 @@ import twai_linedirect as PAD  # PA2: a closed line member walks straight to the
 import twai_slingele as SLE  # SLE1: slingers prefer free enemy elephants within sling range (SLE.SLE1_ON)
 import twai_huntleash as HLS  # GH6: the general held back by his leash: his hunt group re-checks (HLS.GH6_ON)
 import twai_gather as GTR  # GATHER1: own reinforcements far away: both parts meet half way, one line (GTR.GATHER1_ON)
+import twai_late as LT  # LATE1: late own or allied units get their role at once, Claude asked (LT.LATE1_ON)
+import twai_armycensus as AC  # MULTI1a: army census log, arrivals per army key (AC.MULTI1A_ON), no behaviour
 
 # ---------------------------------------------------------------- Settings
 
@@ -216,7 +218,8 @@ OBJ_MIN_S = 180
 OBJ_MAX_S = 600
 OBJ_REASONS = ("Battle start", "Enemy reinforcements", "two units of the first line", "own general", "Endgame mode",
                "City map", "Terrain map now", "Siege equipment", "Siege attack phase", "Battle hopeless", "General A", "Battle state",
-               "Plan task broken")   # PT2: a planned unit retasked or its task failed (only asked with PT.PT1_ON)
+               "Plan task broken",   # PT2: a planned unit retasked or its task failed (only asked with PT.PT1_ON)
+               "Own reinforcements")   # LATE1: 2+ own or allied units arrived after the battle start (LT.LATE1_ON)
 REVIEW_SIEGE_S = 90        # same when the AI defends a city (the tactician holds wall and gates by itself)
 # Close to the enemy (band 3, under BAND_MID_M) Claude is asked nearly as often as in the reference project
 # (every 5 to 10 s in the fight): opportunities such as a wavering enemy unit must arrive quickly.
@@ -1708,6 +1711,10 @@ class Tactician:
         if self.seen_enemies and new:
             self.ask("Enemy reinforcements or new units: " + ", ".join(sorted(new)))
         self.seen_enemies |= {u["id"] for u in foes_all}
+        if LT.LATE1_ON:   # LATE1: 2+ own or allied units arrived after the battle start: "Own reinforcements: ..."
+            LT.observe(self, st)
+        if AC.MULTI1A_ON:   # MULTI1a: log arrivals per army key (A2 appeared, A1 grew), wing or merge class
+            AC.update(self, st)
         # a unit starts to rout: an opportunity (enemy) or a hole (own); Claude hears of it at once
         rout = {u["id"] for u in st["units"] if u.get("routing") and u["kind"] != "ship"}
         fresh = sorted(rout - self.routing_seen)
@@ -1944,6 +1951,8 @@ class Tactician:
                     getattr(self.city, "tile", "?")))
             return self.siege_finish(st, foes, groups, used)
 
+        if LT.LATE1_ON:   # LATE1: a role-less own unit (late, allied A2.x) gets the set_plan role now, not at the next plan
+            LT.roles(self, st)
         line1 = self.with_role(st, "line1")
         line2 = self.with_role(st, "line2")
         front = self.front_dist(line1, foes, fwd)
@@ -7880,6 +7889,7 @@ class Tactician:
             lines += PTC.brief_lines(self, st)   # PT2 (switch PT.PT1_ON): PLAN TASKS, status and holder per unit
         lines += ADV.brief_lines(self, st)   # ADV3: ENGINE REFUSED lines, each told once
         lines += ADH.brief_lines(self, st)   # ADV45: HINTS rows of Claude's directive targets
+        lines += LT.brief_lines(self, st)   # LATE1: the GATHER1 meeting point while a gather runs (one line, else none)
         if VERDICT_ON and self.verdict.ind:
             lines.append(self.verdict.line())   # H6
         if general_info:
