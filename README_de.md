@@ -2,7 +2,7 @@
 
 English: [README.md](README.md)
 
-TWAI ist eine inoffizielle Mod für Total War: Rome II. Läuft mit Vanilla-Rome-II und mit Overhaul- und Einheiten-Mods: TWAI liest bei jedem Start die Einheitenwerte aus deinen aktiven Mods. Funktioniert mit laufenden Spielständen (keine neue Kampagne nötig). Gemacht für und getestet mit Divide et Impera (DeI). Eine Python-KI führt das KI-Heer in deinen Schlachten. Sie liest einmal pro Sekunde den Stand der Schlacht und gibt jeder Einheit Befehle. Optional macht Claude (über die Claude-Code-CLI) am Anfang den Schlachtplan und prüft ihn während der Schlacht.
+TWAI ist ein inoffizieller Mod für Total War: Rome II. Läuft mit Vanilla-Rome-II und mit Overhaul- und Einheiten-Mods: TWAI liest bei jedem Start die Einheitenwerte aus deinen aktiven Mods. Funktioniert mit laufenden Spielständen (keine neue Kampagne nötig). Gemacht für und getestet mit Divide et Impera (DeI). Eine Python-KI führt das KI-Heer in deinen Schlachten. Sie liest einmal pro Sekunde den Stand der Schlacht und gibt jeder Einheit Befehle. Optional macht Claude (über die Claude-Code-CLI) am Anfang den Schlachtplan und prüft ihn während der Schlacht.
 
 > Inoffizielle Fan-Mod. Nicht verbunden mit Creative Assembly, SEGA oder dem DeI-Team. TWAI enthält keine Spieldateien und keine DeI-Dateien. Siehe [NOTICE.md](NOTICE.md).
 
@@ -18,9 +18,9 @@ TWAI ist eine inoffizielle Mod für Total War: Rome II. Läuft mit Vanilla-Rome-
 1. Lade die Release-ZIP herunter und entpacke sie. Rechtsklick auf die ZIP, "Eigenschaften", "Zulassen" anhaken, sonst warnt Windows bei jedem Knopf.
 2. Doppelklick auf `1 Install TWAI.bat`. Es prüft Python (und bietet die Installation an, wenn es fehlt), sucht den Spielordner, kopiert das TWAI-Pack ins Spiel, baut einmal die Einheitendaten aus deinem installierten Spiel und deinen Mods (etwa 1 Minute) und bietet an, Claude Code zu installieren (antworte `n`, um ohne Claude zu spielen).
    Das TWAI-Pack gibt es auch im Steam Workshop: [TWAI im Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849355481). Es ist dasselbe Pack, das der Installer in den data-Ordner des Spiels kopiert; den Programmordner aus der ZIP braucht man in jedem Fall.
-3. Starte den Rome-II-Launcher und öffne den Mod-Manager. Hake `TWAI_Claude_Rome2` an (und DeI, wenn du DeI spielst). TWAI steht über DeI.
-4. Doppelklick auf `2 Start TWAI.bat`. Rome II startet über Steam. Lass das TWAI-Fenster offen.
-5. Lade deine Kampagne und kämpfe.
+3. Doppelklick auf `2 Start TWAI.bat`. Rome II startet über Steam. Lass das CMD-Fenster mit TWAI offen.
+4. Der Rome-II-Launcher öffnet automatisch (nicht selbst öffnen) und öffne den Mod-Manager. Hake `TWAI_Claude_Rome2` an (und DeI, wenn du DeI spielst). TWAI steht über DeI.
+5. Lade deine Kampagne und kämpfe. Viel Spaß!
 
 ## Zwei Wege zu spielen
 
