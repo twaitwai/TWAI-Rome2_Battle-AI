@@ -4,6 +4,7 @@ Start: double click "1 Install TWAI.bat" in the TWAI folder, or
        python twai_mod\\start\\twai_install.py [--no-pip] [--no-pack] [--no-maps] [--no-units] [--no-claude] [--no-logo] [--no-bar]
 1. Installs the missing Python packages of twai_mod\\requirements.txt with pip.
 2. Copies TWAI_Claude_Rome2.pack into the game's data folder when it is not there yet (never overwrites a pack).
+   PNG1: also copies the picture TWAI_Claude_Rome2.png next to it (the mod manager shows it), never overwriting one.
 3. Pulls the map data out of the game packs when it is missing (twai_dev\\tools\\twai_mapdump.py --felder: city maps and
    field battle tiles, about 230 MB, into twai_mod\\data\\twai_karten; the game packs are only read). REL2: --walls
    also writes the wall models twai_mauer_objekte.zip; a missing zip alone is pulled with --walls-only.
@@ -31,6 +32,7 @@ CODE = os.path.join(MOD, "code")
 REQ = os.path.join(MOD, "requirements.txt")
 MAPDUMP = os.path.join(ROOT, "twai_dev", "tools", "twai_mapdump.py")
 PACK = "TWAI_Claude_Rome2.pack"
+PNG = "TWAI_Claude_Rome2.png"   # PNG1: mod manager picture, same base name as the pack, next to it in <game>\data
 MIN_PY = (3, 10)
 OPTIONAL = {"mss"}          # pip names that may fail without harm
 FIELD_SET = "terrain_plains"   # a field battle tile set: present = the field tiles were pulled
@@ -104,6 +106,25 @@ def copy_pack(game, sources):
     if not game or not os.path.isdir(os.path.join(game, "data")):
         return "no game"
     dst = os.path.join(game, "data", PACK)
+    if os.path.isfile(dst):
+        return "present"
+    if not sources:
+        return "no source"
+    shutil.copy2(sources[0], dst)
+    return "copied"
+
+
+def png_sources(root=ROOT, mod=MOD):
+    """PNG1: existing copies of the mod manager picture (twai_mod\\pack, the TWAI folder), the newest first."""
+    found = [p for p in (os.path.join(mod, "pack", PNG), os.path.join(root, PNG)) if os.path.isfile(p)]
+    return sorted(found, key=os.path.getmtime, reverse=True)
+
+
+def copy_png(game, sources):
+    """PNG1: 'present', 'copied', 'no game' or 'no source'. Never overwrites a picture that is already in the game."""
+    if not game or not os.path.isdir(os.path.join(game, "data")):
+        return "no game"
+    dst = os.path.join(game, "data", PNG)
     if os.path.isfile(dst):
         return "present"
     if not sources:
@@ -204,6 +225,8 @@ def checks(game, have=has_module, which=shutil.which, reqs=None, version=None, k
     pack = os.path.join(game or "", "data", PACK)
     rows.append(("Pack data\\%s" % PACK, bool(game) and os.path.isfile(pack), True,
                  "copy the pack into the game's data folder"))
+    rows.append(("Mod manager picture data\\%s" % PNG, bool(game) and os.path.isfile(os.path.join(game or "", "data", PNG)),
+                 False, "run this installer again (copies the picture from twai_mod\\pack)"))
     city, field = map_state(karten if karten is not None else (karten_dir(game) if game else None))
     rows.append(("City maps twai_karten", city, True, "run this installer again, or twai_dev\\tools\\twai_mapdump.bat"))
     rows.append(("Field battle tiles (development)", field, False, "python twai_dev\\tools\\twai_mapdump.py --felder"))
@@ -290,6 +313,11 @@ def _run(argv, P):
         elif res == "no source":
             _say("No copy of %s found next to TWAI (twai_mod\\pack or the TWAI folder)." % PACK)
             _say("Put the pack file into twai_mod\\pack and run this installer again.")
+        pres = copy_png(game, png_sources())   # PNG1: picture for the mod manager, also when the pack was present
+        if pres == "copied":
+            _say("Picture %s copied into %s\\data: the mod manager now shows the TWAI picture." % (PNG, game))
+        elif pres == "no source":
+            _info("No picture %s next to TWAI: the mod manager shows TWAI without a picture." % PNG)
     P.finish()
     P.start(5, animate=True)
     if "--no-maps" not in argv and game:

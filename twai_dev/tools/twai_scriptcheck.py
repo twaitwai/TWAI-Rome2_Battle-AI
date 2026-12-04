@@ -7,7 +7,7 @@ Why: the TWAI pack ships a copy of DeI's campaigns\\main_rome\\scripting.lua wit
   2. the lines the TWAI copy of scripting.lua adds to (or drops from) the file it hides, so a DeI update that the old
      copy masks is seen at once,
   3. other active mods that also ship lua_scripts\\all_scripted.lua (conflict for the hook proposed in
-     twai_dev\\docs\\PACK_NODEI_research.md).
+     twai_dev\\docs\\PACK_NODEI_research.md) or lua_scripts\\campaign_script_header.lua (second hook).
 Load order: twai_mapfiles.active_db_packs (movie packs of the data folder, then the mods of used_mods.txt in their
 order, then the game packs; first = highest priority), the same order TWAI uses for the db tables (Z30).
 Start: python twai_dev\\tools\\twai_scriptcheck.py ["<game folder>"] [--pack <file.pack>]   Exit code 0.
@@ -130,6 +130,10 @@ def main(argv):
     others = [n for n, _p, _s in carriers(packs, "lua_scripts\\all_scripted.lua")
               if n.lower() != TWAI_PACK and not n.lower().startswith("data")]
     print("Other active mods with lua_scripts\\all_scripted.lua: " + (", ".join(others) if others else "none"))
+    others_h = [n for n, _p, _s in carriers(packs, "lua_scripts\\campaign_script_header.lua")
+                if n.lower() != TWAI_PACK and not n.lower().startswith("data")]
+    print("Other active mods with lua_scripts\\campaign_script_header.lua: "
+          + (", ".join(others_h) if others_h else "none"))
     return 0
 
 

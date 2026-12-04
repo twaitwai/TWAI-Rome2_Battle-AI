@@ -1,12 +1,16 @@
 """twai_packbuild.py - builds the TWAI mod pack without any DeI file (PACK2, 29.11., way A of
 twai_dev/docs/PACK_NODEI_research.md).
 
-The pack holds exactly the files in FILES (explicit list, nothing else):
+The pack holds exactly the files of files() (explicit list, nothing else): FILES plus HEADER_FILE when HEADER_HOOK_ON:
   lua_scripts\\all_scripted.lua    the vanilla CA file byte for byte plus one pcall(require, ...) line (twai_all_scripted.lua)
   lua_scripts\\twai_boot.lua       TWAI entry point: on the campaign UI it loads twai_campaign3.lua
   lua_scripts\\twai_campaign3.lua  prebattle file, fight trigger, general probe, battle bridge registration
   lua_scripts\\twai_keys.lua       keys for the general probe (required by twai_campaign3.lua)
   twai\\twai_battle4f.lua          the battle bridge (registered by twai_campaign3.lua with add_custom_battlefield)
+  lua_scripts\\campaign_script_header.lua  (HOOK2) the vanilla CA file byte for byte plus one line that sets
+                                   TWAI_HOOK and requires twai_boot (twai_campaign_header.lua). Second entry point for
+                                   builds that do not run lua_scripts/all_scripted.lua: every DeI campaign scripting.lua
+                                   requires this header. Vanilla campaigns without DeI do not load it.
 No campaigns\\main_rome\\scripting.lua (DeI's file), no old unused Lua files, no RPFM .rpfm_reserved files.
 PFH4 layout (no flags, pack type 3 = mod): magic, type, pf_count, pf_index_size, file_count, file_index_size,
 timestamp (7 x 4 bytes = 28), then the file index (uint32 size + zero-terminated path per file, sorted like RPFM), then
@@ -22,6 +26,9 @@ Start (from the TWAI_Rome2 folder):
   python twai_dev\\tools\\twai_packbuild.py --check <file.pack>  read a built pack back and compare it with the sources
   python twai_dev\\tools\\twai_packbuild.py --make-all-scripted  write twai_mod\\code\\twai_all_scripted.lua from the
                                                                    game's data_rome2.pack (read-only) plus the TWAI line
+  python twai_dev\\tools\\twai_packbuild.py --make-header        write twai_mod\\code\\twai_campaign_header.lua from the
+                                                                   game's data.pack (read-only) plus the TWAI line
+Switch HEADER_HOOK_ON (default True): False = the header is not packed (and not checked).
 Exit code = number of problems.
 """
 import os
@@ -51,8 +58,21 @@ FORBIDDEN = ("campaigns\\main_rome\\scripting.lua",)   # DeI's file: never in th
 VANILLA_PACKS = ("data_rome2.pack", "data.pack")        # the first one that carries the file is the source
 VANILLA_INNER = "lua_scripts\\all_scripted.lua"
 BOOT_LINE = b'pcall(require, "data.lua_scripts.twai_boot")'
+HEADER_HOOK_ON = True   # HOOK2 switch: pack lua_scripts\\campaign_script_header.lua (second entry point)
+HEADER_INNER = "lua_scripts\\campaign_script_header.lua"
+HEADER_SRC = "twai_campaign_header.lua"
+HEADER_FILE = (HEADER_INNER, HEADER_SRC)
+# The TWAI bytes after the game code of all_scripted.lua (PACK2) and campaign_script_header.lua (HOOK2). Nothing goes
+# before the game code (PREFIX and PREFIX_HEADER stay empty). After a change run --make-all-scripted and --make-header,
+# so the two sources in twai_mod\\code match again.
+PREFIX = b""
 ADDED = (b"\r\n\r\n-- TWAI (PACK2): loads the TWAI entry point; everything above is the unchanged game file.\r\n"
          + BOOT_LINE + b"\r\n")
+PREFIX_HEADER = b""
+ADDED_HEADER = (b"\r\n\r\n-- TWAI (HOOK2): second entry point for builds that do not run lua_scripts/all_scripted.lua; "
+                b"everything above is the unchanged game file.\r\n"
+                b'TWAI_HOOK = "campaign_script_header"; if not pcall(require, "data.lua_scripts.twai_boot") then '
+                b'pcall(require, "lua_scripts.twai_boot") end\r\n')
 USER_DIR = re.compile(rb"[a-z]:[\\/]+users[\\/]+(?!public[\\/])", re.I)   # a user folder other than C:/Users/Public/
 
 
@@ -97,8 +117,9 @@ def read_pack(path):
 
 # ---------------------------------------------------------------------------------------------------------------
 # sources
-def vanilla_all_scripted(game=None):
-    """(pack name, bytes) of the game's lua_scripts\\all_scripted.lua, read-only; (None, None) without the game."""
+def vanilla_file(inner, game=None):
+    """(pack name, bytes) of a game file (first of VANILLA_PACKS that carries it), read-only; (None, None) without
+    the game."""
     try:
         import twai_mapfiles as MF
         import twai_paths as P
@@ -106,7 +127,7 @@ def vanilla_all_scripted(game=None):
         if not game:
             return None, None
         for pk in VANILLA_PACKS:
-            data = MF.read_pack_file(os.path.join(game, "data", pk), VANILLA_INNER)
+            data = MF.read_pack_file(os.path.join(game, "data", pk), inner)
             if data:
                 return pk, data
     except Exception:   # noqa: BLE001 - a missing game is not an error of the build
@@ -114,29 +135,65 @@ def vanilla_all_scripted(game=None):
     return None, None
 
 
-def split_all_scripted(data):
-    """(vanilla part, added part) of twai_all_scripted.lua; (None, None) when the TWAI line is not the end."""
-    if data is None or not data.endswith(ADDED):
+def vanilla_all_scripted(game=None):
+    """(pack name, bytes) of the game's lua_scripts\\all_scripted.lua, read-only; (None, None) without the game."""
+    return vanilla_file(VANILLA_INNER, game)
+
+
+def vanilla_header(game=None):
+    """(pack name, bytes) of the game's lua_scripts\\campaign_script_header.lua (only data.pack carries it)."""
+    return vanilla_file(HEADER_INNER, game)
+
+
+def split_added(data, added, prefix=b""):
+    """(vanilla part, added part) of a TWAI copy of a game file; (None, None) when added is not the end or prefix is not
+    the start."""
+    if data is None or not data.endswith(added) or not data.startswith(prefix) or len(data) < len(prefix) + len(added):
         return None, None
-    return data[:-len(ADDED)], ADDED
+    return data[len(prefix):len(data) - len(added)], added
 
 
-def make_all_scripted(game=None, target=None):
-    pk, van = vanilla_all_scripted(game)
+def split_all_scripted(data):
+    """(vanilla part, added part) of twai_all_scripted.lua; (None, None) when the TWAI lines are not at the end."""
+    return split_added(data, ADDED, PREFIX)
+
+
+def split_header(data):
+    """(vanilla part, added part) of twai_campaign_header.lua; (None, None) when the TWAI lines are not at the end."""
+    return split_added(data, ADDED_HEADER, PREFIX_HEADER)
+
+
+def make_copy(inner, added, src, game=None, target=None, prefix=b""):
+    """Writes twai_mod\\code\\<src> = prefix + the game file inner + added. Exit code 1 without the
+    game."""
+    pk, van = vanilla_file(inner, game)
     if not van:
-        print("No game pack with %s found (game folder?). Nothing written." % VANILLA_INNER)
+        print("No game pack with %s found (game folder?). Nothing written." % inner)
         return 1
-    target = target or os.path.join(CODE, "twai_all_scripted.lua")
+    target = target or os.path.join(CODE, src)
     with open(target, "wb") as f:
-        f.write(van + ADDED)
-    print("written %s: %d B vanilla from %s + %d B TWAI" % (target, len(van), pk, len(ADDED)))
+        f.write(prefix + van + added)
+    print("written %s: %d B vanilla from %s + %d B TWAI" % (target, len(van), pk, len(prefix) + len(added)))
     return 0
 
 
+def make_all_scripted(game=None, target=None):
+    return make_copy(VANILLA_INNER, ADDED, "twai_all_scripted.lua", game, target, PREFIX)
+
+
+def make_header(game=None, target=None):
+    return make_copy(HEADER_INNER, ADDED_HEADER, HEADER_SRC, game, target, PREFIX_HEADER)
+
+
+def files():
+    """[(inner path, source name)] the pack holds: FILES, plus HEADER_FILE when HEADER_HOOK_ON (read at call time)."""
+    return list(FILES) + ([HEADER_FILE] if HEADER_HOOK_ON else [])
+
+
 def sources(code=CODE):
-    """[(inner path, bytes)] in FILES order; raises OSError when a source is missing."""
+    """[(inner path, bytes)] in files() order; raises OSError when a source is missing."""
     out = []
-    for inner, src in FILES:
+    for inner, src in files():
         with open(os.path.join(code, src), "rb") as f:
             out.append((inner, f.read()))
     return out
@@ -187,7 +244,8 @@ def out_refused(path):
 
 def check_pack(path, code=CODE, game=None):
     """Problem rows of a built pack (empty = good): readable, type mod, exact file list, bytes equal to the sources,
-    no DeI scripting.lua, all_scripted.lua = vanilla + the TWAI line, no personal strings."""
+    no DeI scripting.lua, all_scripted.lua = vanilla + the TWAI line, HOOK2: campaign_script_header.lua = vanilla + the
+    TWAI line, no personal strings."""
     rows = []
     try:
         ptype, ents = read_pack(path)
@@ -212,12 +270,28 @@ def check_pack(path, code=CODE, game=None):
         _pk, van = vanilla_all_scripted(game)
         if van is not None and van_part != van:
             rows.append("all_scripted.lua: the part above the TWAI line is not the game's vanilla file")
+    if HEADER_INNER.lower() in want:   # HOOK2
+        hvan_part, _hadd = split_header(got.get(HEADER_INNER.lower()))
+        if hvan_part is None:
+            rows.append("campaign_script_header.lua does not end with the TWAI line")
+        else:
+            _hpk, hvan = vanilla_header(game)
+            if hvan is not None and hvan_part != hvan:
+                rows.append("campaign_script_header.lua: the part above the TWAI line is not the game's vanilla file")
     for name, data in ents:
         hits = personal_hits(data)
         if hits:
             rows.append("%s: personal strings (%s)" % (name, ", ".join(hits)))
     if personal_hits(os.path.basename(path).encode("utf-8", "ignore")):
         rows.append("pack file name holds a personal string")
+    try:   # every Lua file must load in the game's Lua 5.1 (no interpreter here: twai_luacheck)
+        import twai_luacheck as LC
+        for name, data in ents:
+            err = LC.check(data) if name.lower().endswith(".lua") else None
+            if err:
+                rows.append("%s: Lua syntax error (%s)" % (name, err))
+    except ImportError:
+        pass
     try:   # the project's own pack reader (twai_mapfiles / twai_packdump) must read it too
         import twai_mapfiles as MF
         info = MF.pack_info(os.path.abspath(path))
@@ -245,6 +319,13 @@ def build(out=None, code=CODE, game=None):
     _pk, van = vanilla_all_scripted(game)
     if van is not None and van_part != van:
         return out, ["twai_all_scripted.lua differs from the game's vanilla file (run --make-all-scripted)"], False
+    if HEADER_HOOK_ON:
+        hvan_part, _hadd = split_header(dict(ents)[HEADER_INNER])
+        if hvan_part is None:
+            return out, ["%s does not end with the TWAI line (run --make-header)" % HEADER_SRC], False
+        _hpk, hvan = vanilla_header(game)
+        if hvan is not None and hvan_part != hvan:
+            return out, ["%s differs from the game's vanilla file (run --make-header)" % HEADER_SRC], False
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     write_pack(out, ents)
     return out, check_pack(out, code, game), True
@@ -254,6 +335,8 @@ def main(argv):
     args = argv[1:]
     if "--make-all-scripted" in args:
         return make_all_scripted()
+    if "--make-header" in args:
+        return make_header()
     if "--check" in args:
         path = args[args.index("--check") + 1]
         rows = check_pack(path)

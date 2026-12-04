@@ -8,13 +8,20 @@ Output (default folder _release at the repo root, ignored by git):
   TWAI_Rome2_<version>.zip   top folder TWAI_Rome2\\ with the two start buttons, ANLEITUNG.md, GUIDE.md, NOTICE.md
                              (LICENSE too when tracked), README.md, README_de.md and docs\\public when tracked, twai_mod\\ (code,
                              data, start, config.json, requirements.txt, REQUIREMENTS.md, pack) plus the twai_dev\\tools
-                             files the installer calls.
-  public_repo\\               (--source) the player files without the pack, plus twai_dev\\tools, twai_dev\\tests,
+                             files the installer calls. PNG1: the mod manager picture twai_mod\\pack\\TWAI_Claude_Rome2.png
+                             comes from git HEAD (a WARNING when HEAD has none, the zip is still written).
+  public_repo\\               (--source) the player files without the pack and its picture, plus twai_dev\\tools, twai_dev\\tests,
                              docs\\public (when tracked), .gitignore, .gitattributes. No CLAUDE.md, no history, no repo.
+UPD1: both outputs get twai_mod\\version.txt (one line, the version text). The update check of the start button
+(twai_mod\\start\\twai_update.py) compares it with the newest GitHub release tag, so --version must equal the tag
+without its leading "v" (tag v0.1.4 -> --version 0.1.4).
 README.md, README_de.md and docs\\public come from their own package; this tool never writes them.
 Before anything is written, every output file (and its name) is scanned as text and as bytes (UTF-8, cp1252, UTF-16):
 private words, mail addresses, user folders, PC names, Steam ids, API keys. Any hit, a file over 50 MB or a pack with
 scripting.lua aborts the run and nothing is written.
+HOOK2 silence scan: every output file (names and bytes, the Lua inside the pack too, pictures and zips skipped) is
+also scanned with the patterns of twai_dev\\tools\\twai_release_silence.txt (local, ignored by git). Any hit, or a
+missing pattern file, aborts the run (exit 1) and nothing is written.
 
 Private words: USERNAME, COMPUTERNAME, the user folder name and the global git name, read at run time, plus one word
 per line from twai_dev\\tools\\twai_release_private.txt (local, ignored by git), the env TWAI_PRIVATE_WORDS (comma
@@ -55,12 +62,14 @@ import twai_derived as DV   # noqa: E402  REL2: the one list of derived data nam
 TOP = "TWAI_Rome2"                                   # top folder inside the zip (the guides name this folder)
 PACK_SRC = "twai_mod/pack/TWAI_Claude_Rome2_new.pack"
 PACK_DEST = "twai_mod/pack/TWAI_Claude_Rome2.pack"
+PNG_REL = "twai_mod/pack/TWAI_Claude_Rome2.png"     # PNG1: mod manager picture, taken from HEAD despite twai_mod/pack/
+VERSION_REL = "twai_mod/version.txt"                # UPD1: one line, the --version text (zip and public tree)
 MAX_BYTES = 50 * 1024 * 1024
 MARKER = ".twai_release_marker"
 PRIVATE_FILE = "twai_release_private.txt"           # next to this tool, ignored by git
 
-PLAYER_ROOT = ["1 Install TWAI.bat", "2 Start TWAI.bat", "ANLEITUNG.md", "GUIDE.md", "README.md", "README_de.md",
-               "NOTICE.md", "LICENSE", "LICENSE.md", "LICENSE.txt"]
+PLAYER_ROOT = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat", "ANLEITUNG.md", "GUIDE.md", "README.md",
+               "README_de.md", "NOTICE.md", "LICENSE", "LICENSE.md", "LICENSE.txt"]
 PUBLIC_EXTRA_ROOT = [".gitignore", ".gitattributes"]
 PUBLIC_DIRS = ["twai_dev/tools/", "twai_dev/tests/", "docs/public/"]   # README pages and docs/public: own package
 EXCLUDE_PREFIXES = ["_to_delete/", "_release/", "twai_dev/archive/", "twai_dev/sitzungen/", "twai_dev/docs/",
@@ -99,6 +108,8 @@ RE_KEYS = [("anthropic key", re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")),
            ("github token", re.compile(r"github_pat_[A-Za-z0-9_]{20,}")),
            ("aws key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
            ("openai key", re.compile(r"\bsk-[A-Za-z0-9]{32,}"))]
+SILENCE_FILE = "twai_release_silence.txt"           # HOOK2: next to this tool, ignored by git, one regex per line
+SILENCE_SKIP_EXT = (".png", ".ico", ".zip")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -331,6 +342,36 @@ def scan_text(rel, text, tokens):
     return hits
 
 
+def load_silence(path=None):
+    """HOOK2: compiled pattern from the local pattern file (one regex per line, # lines and empty lines skipped),
+    None when the file is missing or holds no pattern."""
+    path = path or os.path.join(TOOLS, SILENCE_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            parts = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+    except OSError:
+        return None
+    return re.compile("|".join(parts), re.I) if parts else None
+
+
+def silence_hits(tree, rx):
+    """HOOK2: [(rel, snippet)] for the pattern rx over the names and bytes of {rel: bytes}. The pack is scanned as text
+    (its Lua is plain); .png, .ico and .zip are skipped. Bytes are read as UTF-8 and latin-1, errors ignored."""
+    hits = []
+    for rel, data in sorted(tree.items()):
+        found = set()
+        texts = [rel]
+        if not rel.lower().endswith(SILENCE_SKIP_EXT):
+            texts += [data.decode("utf-8", "ignore"), data.decode("latin-1", "ignore")]
+        for text in texts:
+            for m in rx.finditer(text):
+                snip = " ".join(text[max(0, m.start() - 30):m.end() + 30].split())[:80]
+                if snip not in found:
+                    found.add(snip)
+                    hits.append((rel, snip))
+    return hits
+
+
 def scan_files(files, tokens):
     """Hits [(rel, rule, text)] over the names and bytes of {rel: bytes}; also files over MAX_BYTES."""
     hits = []
@@ -474,6 +515,11 @@ def main(argv=None):
         return 2
     with open(pack, "rb") as f:
         player[PACK_DEST] = f.read()
+    if PNG_REL in tree:   # PNG1: explicit exception to EXCLUDE_PREFIXES, player zip only, scanned like every file
+        player[PNG_REL] = tree[PNG_REL]
+    else:
+        print("WARNING: %s is not tracked at HEAD: the zip has no mod manager picture" % PNG_REL)
+    player[VERSION_REL] = public[VERSION_REL] = (version + "\n").encode("ascii")   # UPD1: read by twai_update.py
     tokens = private_tokens(a.token)
     zip_name = "TWAI_Rome2_%s.zip" % version
     hits = scan_files(player, tokens) + [h for h in scan_files(public, tokens) if h[0] not in player]
@@ -485,6 +531,17 @@ def main(argv=None):
         for rel, rule, txt in hits[:200]:
             print("HIT  %s  [%s]  %s" % (rel, rule, txt))
         print("RESULT: release FAILED, scan hits (nothing written)")
+        return 1
+    srx = load_silence()   # HOOK2
+    if srx is None:
+        print("RESULT: release FAILED, the local pattern file %s is missing (nothing written)" % SILENCE_FILE)
+        return 1
+    quiet = silence_hits(player, srx) + [h for h in silence_hits(public, srx) if h[0] not in player]
+    print("silence scan: %d hits" % len(quiet))
+    if quiet:
+        for rel, txt in quiet[:200]:
+            print("SILENCE  %s  %s" % (rel, txt))
+        print("RESULT: release FAILED, silence scan hits (nothing written)")
         return 1
     bad = derived_in(player) + [r for r in derived_in(public) if r not in player]   # REL2 release check
     if bad:

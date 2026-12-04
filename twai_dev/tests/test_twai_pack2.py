@@ -1,7 +1,8 @@
 """test_twai_pack2.py - PACK2: the TWAI pack without DeI's scripting.lua (way A of twai_dev/docs/PACK_NODEI_research.md).
 Checks the builder twai_dev/tools/twai_packbuild.py (explicit file list, no scripting.lua, no old files, bytes equal to
 the sources, pack type mod, no personal strings, refuses the game data folder), lua_scripts/all_scripted.lua (vanilla
-file + one TWAI line), twai_boot.lua and the return line of twai_campaign3.lua. With the Python package lupa it also
+file + the TWAI lines), twai_boot.lua and the return line of
+twai_campaign3.lua. With the Python package lupa it also
 compiles the Lua files with Lua 5.1 and runs the hook chain in a mock (all_scripted -> twai_boot -> UICreated ->
 twai_campaign3 -> add_custom_battlefield); without lupa those checks are skipped.
 PACK2b: EXCLUDE_CAMPAIGNS (the prologue) is compared with the is_tutorial rows of db campaigns_tables in the game packs
@@ -32,6 +33,7 @@ VANILLA_SIZE = 650                                            # lua_scripts/all_
 VANILLA_SHA1 = "5bf238fbcbf7"                                 # first 12 hex digits of its sha1
 WANT = ["lua_scripts\\all_scripted.lua", "lua_scripts\\twai_boot.lua", "lua_scripts\\twai_campaign3.lua",
         "lua_scripts\\twai_keys.lua", "twai\\twai_battle4f.lua"]
+WANT_PACK = WANT + ([PB.HEADER_INNER] if PB.HEADER_HOOK_ON else [])   # HOOK2: the header is packed too
 OLD = ("twai_campaign.lua", "twai_campaign2.lua", "twai_battle3.lua", "twai_battle4.lua", "twai_battle4b.lua",
        "twai_battle4c.lua", "twai_battle4d.lua", "twai_battle4e.lua", "twai_battle_probe8.lua", "twai_battle_probe9.lua",
        ".rpfm_reserved")
@@ -46,6 +48,11 @@ def check(name, ok, info=""):
 def src(name):
     with open(os.path.join(MOD_CODE, name), "rb") as f:
         return f.read()
+
+
+def no_trace(log):
+    """The log without the boot trace lines (loaded line, foreign UICreated names)."""
+    return "\n".join(r for r in log.splitlines() if "[boot] loaded (" not in r and "[boot] UICreated: " not in r)
 
 
 def code_lines(data):
@@ -84,8 +91,8 @@ try:
     ptype, ents = PB.read_pack(out)
     names = [n for n, _b in ents]
     check("pack readable, type 3 (mod)", ptype == 3, ptype)
-    check("pack file list = builder list (RPFM order)", names == sorted(WANT, key=str.lower), names)
-    srcs = dict((i, src(s)) for i, s in PB.FILES)
+    check("pack file list = builder list (RPFM order)", names == sorted(WANT_PACK, key=str.lower), names)
+    srcs = dict((i, src(s)) for i, s in PB.files())
     check("every packed file is byte-equal to its source", all(b == srcs[n] for n, b in ents),
           [n for n, b in ents if b != srcs[n]])
     check("no scripting.lua (DeI file), no old unused files and no .rpfm_reserved in the pack",
@@ -98,9 +105,11 @@ try:
     check("all_scripted.lua: vanilla part is the game file (650 B, sha1 5bf238fbcbf7)",
           van is not None and len(van) == VANILLA_SIZE and hashlib.sha1(van).hexdigest()[:12] == VANILLA_SHA1,
           (len(van) if van else None))
-    check("all_scripted.lua: the added part has one code line, the pcall require of twai_boot",
-          add is not None and code_lines(add) == ['pcall(require, "data.lua_scripts.twai_boot")'],
-          code_lines(add or b""))
+    check("all_scripted.lua: source = game file + ADDED; the added part is one code line, the pcall require of "
+          "twai_boot; nothing above the game code",
+          add is not None and add == PB.ADDED and PB.PREFIX == b""
+          and code_lines(PB.ADDED) == ['pcall(require, "data.lua_scripts.twai_boot")']
+          and add.count(b'pcall(require, "data.lua_scripts.twai_boot")') == 1, code_lines(add or b""))
 
     # 9-11 twai_boot.lua content
     boot = src("twai_boot.lua").decode("latin1")
@@ -154,8 +163,8 @@ try:
     # 15 the project's pack reader and twai_scriptcheck see the pack
     info = MF.pack_info(out)
     swapped = SC.use_pack([("movies.pack", "m"), ("TWAI_Claude_Rome2.pack", "old"), ("data.pack", "d")], out)
-    check("twai_mapfiles reads it (type 3, 5 files) and scriptcheck --pack swaps the TWAI entry",
-          info and info["type"] == 3 and len(info["files"]) == 5 and swapped[1][1] == os.path.abspath(out)
+    check("twai_mapfiles reads it (type 3, %d files) and scriptcheck --pack swaps the TWAI entry" % len(WANT_PACK),
+          info and info["type"] == 3 and len(info["files"]) == len(WANT_PACK) and swapped[1][1] == os.path.abspath(out)
           and len(swapped) == 3, (info and info["type"], swapped))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
@@ -170,6 +179,8 @@ except ImportError:
 HARNESS = r"""
 local ALL, BOOT, C3, KEYS, CAMPAIGN, MODE = ...
 local R = {bf = {}, removed = 0, es_loads = 0}
+local real_open = io.open   -- twai_boot may write to C:/Users/Public/: the mock keeps it in its folder
+io.open = function(p, m) return real_open((string.gsub(tostring(p), "^C:/Users/Public/", "public_")), m) end
 local EV = {UICreated = {}, PendingBattle = {}, PanelOpenedCampaign = {}, ComponentLClickUp = {}, PanelClosedCampaign = {}}
 local function give(t) return function() return t end end
 package.preload["data.lua_scripts.export_triggers"] = give({events = EV})
@@ -268,7 +279,8 @@ if LuaRuntime:
     res_ex, log_ex = lua_run(boot_src, campaign="prologue_01")
     check("mock: excluded key prologue_01: no twai_campaign3, no battlefield, one log line [boot] campaign prologue_01 "
           "excluded", not res_ex["loaded"] and res_ex["nbf"] == 0 and res_ex["pending"] == 0
-          and log_ex.strip().endswith("[boot] campaign prologue_01 excluded") and len(log_ex.strip().splitlines()) == 1,
+          and log_ex.strip().endswith("[boot] campaign prologue_01 excluded")
+          and len(no_trace(log_ex).strip().splitlines()) == 1,
           (res_ex, log_ex))
     res_p3, log_p3 = lua_run(boot_src, campaign="prologue_03", mode="prologue")
     res_p2, log_p2 = lua_run(boot_src, campaign="prologue_02", mode="nomodel")
@@ -284,6 +296,8 @@ if LuaRuntime:
 # twai_campaign3 at load (the old DeI-copy pack).
 FLOW = r"""
 local ALL, BOOT, C3, KEYS, CAMPAIGN, OLDREQ, PENDING, STEPS = ...
+local real_open = io.open   -- twai_boot may write to C:/Users/Public/: the mock keeps it in its folder
+io.open = function(p, m) return real_open((string.gsub(tostring(p), "^C:/Users/Public/", "public_")), m) end
 local EV = {UICreated = {}, PendingBattle = {}, PanelOpenedCampaign = {}, ComponentLClickUp = {}, PanelClosedCampaign = {}}
 local function give(t) return function() return t end end
 package.preload["data.lua_scripts.export_triggers"] = give({events = EV})
@@ -374,7 +388,7 @@ if LuaRuntime:
     p6, f6, l6, _x = flow("open,ui,ui,click,close", loads=2)
     check("mock: prologue with the window before UICreated writes nothing; a window closed before the campaign UI is "
           "not handed; a save at the pre-battle screen loaded twice (two Lua states) writes once per load",
-          p4 == 0 and f4 == 0 and pre4 == "" and l4.strip() == l4.strip().splitlines()[0]
+          p4 == 0 and f4 == 0 and pre4 == "" and no_trace(l4).strip() == no_trace(l4).strip().splitlines()[0]
           and l4.strip().endswith("[boot] campaign prologue_01 excluded")
           and p5 == 0 and "handed" not in l5 and p6 == 2 and l6.count("handed to twai_campaign3") == 2
           and "ERR" not in l5 + l6, (l4, l5, l6))

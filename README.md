@@ -22,6 +22,8 @@ TWAI is an unofficial mod for Total War: Rome II. Works with vanilla Rome II and
 4. The Rome II launcher opens automatically (do not open yourself) and open the mod manager. Tick `TWAI_Claude_Rome2` (and DeI if you play DeI). TWAI stands above DeI.
 5. Load your campaign and fight. Enjoy!
 
+To remove TWAI, close Rome II and double click `3 Uninstall TWAI.bat`. It lists what TWAI put on your PC and moves it to the recycle bin after you answer `y` (details: [GUIDE.md](GUIDE.md), "Removing TWAI").
+
 ## Two ways to play
 
 **Without Claude (level 1).** The Python engine alone leads the army. It is free and needs no login. If Claude Code is missing or not logged in, TWAI starts on level 1 by itself. More: [docs/public/without_claude.md](docs/public/without_claude.md) (German: [ohne_claude.md](docs/public/ohne_claude.md)).

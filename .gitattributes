@@ -3,3 +3,8 @@ twai_mod/code/twai_all_scripted.lua -text
 # TWO1 fix 29.11.: prompt files keep LF on checkout (test_twai_prompt2), no autocrlf conversion.
 twai_mod/code/strategy_*.md -text
 twai_mod/code/rules_*.md -text
+# HOOK2: the vanilla game file lua_scripts/campaign_script_header.lua plus the TWAI line, byte for byte (CRLF, no conversion).
+twai_mod/code/twai_campaign_header.lua -text
+# UNINST1: batch files keep CRLF in every clone and GitHub zip (cmd.exe misreads labels in LF batch files).
+*.bat text eol=crlf
+*.cmd text eol=crlf

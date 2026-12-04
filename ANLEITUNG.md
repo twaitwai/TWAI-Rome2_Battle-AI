@@ -22,7 +22,7 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
 **Das brauchst du:**
 - Total War: Rome II über Steam. DeI ist nicht nötig: TWAI liest die Einheitenwerte bei jedem Start aus deinen aktiven Mods und baut fehlende Einheitendaten selbst aus den installierten Packs. Entwickelt und getestet mit **Divide et Impera (DeI)**. Der Kampagnenstart über das TWAI-Pack ohne DeI ist neu und noch nicht im Spiel getestet.
 - Python 3.10 oder neuer (kostenlos). Der Installer installiert es, wenn es fehlt (er fragt vorher).
-- TWAI: die Release-ZIP. Die Pack-Datei `TWAI_Claude_Rome2.pack` ist darin.
+- TWAI: die Release-ZIP. Die Pack-Datei `TWAI_Claude_Rome2.pack` ist darin, daneben das Bild `TWAI_Claude_Rome2.png` für den Mod-Manager.
 - Nur für Stufe 2 und 3: Claude Code und ein bezahltes Claude-Abo (Pro oder Max). **Ohne Claude spielst du Stufe 1.** Das ist derselbe Download, du brauchst keine eigene Version.
 
 > TWAI ist ein inoffizieller Mod, der mit Rome II mit oder ohne Mods läuft, auch mit DeI und DeI-Submods. Er liefert keine Dateien von DeI mit. Reihenfolge im Mod-Manager: TWAI über DeI.
@@ -36,7 +36,7 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
    - prüft Python (fehlt es, fragt er "Jetzt installieren?" und installiert es mit winget, sonst sagt er dir, was zu tun ist),
    - installiert die Python-Pakete,
    - sucht den Spielordner (auch in anderen Steam-Bibliotheken) und schreibt ihn in `twai_mod\config.json`,
-   - kopiert das Pack in den Ordner `data` des Spiels, wenn es dort fehlt (ein vorhandenes Pack überschreibt er nie),
+   - kopiert das Pack in den Ordner `data` des Spiels, wenn es dort fehlt (ein vorhandenes Pack überschreibt er nie), dazu das Bild `TWAI_Claude_Rome2.png`: dann zeigt der Mod-Manager das TWAI-Bild,
    - holt einmal die Kartendaten aus dem Spiel (ein paar Minuten, etwa 230 MB),
    - baut einmal die Einheitendaten aus deinem installierten Spiel und deinen Mods (etwa 1 Minute; TWAI liefert keine Werte aus dem Spiel oder aus DeI mit),
    - fragt, ob er Claude Code installieren soll. Ohne Claude: `n` tippen und Enter. Das ist kein Fehler,
@@ -56,6 +56,8 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
    - **Ohne Claude** (oder nicht eingeloggt): TWAI startet sofort auf Stufe 1 und sagt dir, wie du später Stufe 2 und 3 bekommst.
    - **Mit Claude:** Stufe wählen: `1` leicht, `2` normal, `3` schwer (Enter = 3).
 3. Es zeigt eine Prüfliste. Enter drücken.
+   - Gibt es auf GitHub eine neuere TWAI-Version, fragt das Fenster vorher: `j` installiert sie, Enter lässt alles, wie es ist. Deine `config.json` bleibt, alte Dateien liegen danach in `_update_backup`. Danach `2 Start TWAI.bat` neu starten.
+   - Ohne Internet wird die Prüfung einfach übersprungen.
 4. Frage nach der Anzeige: Enter heißt nein (im Vollbild sieht man sie sowieso nicht).
 5. Windows fragt nach dem Admin-Recht für den Leser von Müdigkeit und Moral (er liest sie aus dem Spielspeicher und ändert nichts). "Ja" ist besser, "Nein" geht auch (dann schätzt TWAI Müdigkeit und Moral selbst).
 6. Rome 2 startet über Steam. Lade deine Kampagne und kämpfe. Lass das TWAI-Fenster offen.
@@ -117,8 +119,18 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
 - **Claude Code hängt:** `Esc` stoppt es. Dann `/clear` und die Aufgabe neu stellen.
 
 **TWAI entfernen:**
+
+Mit dem Knopf (am einfachsten):
+1. Schließe Rome 2. Solange das Spiel läuft, macht der Knopf nichts.
+2. Doppelklick auf `3 Uninstall TWAI.bat` im Ordner `TWAI_Rome2`.
+3. Lies die Liste. Sie zeigt alles, was TWAI auf deinen PC gebracht hat: das Pack und das Bild im Ordner `data` des Spiels, die `twai_`-Dateien im Spielordner, das Desktop-Symbol `TWAI` und den Ordner `TWAI_Rome2`. Liegen in diesem Ordner auch fremde Dateien, bleibt er stehen: dann löschst du die TWAI-Dateien darin von Hand.
+4. Antworte `j`. Alles kommt in den Papierkorb. Von dort kannst du es zurückholen, bis du ihn leerst.
+5. Hast du TWAI im Steam Workshop abonniert, kündige das Abo dort. Sonst behält Steam seine Kopie.
+6. Python, Claude Code, deine Spielstände und das Spiel bleiben.
+
+Ohne den Knopf (von Hand):
 1. Im Mod-Manager `TWAI_Claude_Rome2` abhaken.
-2. Im Ordner `data` des Spiels die Datei `TWAI_Claude_Rome2.pack` löschen.
+2. Im Ordner `data` des Spiels die Dateien `TWAI_Claude_Rome2.pack` und `TWAI_Claude_Rome2.png` löschen.
 3. Im Spielordner die Dateien löschen, die mit `twai_` beginnen (nur diese).
 4. Den Ordner `TWAI_Rome2` und das Desktop-Symbol `TWAI` löschen.
 5. Python und Claude Code darfst du behalten. Python entfernst du in den Windows-Einstellungen unter "Apps". Für Claude Code steht der Weg auf https://code.claude.com/docs/en/setup.
@@ -140,7 +152,7 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
 - `CLAUDE.md`: Projektregeln für Claude Code.
 - `ANLEITUNG.md`: diese Datei.
 - `GUIDE.md`: die englische Fassung dieser Anleitung.
-- `1 Install TWAI.bat` und `2 Start TWAI.bat`: die zwei Knöpfe zum Spielen. Nur die brauchst du.
+- `1 Install TWAI.bat`, `2 Start TWAI.bat` und `3 Uninstall TWAI.bat`: die drei Knöpfe. Zum Spielen brauchst du nur die ersten zwei. Der dritte entfernt TWAI wieder.
 - `twai_mod\`: alles, was die Knöpfe zum Spielen brauchen (`code\`, `data\`, `start\` mit den Skripten hinter den Knöpfen und dem Logo, `config.json`, `pack\`).
 - `twai_dev\`: alles zum Entwickeln (`tests\`, `tools\`, `docs\`, `sitzungen\` mit den Logs der Spieltests, `archive\` mit altem Code).
 - `twai_dev\docs\STAND.md`: Stand der Arbeit, Schalter, offene Pakete.

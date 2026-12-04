@@ -92,6 +92,12 @@ Write-Host "Pre-check ..."
 # INST1: the short Claude test question only on levels 2 and 3. Level 1 shows no Claude lines.
 if ($backend -eq "claude") { & $py @pyPre "$code\twai_diag.py" check --dir "$game" --online }
 else { & $py @pyPre "$code\twai_diag.py" check --dir "$game" --no-claude }
+# UPD1: update check (twai_update.py). Exit code 3 = update installed, the player starts again.
+$upd = Join-Path $PSScriptRoot "twai_update.py"
+if (Test-Path $upd) {
+    & $py @pyPre $upd --root (Split-Path $mod -Parent) --game "$game"
+    if ($LASTEXITCODE -eq 3) { Read-Host "Press Enter to exit"; exit 0 }
+}
 $weiter = Read-Host "Continue? [Y/n]"
 if ($weiter -eq "n") { exit 0 }
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"

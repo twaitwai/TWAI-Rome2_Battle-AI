@@ -66,6 +66,30 @@ with tempfile.TemporaryDirectory() as tmp:
     os.makedirs(os.path.join(tmp, "Rome2b", "data"))
     check("game without pack and no source copy", TI.copy_pack(os.path.join(tmp, "Rome2b"), []) == "no source")
 
+    # PNG1: mod manager picture next to the pack, newest source first, never overwritten
+    prow = "Mod manager picture data\\%s" % TI.PNG
+    check("PNG1: picture row exists, missing and optional", rows.get(prow) == (False, False), rows.get(prow))
+    pold, pnew = os.path.join(src_dir, "twai_mod", "pack", TI.PNG), os.path.join(src_dir, TI.PNG)
+    with open(pold, "wb") as f:
+        f.write(b"oldpng")
+    with open(pnew, "wb") as f:
+        f.write(b"newpng")
+    os.utime(pnew, (time.time() - 3600, time.time() - 3600))
+    psrc = TI.png_sources(root=src_dir, mod=os.path.join(src_dir, "twai_mod"))
+    check("PNG1: picture sources, the newest first", psrc == [pold, pnew], psrc)
+    pdst = os.path.join(game, "data", TI.PNG)
+    check("PNG1: picture copied when missing", TI.copy_png(game, psrc) == "copied" and
+          open(pdst, "rb").read() == b"oldpng")
+    with open(pdst, "wb") as f:
+        f.write(b"minepng")
+    check("PNG1: an existing picture is never overwritten", TI.copy_png(game, psrc) == "present" and
+          open(pdst, "rb").read() == b"minepng")
+    check("PNG1: no source copy", TI.copy_png(os.path.join(tmp, "Rome2b"), []) == "no source"
+          and not os.path.exists(os.path.join(tmp, "Rome2b", "data", TI.PNG)))
+    check("PNG1: no game folder, no copy", TI.copy_png(None, psrc) == "no game" and TI.copy_png(game + "x", psrc) == "no game")
+    prows = rows_of(game, have=lambda m: True, which=lambda x: None, reqs=reqs, karten=kart)
+    check("PNG1: picture row found and still optional", prows.get(prow) == (True, False), prows.get(prow))
+
     # map state
     os.makedirs(os.path.join(kart, "tiles4.pack", "terrain", "tiles", "battle", "settlement_greek_cities"))
     check("city maps found, field tiles not", TI.map_state(kart) == (True, False), TI.map_state(kart))

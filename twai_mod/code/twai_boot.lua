@@ -15,8 +15,20 @@
 -- The old way (a scripting.lua that requires lua_scripts.twai_campaign3) still works next to this one: require loads
 -- the file once, a second registration is harmless (remove, then add). Safe to load twice: the callback is added once
 -- per Lua state. Every call runs in pcall. Off with twai_boot_off.txt in the game folder.
+-- BOOT_TRACE (2026-12-03): with BOOT_TRACE on, the file writes one "loaded" line per Lua state (frontend, each
+-- campaign, each battle) with the campaign folder, and the first three UICreated names that are not the campaign UI.
+-- So the log tells "the hook never ran" (no line at all) apart from "the hook ran but the campaign UI was not
+-- recognised" (loaded line, no campaign line).
+-- HOOK2 (2026-12-03): second hook. lua_scripts/campaign_script_header.lua (vanilla file plus one TWAI line, required by
+-- every DeI campaign scripting.lua) sets TWAI_HOOK = "campaign_script_header" and requires this file, as the second
+-- entry point for builds that do not run lua_scripts/all_scripted.lua. HOOK is read once when this file loads
+-- (all_scripted sets nothing), and the loaded line names it and where the events table came from (global or require).
+-- Safe to load twice: require caches per module name and TWAI_BOOT_ADDED adds the callback once per Lua state.
+-- log() writes its line also when the os library is missing (no time stamp then).
 
 local DIRS = {"", "C:/Users/Public/"}
+local BOOT_TRACE = true   -- switch: loaded line per Lua state, foreign UICreated names
+local HOOK = tostring(rawget(_G, "TWAI_HOOK") or "all_scripted")   -- HOOK2: the entry point that loaded this file
 local ONLY_CAMPAIGNS = {}   -- empty = every campaign; e.g. {"main_rome"} = only the grand campaign
 local EXCLUDE_CAMPAIGNS = {"prologue_01", "prologue_02", "prologue_03"}   -- the prologue (tutorial): TWAI stays off
 local NAME_KEYS = {"main_rome", "main_emperor", "main_gaul", "main_greek", "main_invasion", "main_3c", "main_punic",
@@ -32,8 +44,10 @@ end
 
 local function log(s)
 	pcall(function()
+		local ts = ""
+		pcall(function() ts = os.date("%H:%M:%S ") end)   -- a missing os library must not cost the line
 		local f = open("twai_log.txt", "a")
-		if f then f:write(os.date("%H:%M:%S ") .. "[boot] " .. tostring(s) .. "\n"); f:close() end
+		if f then f:write(ts .. "[boot] " .. tostring(s) .. "\n"); f:close() end
 	end)
 end
 
@@ -134,9 +148,15 @@ local function on_panel_closed_early(context)
 	end)
 end
 
+local foreign_ui = 0   -- BOOT_TRACE: UICreated names written so far (at most 3)
+
 local function on_ui_created(context)
 	local name = nil
 	pcall(function() name = context.string end)
+	if BOOT_TRACE and name ~= "Campaign UI" and foreign_ui < 3 then   -- names the game really sends
+		foreign_ui = foreign_ui + 1
+		log("UICreated: " .. tostring(name) .. " (not the campaign UI)")
+	end
 	if name ~= "Campaign UI" then return end
 	local oke, ex = pcall(match, EXCLUDE_CAMPAIGNS)
 	if oke and ex then
@@ -176,8 +196,21 @@ end
 
 local function install()
 	if rawget(_G, "TWAI_BOOT_ADDED") then return end
-	local ev = rawget(_G, "events")
-	if type(ev) ~= "table" or type(ev.UICreated) ~= "table" then ev = require("data.lua_scripts.events") end
+	local ev, ev_from = rawget(_G, "events"), "global"
+	if type(ev) ~= "table" or type(ev.UICreated) ~= "table" then
+		-- keep this module name: EpisodicScripting gets the same table through core.require (another name = a second
+		-- table the game never calls)
+		local okr, mod = pcall(require, "data.lua_scripts.events")
+		if not okr or type(mod) ~= "table" or type(mod.UICreated) ~= "table" then
+			local why = okr and ("returned " .. type(mod) .. " without UICreated") or tostring(mod)
+			error("no events table (require data.lua_scripts.events: " .. why .. "), via " .. HOOK, 0)
+		end
+		ev, ev_from = mod, "require"
+	end
+	if BOOT_TRACE then   -- one line per Lua state, after the events table is known
+		log("loaded (" .. (path_campaign() or "no campaign folder") .. ", via " .. HOOK
+			.. ", events from " .. ev_from .. ")")
+	end
 	table.insert(ev.UICreated, on_ui_created)
 	-- GT1: the pre-battle window of a loaded save opens before UICreated (see on_panel_opened_early)
 	if type(ev.PanelOpenedCampaign) == "table" then table.insert(ev.PanelOpenedCampaign, on_panel_opened_early) end
