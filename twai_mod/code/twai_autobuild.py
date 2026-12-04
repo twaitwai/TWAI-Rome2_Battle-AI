@@ -56,6 +56,7 @@ _FAILED = set()   # fingerprints whose job failed in this process
 def config(game, here=None, cfg=None):
     """Paths of the job. cfg overrides single entries (tests)."""
     here = here or CODE
+    game = P.game_root(game)   # XDIR1: exchange folder -> game folder
     twai = os.path.dirname(os.path.dirname(os.path.abspath(here)))   # twai_mod/code -> twai
     dev_dump = os.path.join(twai, "twai_dev", "data", "twai_packdump")
     c = {"code": here, "out": os.path.dirname(P.data_path(game, US.MANIFEST)),
@@ -100,7 +101,7 @@ def working_dirs(used_mods_path):
 
 def resolve(game, name, wdirs, workshop):
     """(where, path) of a pack: <game>/data first, then the working directories, then the workshop folders."""
-    p = os.path.join(game, "data", name)
+    p = os.path.join(P.game_root(game), "data", name)   # XDIR1
     if os.path.isfile(p):
         return ("data", p)
     for d in wdirs:

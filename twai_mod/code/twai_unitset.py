@@ -28,6 +28,7 @@ LEGACY = {"units": "twai_units.json", "abilities": "twai_abilities.json",
 
 def read_used_mods(game_dir):
     """Mod packs of used_mods.txt in load order (first = highest priority); None without the file."""
+    game_dir = P.game_root(game_dir)   # XDIR1: exchange folder -> game folder
     try:
         with open(os.path.join(game_dir, USED_MODS), "r", encoding="utf-8", errors="replace") as f:
             txt = f.read()

@@ -59,9 +59,9 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
    - Gibt es auf GitHub eine neuere TWAI-Version, fragt das Fenster vorher: `j` installiert sie, Enter lässt alles, wie es ist. Deine `config.json` bleibt, alte Dateien liegen danach in `_update_backup`. Danach `2 Start TWAI.bat` neu starten.
    - Ohne Internet wird die Prüfung einfach übersprungen.
 4. Frage nach der Anzeige: Enter heißt nein (im Vollbild sieht man sie sowieso nicht).
-5. Windows fragt nach dem Admin-Recht für den Leser von Müdigkeit und Moral (er liest sie aus dem Spielspeicher und ändert nichts). "Ja" ist besser, "Nein" geht auch (dann schätzt TWAI Müdigkeit und Moral selbst).
-6. Rome 2 startet über Steam. Lade deine Kampagne und kämpfe. Lass das TWAI-Fenster offen.
-7. Wenn du Rome 2 beendest, beendet TWAI alles selbst und öffnet den Bericht.
+5. Rome 2 startet über Steam. Startest du Rome II über einen anderen Launcher, starte es dort wie immer: TWAI wartet bis zu 10 Minuten. Lade deine Kampagne und kämpfe. Lass das TWAI-Fenster offen und schließe es nicht von Hand.
+6. Sobald Rome 2 läuft, kann Windows nach dem Admin-Recht für den Leser von Müdigkeit und Moral fragen (er liest sie aus dem Spielspeicher und ändert nichts). Die Frage kann hinter dem Spiel liegen: mit Alt+Tab nachsehen. "Ja" ist besser, "Nein" geht auch (dann schätzt TWAI Müdigkeit und Moral selbst).
+7. Wenn du Rome 2 beendest, beendet TWAI alles selbst, öffnet den Bericht und schließt sein Fenster nach ein paar Sekunden.
 
 **Die Stufen:**
 - **1 leicht:** nur Python, ohne Claude, kostet nichts.

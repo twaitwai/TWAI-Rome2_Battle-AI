@@ -59,9 +59,9 @@ How to make the copy (before every bigger update, before a new pack, before new 
    - When GitHub has a newer TWAI version, the window asks first: `y` installs it, Enter leaves everything as it is. Your `config.json` stays, old files go to `_update_backup`. Then start `2 Start TWAI.bat` again.
    - Without internet the check is simply skipped.
 4. Question about the display: Enter means no (you cannot see it in fullscreen anyway).
-5. Windows asks for the admin right for the reader of fatigue and morale (it reads them from the game memory, it changes nothing). "Yes" is better, "No" works too (then TWAI estimates fatigue and morale itself).
-6. Rome 2 starts through Steam. Load your campaign and fight. Keep the TWAI window open.
-7. When you close Rome 2, TWAI ends everything by itself and opens the report.
+5. Rome 2 starts through Steam. If you start Rome II from another launcher, start it there as usual: TWAI waits up to 10 minutes. Load your campaign and fight. Keep the TWAI window open, do not close it by hand.
+6. Once Rome 2 runs, Windows may ask for the admin right for the reader of fatigue and morale (it reads them from the game memory, it changes nothing). The question can hide behind the game: look with Alt+Tab. "Yes" is better, "No" works too (then TWAI estimates fatigue and morale itself).
+7. When you close Rome 2, TWAI ends everything by itself, opens the report and closes its window after a few seconds.
 
 **The levels:**
 - **1 easy:** Python only, without Claude, costs nothing.

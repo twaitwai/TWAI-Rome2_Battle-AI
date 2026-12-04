@@ -98,9 +98,18 @@ def pack_files(pack_path, prefix):
     return sorted(n for n in (info["files"] if info else ()) if n.startswith(pre))
 
 
+def _root(game_dir):
+    """XDIR1: the exchange folder maps to the game folder (twai_paths.game_root)."""
+    try:
+        import twai_paths
+        return twai_paths.game_root(game_dir)
+    except Exception:  # noqa: BLE001
+        return game_dir
+
+
 def game_packs(game_dir, prefixes=None):
     """Game packs (release and patch type) of <game>\\data, highest priority first: patch before release, then name."""
-    d = os.path.join(game_dir or "", "data")
+    d = os.path.join(_root(game_dir) or "", "data")
     try:
         names = os.listdir(d)
     except OSError:
@@ -517,7 +526,7 @@ def campaign_lf(game_dir, lx, ly, campaign="main_rome_map", radius_px=4):
 def read_used_mods(game_dir):
     """(mods in load order, first = highest priority; add_working_directory folders) of used_mods.txt."""
     try:
-        with open(os.path.join(game_dir, "used_mods.txt"), "r", encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(_root(game_dir), "used_mods.txt"), "r", encoding="utf-8", errors="replace") as f:
             txt = f.read()
     except OSError:
         return [], [], ""
@@ -529,7 +538,7 @@ def read_used_mods(game_dir):
 def active_db_packs(game_dir):
     """[(pack name, path)] whose db tables the game loads, highest priority first: movie packs of the data folder,
     the mods of used_mods.txt in their order (found in data or a working directory), then the game packs."""
-    data = os.path.join(game_dir, "data")
+    data = os.path.join(_root(game_dir), "data")
     mods, dirs, _txt = read_used_mods(game_dir)
     out = []
     try:

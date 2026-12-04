@@ -108,40 +108,68 @@ $alt = Join-Path $twaiRoot ("twai_dev\archive\twai_alt\" + $stamp)
 # Session copy: at the end of the session logs and interface files are copied to <twai folder>\twai_dev\sitzungen\<start time>,
 # so that everything is in the twai folder
 $sitzung = Join-Path $twaiRoot ("twai_dev\sitzungen\" + $stamp)
-foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_fehlerbericht.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
-    $src = Join-Path $game $f
-    if (Test-Path $src) { New-Item -ItemType Directory -Force $alt | Out-Null; Move-Item $src $alt -Force }
+# XDIR1: twai_dir.txt names the exchange folder from twai_dir.txt (empty when the switch is off)
+$xdirPy = Join-Path $code "twai_xdir.py"
+$xdir = ""
+if (Test-Path $xdirPy) { $xdir = "$((& $py @pyPre $xdirPy pointer --game "$game") | Select-Object -Last 1)".Trim() }
+$logDirs = @($game)
+if (-not $xdir) { Write-Host "No twai_dir.txt written: TWAI uses the game folder only." -ForegroundColor Yellow }
+if ($xdir -and (Test-Path $xdir)) { $logDirs += $xdir }
+foreach ($ld in $logDirs) {
+    foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_fehlerbericht.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
+        $src = Join-Path $ld $f
+        if (Test-Path $src) {
+            $dst = $alt
+            if ($ld -ne $game) { $dst = Join-Path $alt "xdir" }
+            New-Item -ItemType Directory -Force $dst | Out-Null; Move-Item $src $dst -Force
+        }
+    }
 }
 
 $mitAnzeige = Read-Host "Show the display (invisible in fullscreen)? [y/N]"
 
-$gen = Start-Process $py -ArgumentList ($pyPre + @("`"$code\twai_general2.py`"", "--dir", "`"$game`"", "--level", $level, "--backend", $backend)) -WindowStyle Minimized -PassThru
-# Z13z7: at level easy Claude never reads a map image (the city recognition still runs, 0 tokens)
-$terArgs = $pyPre + @("`"$code\twai_terrain.py`"", "watch", "--dir", "`"$game`"")
-if ($level -eq "easy") { $terArgs += "--no-claude" }
-$ter = Start-Process $py -ArgumentList $terArgs -WindowStyle Minimized -PassThru
-# FM1b: fatigue reader from game memory, elevated (UAC prompt). It ends by itself when Rome 2 ends.
-try {
-    Start-Process $py -Verb RunAs -WindowStyle Minimized -ErrorAction Stop -ArgumentList ($pyPre + @("`"$code\twai_fatmem.py`"", "--dir", "`"$game`""))
-} catch {
-    Write-Host "Fatigue reader not started (no admin). TWAI uses the fatigue calculation." -ForegroundColor Yellow
-}
-$ovl = $null
-if ($mitAnzeige -eq "y" -or $mitAnzeige -eq "j") {
-    $ovl = Start-Process $pyw -ArgumentList ($pyPre + @("`"$code\twai_overlay.py`"", "--dir", "`"$game`"")) -PassThru
-}
 Start-Process "steam://rungameid/214950"
-Write-Host "Commander and terrain map are running. Waiting for Rome 2 ..."
+Write-Host "Waiting for Rome 2 ..."
 
 $p = $null
 for ($i = 0; $i -lt 300 -and -not $p; $i++) { Start-Sleep 2; $p = Get-Process Rome2 -ErrorAction SilentlyContinue }
+$gen = $null; $ter = $null; $ovl = $null
+$xd = $game
 if ($p) {
-    Write-Host "Rome 2 is running. Keep this window open; it ends everything with the game."
+    # XDIR1: twai_xdir pick gives the folder for --dir (the exchange folder when Rome2.exe is not the game folder's)
+    $exe = "$(($p | Select-Object -First 1).Path)"
+    if ($xdir -and (Test-Path $xdirPy)) { $xd = "$((& $py @pyPre $xdirPy pick --game "$game" --exe "$exe") | Select-Object -Last 1)".Trim() }
+    if (-not $xd) { $xd = $game }
+    if ($xd -ne $game) { $env:TWAI_GAME = $game; Write-Host "TWAI exchange folder: $xd" -ForegroundColor Cyan }
+    $gen = Start-Process $py -ArgumentList ($pyPre + @("`"$code\twai_general2.py`"", "--dir", "`"$xd`"", "--level", $level, "--backend", $backend)) -WindowStyle Minimized -PassThru
+    # Z13z7: at level easy Claude never reads a map image (the city recognition still runs, 0 tokens)
+    $terArgs = $pyPre + @("`"$code\twai_terrain.py`"", "watch", "--dir", "`"$xd`"")
+    if ($level -eq "easy") { $terArgs += "--no-claude" }
+    $ter = Start-Process $py -ArgumentList $terArgs -WindowStyle Minimized -PassThru
+    # FM1b: fatigue reader from game memory, elevated (UAC prompt). It ends by itself when Rome 2 ends. only with the game folder (XDIR1).
+    if ($xd -eq $game) {
+        try {
+            Start-Process $py -Verb RunAs -WindowStyle Minimized -ErrorAction Stop -ArgumentList ($pyPre + @("`"$code\twai_fatmem.py`"", "--dir", "`"$game`""))
+        } catch {
+            Write-Host "Fatigue reader not started (no admin). TWAI uses the fatigue calculation." -ForegroundColor Yellow
+        }
+    }
+    if ($mitAnzeige -eq "y" -or $mitAnzeige -eq "j") {
+        $ovl = Start-Process $pyw -ArgumentList ($pyPre + @("`"$code\twai_overlay.py`"", "--dir", "`"$xd`"")) -PassThru
+    }
+    Write-Host "Commander and terrain map are running."
+    Write-Host "Rome 2 is running. TWAI closes by itself when you quit Rome 2: do NOT close this window by hand." -ForegroundColor Yellow
+    Write-Host "Rome 2 laeuft. TWAI schliesst sich selbst, wenn du Rome 2 beendest: dieses Fenster NICHT von Hand schliessen." -ForegroundColor Yellow
     if (Test-Path $ab) { $abShown = & $abMsg "$((& $py @pyPre $ab status --dir "$game") | Select-Object -Last 1)".Trim() }
+    $gone = 5   # END1: seconds without Rome2 before TWAI ends (owner 04.12.: 5 s)
     $weg = 0
-    while ($weg -lt 30) {
-        Start-Sleep 5
-        if (Get-Process Rome2 -ErrorAction SilentlyContinue) { $weg = 0 } else { $weg += 5 }
+    while ($weg -lt $gone) {
+        Start-Sleep 1
+        if (Get-Process Rome2 -ErrorAction SilentlyContinue) { $weg = 0 } else {
+            $weg += 1
+            # END1: countdown after the game is gone (a restart within $gone s keeps TWAI running)
+            if ($weg -lt $gone) { Write-Host "Rome 2 ended. TWAI closes in $($gone - $weg) s ..." }
+        }
     }
 } else {
     Write-Host "Rome 2 not found. Enter ends everything." -ForegroundColor Red
@@ -149,14 +177,14 @@ if ($p) {
 }
 foreach ($proc in $gen, $ter, $ovl) { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } }
 Get-CimInstance Win32_Process -Filter "Name like 'claude%'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.ParentProcessId -eq $gen.Id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-& $py @pyPre "$code\twai_diag.py" report --dir "$game" | Out-Null
-$bericht = Join-Path $game "twai_fehlerbericht.txt"
+    Where-Object { $gen -and $_.ParentProcessId -eq $gen.Id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+& $py @pyPre "$code\twai_diag.py" report --dir "$xd" | Out-Null
+$bericht = Join-Path $xd "twai_fehlerbericht.txt"
 if (Test-Path $bericht) { Start-Process notepad $bericht }
 # copy of the session into the twai folder (after the error report so that it is included)
 $kopiert = 0
 foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_fehlerbericht.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_naval_log.txt", "twai_prebattle.txt", "twai_state.txt", "twai_orders.txt", "twai_fight.txt", "twai_stadt_ziele.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
-    $src = Join-Path $game $f
+    $src = Join-Path $xd $f
     if (Test-Path $src) {
         New-Item -ItemType Directory -Force $sitzung | Out-Null
         Copy-Item $src $sitzung -Force
@@ -165,3 +193,13 @@ foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_
 }
 Write-Host "Finished. Error report: $bericht"
 Write-Host "Session copy ($kopiert files): $sitzung"
+# END1: the window closes by itself after a countdown; a key keeps it open
+$keep = $false
+for ($i = 5; $i -gt 0 -and -not $keep; $i--) {
+    Write-Host -NoNewline "`rThis window closes in $i s (press a key to keep it open) ...   "
+    Start-Sleep 1
+    try { if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); $keep = $true } } catch { }
+}
+Write-Host ""
+if ($keep) { Read-Host "Press Enter to close" | Out-Null }
+exit 0

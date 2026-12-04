@@ -82,6 +82,12 @@ def public_dir():
     return os.environ.get("PUBLIC") or r"C:\Users\Public"
 
 
+def exchange_dir():
+    """XDIR1: exchange folder from twai_dir.txt (same path as twai_paths.exchange_dir), None without APPDATA."""
+    a = os.environ.get("APPDATA")
+    return os.path.join(a, "The Creative Assembly", "Rome2", "twai") if a else None
+
+
 def sanity(root, game=None, home=None, desktop=None):
     """None when root looks like a TWAI folder that may go, else the reason (German / English)."""
     r = _key(root)
@@ -158,7 +164,7 @@ def foreign_entries(root):
         return ["?"]
 
 
-def collect(root, game, desktop, public, read_link=link_target):
+def collect(root, game, desktop, public, read_link=link_target, xdir=None):
     """([(path, what)], [notes]): only what exists, the TWAI folder last, no path twice."""
     items, notes, seen = [], [], set()
 
@@ -196,6 +202,8 @@ def collect(root, game, desktop, public, read_link=link_target):
             p = os.path.join(public, name)
             if os.path.isfile(p) and name.lower().startswith(PREFIX):
                 add(p, "Oeffentlich / Public")
+    if xdir and os.path.isdir(xdir):   # XDIR1: exchange folder from twai_dir.txt (TWAI made it, only TWAI files)
+        add(xdir, "Austauschordner / exchange folder")
     lnk = os.path.join(desktop, LG.LINK_NAME) if desktop else None
     if lnk and os.path.isfile(lnk):
         target = read_link(lnk)
@@ -279,10 +287,12 @@ def show(items, notes, say):
 
 
 def main(argv=None, root=ROOT, game=UNSET, desktop=UNSET, public=UNSET, home=None, ask=input, running=game_running,
-         read_link=link_target, mover=recycle, say=print, on=None):
+         read_link=link_target, mover=recycle, say=print, on=None, xdir=UNSET):
     argv = sys.argv[1:] if argv is None else argv
     on = UNINST1_ON if on is None else on
     root = os.path.normpath(os.path.abspath(root))
+    if xdir is UNSET:   # XDIR1: the real exchange folder only in a real run (tests pass their own game folder)
+        xdir = exchange_dir() if game is UNSET else None
     game = find_game() if game is UNSET else game
     desktop = LG.desktop_dir() if desktop is UNSET else desktop
     public = public_dir() if public is UNSET else public
@@ -299,7 +309,7 @@ def main(argv=None, root=ROOT, game=UNSET, desktop=UNSET, public=UNSET, home=Non
     if not listing and running():
         say("ABBRUCH / REFUSED: Rome 2 laeuft. Schliesse Rome 2 zuerst. / Rome 2 is running. Close Rome 2 first.")
         return 1
-    items, notes = collect(root, game, desktop, public, read_link)
+    items, notes = collect(root, game, desktop, public, read_link, xdir)
     show(items, notes, say)
     if not items:
         say("\nNichts zu tun / Nothing to do.")

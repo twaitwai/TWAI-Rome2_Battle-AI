@@ -60,3 +60,4 @@ fatigue_probe_out/
 *.npz
 scan_*.txt
 prof.out
+twai_dev/tools/twai_release_silence.txt

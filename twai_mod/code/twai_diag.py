@@ -375,17 +375,18 @@ def report(game_dir):
         step(True, "12. Photos taken", "off (TERR2c: heights and ground from the game battle map)")
     else:
         step(soft(bool(shots)) if T else None, "12. Photos taken", "%d (%s)" % (len(shots), ", ".join(sorted(set(shots)))))
-    vis = len(re.findall(r"map visible", T))
-    invis = len(re.findall(r"map NOT visible|no map in the image", T))
-    skipped = len(re.findall(r"Pass 1 skipped", T))   # MZ1: remembered crop, pass 1 did not look: not "not found"
-    step(soft(vis > 0 if (vis or not skipped) else None) if shots else None, "13. Map found in the photo",
-         "%d found, %d not, %d with remembered crop" % (vis, invis, skipped))
-    maps = len(re.findall(r"Pass 2", T))
-    step(soft(maps > 0 if (vis or skipped) else None), "14. Map evaluated", "%d maps" % maps)
-    cal_ok = re.findall(r"Terrain map .*: Calibration.*", G)
-    cal_bad = re.findall(r"Terrain map .*: (Army markers.*|no two.*|implausible.*)", G)
-    step(soft(bool(cal_ok) if (cal_ok or cal_bad) else None), "15. Map calibrated",
-         "; ".join(sorted(set(c.split(": ", 1)[-1] for c in cal_ok + cal_bad)))[:300])
+    if not (off and not shots):   # DIAG2: photos off and none taken: the photo map steps 13 to 15 are not shown
+        vis = len(re.findall(r"map visible", T))
+        invis = len(re.findall(r"map NOT visible|no map in the image", T))
+        skipped = len(re.findall(r"Pass 1 skipped", T))   # MZ1: remembered crop, pass 1 did not look: not "not found"
+        step(soft(vis > 0 if (vis or not skipped) else None) if shots else None, "13. Map found in the photo",
+             "%d found, %d not, %d with remembered crop" % (vis, invis, skipped))
+        maps = len(re.findall(r"Pass 2", T))
+        step(soft(maps > 0 if (vis or skipped) else None), "14. Map evaluated", "%d maps" % maps)
+        cal_ok = re.findall(r"Terrain map .*: Calibration.*", G)
+        cal_bad = re.findall(r"Terrain map .*: (Army markers.*|no two.*|implausible.*)", G)
+        step(soft(bool(cal_ok) if (cal_ok or cal_bad) else None), "15. Map calibrated",
+             "; ".join(sorted(set(c.split(": ", 1)[-1] for c in cal_ok + cal_bad)))[:300])
     nomap = G.count("no current terrain map")
     left = max(0, nomap - game)   # TERR2c: a battle with the game battle map is no battle without a map
     step((soft(left == 0) if nomap else True) if G else None, "16. every battle had a map",

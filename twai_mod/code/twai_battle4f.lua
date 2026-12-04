@@ -120,6 +120,28 @@ local EXTRA_EVERY = 5     -- extra fields per unit every 5 ticks
 local REPORT_EVERY = 30   -- timing report every 30 ticks into the log
 
 local DIRS = {"", "C:/Users/Public/"}
+local XDIR1_ON = true   -- XDIR1 switch: the exchange folder can be given in twai_dir.txt
+if XDIR1_ON then   -- one folder per Lua state: the first where twai_log.txt opens for append (game folder, twai_dir.txt, Public)
+	pcall(function()
+		local cands = {""}
+		local f = io.open("twai_dir.txt", "r")
+		if f then
+			local line = f:read("*l")
+			f:close()
+			line = line and (line:gsub("^%s+", ""):gsub("%s+$", "")) or ""
+			if line ~= "" then
+				local last = line:sub(-1)
+				if last ~= "/" and last ~= "\\" then line = line .. "/" end
+				cands[#cands + 1] = line
+			end
+		end
+		for _, d in ipairs(DIRS) do if d ~= "" then cands[#cands + 1] = d end end
+		for _, d in ipairs(cands) do
+			local w = io.open(d .. "twai_log.txt", "a")
+			if w then w:close(); DIRS = {d}; return end
+		end
+	end)
+end
 local dir = nil
 
 local function open(name, mode)

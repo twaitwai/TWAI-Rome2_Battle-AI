@@ -96,6 +96,25 @@ def game_dir():
     return find_game()
 
 
+XDIR1_SUB = ("The Creative Assembly", "Rome2", "twai")   # XDIR1: exchange folder under %APPDATA%
+
+
+def exchange_dir():
+    """XDIR1: the exchange folder that twai_dir.txt names (used when the game program does not run from the game folder). None without
+    APPDATA."""
+    a = os.environ.get("APPDATA")
+    return os.path.join(a, *XDIR1_SUB) if a else None
+
+
+def game_root(d):
+    """XDIR1: the game folder behind a folder TWAI got with --dir. The exchange folder maps to game_dir();
+    any other folder is returned as it is."""
+    x = exchange_dir()
+    if d and x and os.path.normcase(os.path.normpath(os.path.abspath(d))) == os.path.normcase(os.path.normpath(x)):
+        return game_dir() or d
+    return d
+
+
 def data_dir(game_dir):
     env = os.environ.get("TWAI_DATA")
     if env:
