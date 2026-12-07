@@ -1,0 +1,38 @@
+name: Discord release announcement
+
+# Postet bei jedem veroeffentlichten GitHub-Release automatisch
+# eine Ankuendigung mit @Release Pings in den Discord-Kanal "announcements".
+on:
+  release:
+    types: [published]
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Discord
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
+          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: |
+          TITLE="${RELEASE_NAME:-$RELEASE_TAG}"
+          # Discord erlaubt max. 4096 Zeichen in der Beschreibung
+          BODY="$(printf '%s' "$RELEASE_BODY" | head -c 3800)"
+          jq -n \
+            --arg title "TWAI $TITLE" \
+            --arg url "$RELEASE_URL" \
+            --arg body "$BODY" \
+            '{
+              content: "<@&1579411985206874182> New TWAI version is out! / Neue TWAI-Version ist da!",
+              allowed_mentions: { roles: ["1579411985206874182"] },
+              embeds: [{
+                title: $title,
+                url: $url,
+                description: ($body + "\n\n**Download:** " + $url + "\nUpdate: just start the game via \"2 Start TWAI.bat\", the updater asks you."),
+                color: 15105570
+              }]
+            }' > payload.json
+          curl -sS -f -H "Content-Type: application/json" -d @payload.json "$WEBHOOK_URL"
