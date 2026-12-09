@@ -43,7 +43,6 @@ def vun(uid, typ, x, z, kind):
 def vrun(ticks, hook, ships=("A1.20", "A1.21"), on=True, caps=None):
     """Village defence, full Tactician.step. hook(t, k, ships {id: unit}) moves the ships. Returns (t, logs,
     {tick: all order lines of the tick})."""
-    LND.LND1_OWN_PLANNER_ON = on
     LND.LND1_PROBE_PLANNER_ON = False   # fix 08.12. (9) pinned off: way C is test_twai_lnd1j's
     own = [vun("A1.%d" % (2 + i), "Rom_Hastati", PZ[0] - 40 + 20 * i, PZ[1] + 20, "inf") for i in range(5)]
     sh = {uid: vun(uid, "3c_Aux_Archers", SHIPS[uid][0], SHIPS[uid][1], "ship") for uid in ships}
@@ -68,7 +67,6 @@ def vrun(ticks, hook, ships=("A1.20", "A1.21"), on=True, caps=None):
             _plan, abil = t.step(st, {})
             out[k] = list(abil or [])
     finally:
-        LND.LND1_OWN_PLANNER_ON = False  # module default (owner 08.12.)
         LND.LND1_PROBE_PLANNER_ON = True
     return t, lg, out
 

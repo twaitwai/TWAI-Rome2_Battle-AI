@@ -371,7 +371,8 @@ def _rider(tac, st, m, u, r, own, foes_in):
         res = m["walker"].order(tac, st, u, fl, lambda g, why: got.append(dict(g, cycle=False)),
                                 "Street cav %s" % uid, STR.Spread.speed(tac, u), label="Street cav",
                                 shun=lambda f: free_spear(tac, own, f) or is_foe_cav(tac, f),
-                                final=CD.final if CD.CD_ON else None)   # SN5a: SN4b final approach
+                                final=CD.final if CD.CD_ON else None,   # SN5a: SN4b final approach
+                                roll=not CR.CR_ON)                      # VIL5 fix: SN4 replans this ride
         r["k"] = (m["walker"].rec.get(uid) or r)["k"]
         if res in ("stuck", "gone"):
             _end(tac, m, uid, now, "ride given up (%s), old orders" % res)

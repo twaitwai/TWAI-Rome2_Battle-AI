@@ -36,6 +36,8 @@ import twai_cmdeleph as C9   # CMD9a (switch C9.CMD9A_ON): the elephant leader c
 import twai_elstrength as ES  # EL6 (switch ES.EL6_ON): gang strength in the target score (owner 25.11.)
 
 ELSHOCK_ON = True          # EL2 switch (owner 17.11.: new switches on); False = E1 exactly as before
+EL2_SET_ON = True          # EL2 fix 09.12. (owner): in a settlement no charge at braced spears or pikes ...
+EL2_SET_GANG = 1.0         # ... while the gang strength ratio (twai_elstrength.gang) is under this
 
 EL2_REACH_M = 250.0        # no target farther away than this (E1 350 m: a far target is a long walk without contact)
 EL2_SOON_M = 60.0          # an own unit this close to an enemy is about to fight it
@@ -138,6 +140,8 @@ def pick(tac, st, u, foes, own, r, reach, skip=None, used=None):
         if tac.db.role_of(e) in EL.MISSILE_ROLES:
             v += 3.0
         gv, gr = ES.gang_bonus(tac, u, e, bound, foes) if ES.EL6_ON else (0.0, None)   # EL6: gang strength ratio
+        if set_skip(tac, st, u, e, bound, foes, gr):   # EL2 fix 09.12.: settlement, braced spears, gang under 1.0
+            continue
         v += gv
         if v > bv:
             why = "in contact" if touch else ("fights %s" % bound[0]["id"]) if bound else (
@@ -145,6 +149,32 @@ def pick(tac, st, u, foes, own, r, reach, skip=None, used=None):
             best, bv, bwhy = e, v, "%s, %d m%s%s" % (why, d, ", pikes from the side" if is_pike(tac, e) else "",
                                                     ", gang strength %.2f" % gr if gr is not None else "")
     return best, bwhy
+
+
+def set_skip(tac, st, u, e, bound, foes, gr=None):
+    """EL2 fix 09.12. (owner, session 20261209_103058: A1.9 charged E1.3 at gang strength 0.73; EL6's ratio was only a
+    score term, no gate): in a settlement (battle kind "siege") a braced spear or pike unit (not moving, not routing)
+    is no target while the gang strength ratio (twai_elstrength.gang) is under EL2_SET_GANG. Off or field: False."""
+    if not EL2_SET_ON or (getattr(tac, "battle", None) or {}).get("kind") != "siege":
+        return False
+    if e.get("moving") or e.get("routing"):
+        return False
+    import twai_spearguard as SG   # lazy, read only (SP1 spear and pike test from the json)
+    if not (SG.spear_db(tac, e) or SG.pike_db(tac, e)):
+        return False
+    if gr is None:
+        try:
+            gr = ES.gang(tac, u, e, bound, foes)
+        except Exception:  # noqa
+            return False
+    if gr >= EL2_SET_GANG:
+        return False
+    m = tac.__dict__.setdefault("_el2set", {})
+    if st["tick"] - m.get((u["id"], e["id"]), -10 ** 9) >= EL2_SAY_S:
+        m[(u["id"], e["id"])] = st["tick"]
+        tac.log("EL2: %s does not charge %s: braced spears or pikes in a settlement, gang strength %.2f under %.1f" % (
+            u["id"], e["id"], gr, EL2_SET_GANG))
+    return True
 
 
 def limit(tac, u, e):
@@ -333,6 +363,8 @@ def one(el, tac, st, u, foes, own, reach, fight_on, used):
             return g9
         if t is not None and not fight_on and _d(u, t) > EL.EL_START_M:
             return []                          # the fight has not begun: it keeps its place in the plan
+        if t is None and __import__("twai_vilattr").knot_wait(tac, st, u):   # VIL4d fix 09.12.: in a village attrition
+            return []                          # the elephant without a target waits at VIL1's street knot (no follow)
         if t is None:
             g = follow(tac, st, u, foes, own, m) if fight_on and EL2_FOLLOW_ON else None
             if g is not None:

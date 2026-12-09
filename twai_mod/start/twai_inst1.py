@@ -33,30 +33,22 @@ STEAM_KEYS = (("HKEY_CURRENT_USER", r"Software\Valve\Steam", "SteamPath"),
 
 MSG = {
     "missing": [
-        "DE: Claude Code ist nicht installiert. TWAI spielt jetzt auf Stufe 1 (standard, nur Python, ohne Claude).",
-        "    Stufe 2 und 3 brauchen Claude Code und ein bezahltes Claude-Abo (Pro oder Max). Dafuer spaeter",
-        "    '1 Install TWAI.bat' doppelklicken: es installiert Claude Code und hilft beim Einloggen.",
-        "EN: Claude Code is not installed. TWAI plays level 1 now (standard, Python only, without Claude).",
+        "Claude Code is not installed. TWAI plays level 1 now (standard, Python only, without Claude).",
         "    Levels 2 and 3 need Claude Code and a paid Claude plan (Pro or Max). For them, double click",
         "    '1 Install TWAI.bat' later: it installs Claude Code and helps you log in."],
     "out": [
-        "DE: Claude Code ist installiert, aber nicht eingeloggt. TWAI spielt jetzt auf Stufe 1 (nur Python).",
-        "    Fuer Stufe 2 und 3: '1 Install TWAI.bat' doppelklicken (hilft beim Einloggen) oder 'claude auth login'.",
-        "EN: Claude Code is installed but not logged in. TWAI plays level 1 now (Python only).",
+        "Claude Code is installed but not logged in. TWAI plays level 1 now (Python only).",
         "    For levels 2 and 3: double click '1 Install TWAI.bat' (it helps you log in) or type 'claude auth login'."],
     "unknown": [
-        "DE: Claude Code gefunden, die Anmeldung liess sich nicht pruefen. Antwortet Claude im Kampf nicht,",
-        "    fuehrt TWAI allein weiter wie auf Stufe 1.",
-        "EN: Claude Code found, the login could not be checked. If Claude does not answer in the battle,",
+        "Claude Code found, the login could not be checked. If Claude does not answer in the battle,",
         "    TWAI carries on alone like on level 1."],
     "in": [
-        "DE: Claude Code ist bereit. Antwortet Claude im Kampf nicht, fuehrt TWAI allein weiter wie auf Stufe 1.",
-        "EN: Claude Code is ready. If Claude does not answer in the battle, TWAI carries on alone like on level 1."],
+        "Claude Code is ready. If Claude does not answer in the battle, TWAI carries on alone like on level 1."],
 }
-MENU = ["Difficulty / Stufe:",
-        "  1  standard     (without Claude, the tactician alone / ohne Claude, nur Python)",
-        "  2  advisor      (Claude plans / Claude plant)",
-        "  3  strategist   (Claude plans and checks more often / Claude plant und prueft oefter)"]
+MENU = ["Difficulty:",
+        "  1  standard     (without Claude, the tactician alone)",
+        "  2  advisor      (Claude plans)",
+        "  3  strategist   (Claude plans and checks more often)"]
 
 
 # ---------------------------------------------------------------- 1. Claude check (no prompt, no tokens)
@@ -107,7 +99,7 @@ def choose(state, ask=None, say=None):
     for line in MENU:
         say(line)
     try:
-        choice = (ask or _ask)("Choice / Wahl [%s]: " % DEFAULT_CHOICE)
+        choice = (ask or _ask)("Choice [%s]: " % DEFAULT_CHOICE)
     except (EOFError, KeyboardInterrupt):
         choice = ""
     return level_for(choice, state)

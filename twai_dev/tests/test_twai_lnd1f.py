@@ -48,7 +48,6 @@ def vrun(ticks, hook, on=True):
     """Village defence, full Tactician.step. hook(t, k, ship, job) moves the ship. Returns (t, logs, {tick: lines of
     A1.20}, {tick: groups with A1.20})."""
     LND.LND1_OWN_ON = on
-    LND.LND1_OWN_PLANNER_ON = False   # fix 08.12. (5) pinned off: V5 to V9 measure the stay at sea (test_twai_lnd1g)
     LND.LND1_PROBE_PLANNER_ON = False   # fix 08.12. (9) pinned off: way C is test_twai_lnd1j's
     own = [vun("A1.%d" % (2 + i), "Rom_Hastati", PZ[0] - 40 + 20 * i, PZ[1] + 20, "inf") for i in range(5)]
     sh = vun("A1.20", "3c_Aux_Archers", SHIP0[0], SHIP0[1], "ship")
@@ -72,7 +71,6 @@ def vrun(ticks, hook, on=True):
             gr[k] = [g["name"] for g in (plan or {}).get("groups") or [] if "A1.20" in (g.get("units") or [])]
     finally:
         LND.LND1_OWN_ON = True
-        LND.LND1_OWN_PLANNER_ON = False
         LND.LND1_PROBE_PLANNER_ON = True
     return t, lg, ab, gr
 
@@ -190,7 +188,6 @@ try:
 
     def crun(on, ticks, flip_at=None):
         LND.LND1_OWN_ON = on
-        LND.LND1_OWN_PLANNER_ON = False   # fix 08.12. (5) pinned off: C1 to C3 measure the stay at sea (test_twai_lnd1g)
         LND.LND1_PROBE_PLANNER_ON = False   # fix 08.12. (9) pinned off: way C is test_twai_lnd1j's
         lg = []
         t = T.Tactician(PF.DB, log=lg.append)
@@ -213,7 +210,6 @@ try:
                 out += [(k, x) for x in (t.extra_lines or []) if x.startswith("o=A1.15,") or x.startswith("o=A1.16,")]
         finally:
             LND.LND1_OWN_ON = True
-            LND.LND1_OWN_PLANNER_ON = False
             LND.LND1_PROBE_PLANNER_ON = True
         return t, lg, out
 

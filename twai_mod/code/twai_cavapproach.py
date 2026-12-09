@@ -8,7 +8,11 @@ C. Lurk: after SN4 drops a way the rider halts at its last knot; a new route at 
    target for CA_TARGET_HOLD_S; a free spear within CA_FACE_M that faces it keeps it lurking.
 D. A spear is a cavalry target only after CA_PIN_S s pinned by own foot and when it does not move (tac.poshist).
 Hooks (siege attack only): twai_route.Walker.order (final=), twai_streets.Spread (__init__, go, keep, _cav_step).
-Switch CA_ON (off: SN4 as before). Approved for the owner's game test, so on."""
+Switch CA_ON (off: SN4 as before). Approved for the owner's game test, so on.
+E. SN4b fix 09.12. (CA_SET_ON, settlements only, session 20261209_103058): the way round (side point, rear point) is
+   not taken when the target block fills its street (block width + 2 x CA_PASS_M at least the street width), when the
+   side or rear point is not on the street proper (no +10 m tolerance) or when the way passes within half its width +
+   CA_FRONT_CLEAR_M in its front arc: the rider holds (back at its last knot when near) as in B. Log "SN4b: ..."."""
 import math
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
@@ -31,8 +35,53 @@ CA_PIN_S = 5               # a spear is a target after this many seconds pinned 
 CA_STILL_MS = 1.0          # ... and when it moves slower than this (over the last CA_SPEED_S s of tac.poshist)
 CA_SPEED_S = 3
 CA_LOG_S = 10              # "not a cavalry target yet" at most this often per enemy
+CA_SET_ON = True           # SN4b fix 09.12. (owner): in a settlement no way round through the front or a filled street
+CA_PASS_M = 10.0           # a rider needs this much free street beside the block on each side (guessed: a file of horses)
+CA_FRONT_CLEAR_M = 15.0    # the way round keeps this far (plus half the block width) from the target in its front arc
+CA_WAY_STEP_M = 5.0        # the way round is checked at points this far apart
+CA_BLOCK_W = 20.0          # block width when the state has none (as the test units)
 LBL = "Siege attack: street net: "
 dist, pos = STR.dist, STR.pos
+
+
+def _settle(tac):
+    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
+    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+
+
+def _on_street(c, p):
+    """p inside a node outline or within half the width of a street (no tolerance, unlike STR.locate)."""
+    if c.node_at(p[0], p[1]) is not None:
+        return True
+    return any(STR.edge_dist(x, p) <= (x.get("width") or 30.0) / 2.0 for x in STR.edges(c) if x.get("kind") == "street")
+
+
+def way_blocked(tac, e, here, to, rp):
+    """SN4b fix: None = the way round e is free; else the reason it is not (settlement only, CA_SET_ON)."""
+    if not CA_SET_ON or not _settle(tac):
+        return None
+    c = getattr(tac, "city", None)
+    if c is None:
+        return None
+    bw = float(e.get("width") or CA_BLOCK_W)
+    loc = STR.locate(c, pos(e))
+    if loc and loc[0] == "e":
+        st = next((x for x in STR.edges(c) if x.get("id") == loc[1]), None)
+        sw = float((st or {}).get("width") or 30.0)
+        if st is not None and st.get("kind") == "street" and bw + 2.0 * CA_PASS_M >= sw:
+            return "the block (%.0f m) fills its street (%.0f m)" % (bw, sw)
+    for p, what in ((to, "side point"), (rp, "rear point")):
+        if not _on_street(c, p):
+            return "its %s (%.0f, %.0f) is not on the street" % (what, p[0], p[1])
+    r = bw / 2.0 + CA_FRONT_CLEAR_M
+    for a, b in ((here, to), (to, rp)):
+        n = max(1, int(dist(a, b) // CA_WAY_STEP_M))
+        for i in range(n + 1):
+            p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
+            g = CR.off_front(e, p)
+            if g is not None and g < CA_SIDE_DEG and dist(p, pos(e)) <= r:
+                return "the way round passes its front at %.0f m" % dist(p, pos(e))
+    return None
 
 
 def _mem(sp):
@@ -108,6 +157,16 @@ def final(tac, st, u, e, w, add, name, label="street net", lbl=LBL):
                     "holds" % (uid, e["id"], g, rp[0], rp[1]))
         w["ca"] = {"m": "hold"}
         add(_halt(name, uid), "%s: holds before the front of %s (no way to its rear)" % (label, e["id"]))
+        return "walk"
+    why = way_blocked(tac, e, here, to, rp)   # SN4b fix 09.12.: no way round through the front or a filled street
+    if why:
+        if ca is None or ca["m"] != "hold":
+            tac.log("SN4b: %s final approach to %s: front (%.0f deg), %s: holds" % (uid, e["id"], g, why))
+        w["ca"] = {"m": "hold"}
+        K, k = w.get("knots") or [], w.get("k", 0)
+        back = K[k - 1] if 0 < k <= len(K) and dist(here, K[k - 1]) <= CA_KNOT_BACK_M else None
+        add(_move(name, uid, back) if back else _halt(name, uid),
+            "%s: holds before the front of %s (SN4b: %s)" % (label, e["id"], why))
         return "walk"
     if ca is None or ca["m"] != "rear":
         tac.log(lbl + "%s final approach to %s: front (%.0f deg), goes to its rear point (%.0f, %.0f) first" % (

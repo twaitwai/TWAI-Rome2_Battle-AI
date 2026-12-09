@@ -33,7 +33,6 @@ import twai_paths as P    # noqa: E402
 import twai_siege as SG   # noqa: E402
 import twai_exec as X     # noqa: E402
 import twai_tactics as T  # noqa: E402
-T.LND.LND1_PLANNER_ON = True   # pin 09.12.: this test is about the game AI planner defend line (default off since 09.12.)
 T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
 T.LND.LND1_ROUTE_ON = False   # pin LND1 fix 08.12. (12): the ship scenes are straight-line ones; the sea routes are test_twai_lnd1l.py
 __import__("twai_genplus").GN1_ON = False       # GN1 off here: the general would attack the enemy general E1.1
@@ -306,18 +305,13 @@ check("... no second sail line while it moves (%s)" % ship_lines(ts, "A1.15"), n
 at = dict(ship15, x=off[0] + 10, z=off[1] + 5) if off else ship15
 ts.step(mkst(ground + [at, ship16] + far, 120), {})
 l1 = ship_lines(ts, "A1.15")
-check("hand-over 2: in front of the beach one defend line (game AI planner) at the land point (%s)" % l1,
-      len(l1) == 1 and l1[0].split(",")[1] == "defend", l1)
+# LND1-OLD 09.12.: old planner fallback removed (owner): the hand-over is the plain release now
+check("hand-over 2: in front of the beach one release line (game AI) (%s)" % l1,
+      len(l1) == 1 and l1[0] == "o=A1.15,release", l1)
 check("... the commander lets exactly this line through (line_pass), the ship is hands_off now",
       l1 and l1[0] in ts.line_pass and "A1.15" in ts.hands_off, (ts.line_pass, ts.hands_off))
-check("log: handed to the game AI planner", any("handed to the game AI planner" in s for s in LS), LS[-2:])
-for k in range(121, 185):
-    ts.step(mkst(ground + [at, ship16] + far, k), {})
-    rl = [ln for ln in ship_lines(ts, "A1.15") if ln.endswith(",release")]
-    if rl:
-        break
-check("hand-over 3: the planner does not move it in %d s: release to the plain game AI (%s)" % (T.SHIP_GAME_CHECK_S, rl),
-      bool(rl) and rl[0] in ts.line_pass, LS[-2:])
+check("log: handed to the game AI (release)", any("handed to the game AI (release" in s for s in LS), LS[-2:])
+# LND1-OLD 09.12.: old planner fallback removed (owner): no planner, so no later release from the planner
 # the commander: the hand-over line goes out although the ship is hands_off, every other line for it stays dropped
 import shutil, tempfile  # noqa: E401,E402
 import twai_general2 as G2  # noqa: E402

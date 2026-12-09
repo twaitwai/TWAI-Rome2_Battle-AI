@@ -219,6 +219,10 @@ try:
         return [(k, x[:80]) for k in at for x in at[k] if x.startswith("ALN1:")
                 and str(names[k].get(x.split()[1], "")).startswith("VIL1 hold")]
     h2 = {}
+    # VIL5 fix pin 09.12. (regression 0.1.7): the rolling way check of every settlement walk (VIL5_WAY_ALL_ON) moves the
+    # holders' walks of this houseless sim the same way: run (a) then never switches VIL4e (H2b ([], None)); with it off
+    # H2a-H2c are as measured. H2 measures ALN1 and the re-check, not the way check: pinned off for these three runs
+    __import__("twai_vil5").VIL5_WAY_ALL_ON = False
     for key, a, p in (("off", False, False), ("a", True, False), ("b", False, True)):
         # RT fix 09.12.: H2a reproduces the old ALN1 bug with both switches off; in this sim without houses the street
         # walk of the holders (longer ways, ALN1 holds them until the walk's time runs out) moves VIL4e's switch, which is
@@ -226,6 +230,7 @@ try:
         __import__("twai_route").RT_DEF_ON = key != "off"
         h2[key] = run(extra=4, nen=8, egaps=(SE,), ticks=200, cmd=True, aln=a, sw={"VIL4E_PRESENT_ON": p})
     __import__("twai_route").RT_DEF_ON = True
+    __import__("twai_vil5").VIL5_WAY_ALL_ON = True
     o = h2["off"]
     check("H2a both off: ALN1 stops a VIL1 hold move and VIL4e never switches (the critic's bug)",
           aln_hold(o[2], o[5]) and switched(o[5]) is None, (aln_hold(o[2], o[5])[:1], switched(o[5])))

@@ -741,6 +741,9 @@ class Executor:
         # Reflex keep_range_m: retreat, except in a melee attack or when surrounded
         kr = g.get("keep_range_m")
         melee_attack = g["task"] == "attack" and u["kind"] != "ranged" and not (u["kind"] == "cav" and kr)
+        dry = ZR.dry_hold(self, u, g, nearest, kr) if kr and not melee_attack else None   # ZR1 fix 09.12.
+        if dry is not None:   # a dry foot missile on a shoot order holds (no walk in, no B5 evade loop)
+            return dry
         if kr and nearest and not melee_attack:
             dn = dist(here, pos(nearest))
             catcher = self.catcher_near(u, foes) if (dn < kr or m["retreat"]) else None

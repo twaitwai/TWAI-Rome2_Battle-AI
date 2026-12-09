@@ -21,6 +21,7 @@ import twai_proxyfight as PF  # noqa: E402
 import twai_general2 as G2  # noqa: E402
 import twai_genfind as GF  # noqa: E402
 import twai_village as V  # noqa: E402
+V.VIL4D_UNITS_ON = False   # VIL4d fix pin 09.12.: W0-W5 measure VIL4a's through move of the old quality attack
 import twai_siegecav as _SCV  # noqa: E402
 import twai_streets as _SN  # noqa: E402
 _SN.SN_VIL_ON = _SCV.SCV1_VIL_ON = False   # SN fix 09.12.: this test measures its own fix on the old straight attack (the proxy fight has no streets)
@@ -103,7 +104,17 @@ def through(gs, uid):
     return [k for k in sorted(gs) if str((gs[k].get(uid) or {}).get("name", "")).endswith(" %s through" % uid)]
 
 
+__import__("twai_elshock").EL2_SET_ON = False   # re-baseline 09.12. (VIL4a fix worker): the EL2 settlement brace
+#   rule of 470eb9c (owner 09.12.) changes the elephant charges of this proxy and flipped W5 (VIL4A_WP off/on own/his lost
+#   173/756 vs 210/654; with EL2_SET_ON off 218/637 vs 175/748 as measured); W5 measures the waypoint latch, not EL2
+V.VIL4A_COL_ON = False   # VIL4a fix 09.12. (own column points): W0-W5 measure the old shared through point
+__import__("twai_vilarrive").VIL4D_SOON_ON = False   # VIL4d fix 09.12. pin: the early go changes the chaotic W5 proxy timing (own lost 206 vs 157)
+V.VIL4G_TEAM_ON = False   # VIL4g fix 09.12. (whole-attack team): W5 compares the latch under ALN1c's gap group team
+#   (team on, this pinned scene: latch off/on own/his lost 322/494 vs 390/651)
 V.VIL4G_ON = False   # VIL4g's inner-point latch also ends the swing; W1 pins the old control scene (test_twai_vil4g)
+__import__("twai_patharound").PA1_DEB_ON = False   # PA1 fix 09.12. pin (regression 0.1.7): the PA1 debounce also ends
+#   the swing (W1 off control: A1.7 through 42 ticks, not 150 and more) and moves the chaotic proxy (VIL4A_WP off/on
+#   own/his lost 267/651 vs 377/757; with PA1_DEB_ON off 218/637 vs 175/748 as before); W1-W5 measure the waypoint latch
 import twai_vilcmd as VC  # noqa: E402
 VC.VIL3_ON = False   # VIL3 on by default (owner 07.12.): W5's proxy comparison was measured with the command chain off
                      # (chain on, proxy only: fix off own/his lost 63/326, fix on 178/440; chain off 218/637, 175/748)

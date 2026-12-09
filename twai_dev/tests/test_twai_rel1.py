@@ -116,7 +116,8 @@ with tempfile.TemporaryDirectory(prefix="twai_rel1_test_") as tmp:
     names = list(zdata)
     rels = {n.split("/", 1)[1] for n in names if "/" in n}
     check("every entry sits in the top folder TWAI_Rome2/", names and all(n.startswith("TWAI_Rome2/") for n in names))
-    need = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat", "ANLEITUNG.md", "GUIDE.md", "NOTICE.md", "README.md",
+    need = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat", "GUIDE.md", "NOTICE.md", "README.md",   # owner 09.12.: ANLEITUNG.md no longer ships (English only)
+           
             "README_de.md", "docs/public/faq.md", "twai_mod/config.json", "twai_mod/requirements.txt",
             "twai_mod/REQUIREMENTS.md", "twai_mod/code/twai_general2.py", "twai_mod/start/twai_install.py", "twai_mod/data/twai_stuff.json",
             "twai_mod/start/twai_uninstall.py"]

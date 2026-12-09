@@ -22,7 +22,7 @@ TWAI ist ein inoffizieller Mod für Total War: Rome II. Läuft mit Vanilla-Rome-
 4. Der Rome-II-Launcher öffnet automatisch (nicht selbst öffnen) und öffne den Mod-Manager. Hake `TWAI_Claude_Rome2` an (und DeI, wenn du DeI spielst). TWAI steht über DeI.
 5. Lade deine Kampagne und kämpfe. Viel Spaß!
 
-Zum Entfernen schließe Rome II und doppelklicke `3 Uninstall TWAI.bat`. Es zeigt, was TWAI auf deinen PC gebracht hat, und verschiebt es in den Papierkorb, wenn du mit `j` antwortest (Details: [ANLEITUNG.md](ANLEITUNG.md), "TWAI entfernen").
+Zum Entfernen schließe Rome II und doppelklicke `3 Uninstall TWAI.bat`. Es zeigt, was TWAI auf deinen PC gebracht hat, und verschiebt es in den Papierkorb, wenn du mit `y` antwortest (Details: [GUIDE.md](GUIDE.md), Part 5).
 
 ## Zwei Wege zu spielen
 
@@ -58,4 +58,4 @@ Feldschlachten, Belagerungen (Angriff und Verteidigung, Straßenkampf), Dorfschl
 
 ## Ganze Anleitung
 
-Einrichten, Spielen und Hilfe bei Problemen: [ANLEITUNG.md](ANLEITUNG.md) (Deutsch), [GUIDE.md](GUIDE.md) (Englisch).
+Einrichten, Spielen und Hilfe bei Problemen: [GUIDE.md](GUIDE.md) (Englisch).

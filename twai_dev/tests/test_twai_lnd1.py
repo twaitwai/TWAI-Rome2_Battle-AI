@@ -13,7 +13,6 @@ import twai_proxyfight as PF  # noqa: E402
 import twai_landing as LND  # noqa: E402
 LND.LND1_TURN_ON = False   # fix 09.12. (15): these checks pin the old 70/80 m water point; the turn point: test_twai_lnd1n.py
 import twai_tactics as T  # noqa: E402
-T.LND.LND1_PLANNER_ON = True   # pin 09.12.: this test is about the game AI planner defend line (default off since 09.12.)
 T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
 import twai_landing as _L9  # noqa: E402
 _L9.LND1_TIME_ON = _L9.LND1_SEA_SAFE_ON = False   # pin 09.12.: the old beach score (shortest walk, land reach only)
@@ -165,10 +164,7 @@ try:
           len([x for x in mv if x[0] < 6]) == 1, mv[:4])
     check("S4 the move goes to the water point off the picked beach", bool(mv) and "%.1f,%.1f" % j["off"] in mv[0][1],
           (mv[:1], j.get("off")))
-    hand = [x for x in lg if "Siege: ship A1.20" in x and "handed to the game AI planner" in x]
-    check("S5 fix 07.12.: at the water point the game AI planner gets the ship at the picked land point (TWAI's own "
-          "beach run cut to LND1_SELF_MAX_S)", len(hand) == 1 and "%.0f, %.0f" % j["land"] in hand[0],
-          [x for x in lg if "A1.20" in x and "Siege" in x][:3])
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
     join = [(k, g) for k in sorted(gs) for g in gs[k] if "A1.20" in (g.get("units") or [])]
     first = next((g for k, g in join if k >= 30), None)
     check("S6 after the kind flip the landed troops run to the army (Z13z11d join group)",
@@ -220,9 +216,9 @@ try:
                 u["x"], u["z"] = ox + (ox - j["q"][0]) / n * 25.0, oz + (oz - j["q"][1]) / n * 25.0
     t, lg, ab, gs = run(8, hook=arrive)
     a20 = [x for x in lg if "A1.20" in x]
-    check("H1 no enemy near: LND1 checks the beach and hands the ship to the game AI planner at the water point",
+    check("H1 no enemy near: LND1 checks the beach and hands the ship to the game AI at the water point (release, LND1-OLD 09.12.)",
           len([x for x in a20 if "hand-over check" in x and "is safe" in x]) == 1
-          and len([x for x in a20 if "handed to the game AI planner" in x]) == 1, a20[-3:])
+          and len([x for x in a20 if "handed to the game AI" in x]) == 1, a20[-3:])
     check("H2 no own beach run (Z13z11b's 30 m self landing does not take the LND1 ship first)",
           not [x for x in a20 if "TWAI sails it itself" in x], a20[-3:])
 
@@ -306,7 +302,7 @@ try:
     check("C1 the game AI drives the ship away (over LND1_AWAY_M from the beach): TWAI takes it back, at most twice",
           len(backs) == LND.LND1_BACK_MAX and "(1 of 2)" in backs[0] and "(2 of 2)" in backs[1], backs)
     check("C2 each take-back: back to the water point, beach checked again, handed over again (3 hand-overs)",
-          len([x for x in a20 if "handed to the game AI planner" in x]) == 1 + LND.LND1_BACK_MAX
+          len([x for x in a20 if "handed to the game AI" in x]) == 1 + LND.LND1_BACK_MAX
           and len([x for x in a20 if "hand-over check" in x and "is safe" in x]) == 1 + LND.LND1_BACK_MAX, a20[-4:])
     mv = [k for k in sorted(ab) for l in ab[k] if l.startswith("o=A1.20,move,")]
     check("C3 a take-back sends a new water point move", len(mv) >= 1 + LND.LND1_BACK_MAX, mv)

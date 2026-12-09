@@ -62,7 +62,7 @@ EXIT_DONE = 3
 RE_VERSION = re.compile(r"(\d+(?:\.\d+)+)(?:[-+][A-Za-z0-9._-]*)?")
 
 SKIPPED = "update check skipped (no internet or GitHub not reachable)"
-DONE = "Update fertig. Bitte '2 Start TWAI.bat' neu starten. / Update done. Please start '2 Start TWAI.bat' again."
+DONE = "Update done. Please start '2 Start TWAI.bat' again."
 
 
 def parse_version(text):
@@ -308,8 +308,7 @@ def git_update(root, run, say):
         say("git status failed: %s" % out.strip()[:300])
         return EXIT_FAILED
     if out.strip():
-        say("DE: Du hast TWAI-Dateien geaendert (git). Kein Update. Sichere deine Aenderungen, dann 'git pull'.")
-        say("EN: You changed tracked TWAI files (git). No update. Save your changes, then run 'git pull'.")
+        say("You changed tracked TWAI files (git). No update. Save your changes, then run 'git pull'.")
         return 0
     head = run(["git", "rev-parse", "HEAD"], root)
     rc, out = run(["git", "pull", "--ff-only"], root)
@@ -367,11 +366,9 @@ def main(argv=None, fetch=None, download_fn=None, ask=None, run=None, running=No
         if rc != 0 or REPO.lower() not in (out or "").lower():
             say("New TWAI version %s. This folder is a git copy of another source: update it with git yourself." % new)
             return 0
-    say("DE: Installierte TWAI-Version: %s" % shown)
-    say("DE: Neue TWAI-Version auf GitHub: %s" % new)
-    say("EN: Installed TWAI version: %s" % shown)
-    say("EN: New TWAI version on GitHub: %s" % new)
-    answer = ask("Neue Version %s jetzt installieren? / Install the new version %s now? [j/N] " % (new, new))
+    say("Installed TWAI version: %s" % shown)
+    say("New TWAI version on GitHub: %s" % new)
+    answer = ask("Install the new version %s now? [y/N] " % new)
     if (answer or "").strip().lower() not in U.YES:
         return 0
     if is_git:

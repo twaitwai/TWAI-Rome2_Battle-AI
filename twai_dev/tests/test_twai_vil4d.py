@@ -15,6 +15,7 @@ import twai_alone as AL
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+V.VIL4D_UNITS_ON = False   # VIL4d fix pin 09.12.: this test measures the men rule; the unit rule: test_twai_vil4d_fix2.py
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

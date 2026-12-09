@@ -141,7 +141,6 @@ try:
     check("E14 switch off: the old 70 m", abs(d(off2, q) - LND.LND1_OFF_M) < 0.1 and LND.LND1_OFF_M == 70.0)
 
     def run(ticks, hook, planner=False):
-        LND.LND1_PLANNER_ON = planner
         units, ship, hs = scene()
         t, lg = tact()
         t.roles = {u["id"]: "line1" for u in units if u["kind"] == "inf"}
@@ -151,7 +150,6 @@ try:
             hook(t, k, sh, t.ship_hand.get("A1.20"))
             _p, abil = t.step(PF.mkst(units, k), {})
             ab[k] = [x for x in (abil or []) if x.startswith("o=A1.20,")]
-        LND.LND1_PLANNER_ON = False
         return t, lg, ab
 
     t1, lg1, ab1 = run(3, lambda t, k, u, j: None)

@@ -187,9 +187,9 @@ with tempfile.TemporaryDirectory(prefix="twai_upd1_test_") as tmp:
     w = World(tmp, "declined")
     before = w.snapshot()
     rc = w.main(answer="n", zsrc=good)
-    check("newer release: DE and EN lines, the j/N question; answer no changes nothing (exit 0)",
-          rc == 0 and len(w.asked) == 1 and "[j/N]" in w.asked[0] and "0.1.4" in w.asked[0]
-          and any(x.startswith("DE:") for x in w.lines) and any(x.startswith("EN:") for x in w.lines)
+    check("newer release: English lines, the y/N question (owner 09.12.: English only); answer no changes nothing (exit 0)",
+          rc == 0 and len(w.asked) == 1 and "[y/N]" in w.asked[0] and "0.1.4" in w.asked[0]
+          and not any(x.startswith("DE:") for x in w.lines) and any(x.startswith("Installed TWAI") for x in w.lines)
           and w.snapshot() == before, (rc, w.lines, w.asked))
 
     w = World(tmp, "zipok")

@@ -183,6 +183,125 @@ local function on_panel_closed_early(context)
 	end)
 end
 
+-- PACK2 fix 09.12. (player report "Waiting for battle" in a custom battle): the battle bridge was registered only by
+-- the campaign (add_custom_battlefield), so a battle begun from the main menu never ran it. Each UICreated names its
+-- game part; the last one before a battle is written to twai_mode.txt (the frontend, campaign and battle are separate
+-- Lua states, so a global cannot carry it). On the Battle UI after the FrontEnd UI this file starts the bridge itself.
+-- A campaign battle (Campaign UI before) is left to the campaign's registration. twai_boot_custom_off.txt: off.
+local CUSTOM_ON = false   -- off 09.12.: the require at the Battle UI failed (battle_vector nil in Lib_Convex_Area) and the custom battle crashed
+local BRIDGE_MODULES = {"twai.twai_battle4f", "data.twai.twai_battle4f"}   -- the pack file twai\twai_battle4f.lua
+
+local function write_mode(m)
+	pcall(function()
+		local f = open("twai_mode.txt", "w")
+		if f then f:write(m .. "\n"); f:close() end
+	end)
+end
+
+local function read_mode()
+	local m = nil
+	pcall(function()
+		local f = open("twai_mode.txt", "r")
+		if f then m = f:read("*l"); f:close() end
+	end)
+	return m
+end
+
+local function custom_off()
+	local off = false
+	pcall(function()
+		local f = open("twai_boot_custom_off.txt", "r")
+		if f then f:close(); off = true end
+	end)
+	return off
+end
+
+local function start_bridge()
+	-- the battle4f file itself has no guard (a campaign battle restart must load it again); require loads a module
+	-- once per Lua state, and only a "not found" error tries the next name (a file that failed inside is not run twice)
+	for _, name in ipairs(BRIDGE_MODULES) do
+		if package.loaded[name] then
+			log("custom battle: the battle bridge runs already")
+			return
+		end
+	end
+	local errs = {}
+	for _, name in ipairs(BRIDGE_MODULES) do
+		local ok, err = pcall(require, name)
+		if ok then
+			log("custom battle: battle bridge started (" .. name .. ")")
+			return
+		end
+		errs[#errs + 1] = name .. ": " .. tostring(err)
+		if not string.find(tostring(err), "not found", 1, true) then break end
+	end
+	log("ERR custom battle: battle bridge not started (" .. table.concat(errs, "; ") .. ")")
+end
+
+-- PACK2 fix 09.12. (owner): custom battle probe, log only, it loads nothing. On the Battle UI it writes which battle
+-- script globals this Lua state has (after the main menu and, for comparison, after the campaign). In a custom battle
+-- it also writes every event name of the events table to twai_custom_probe.txt and logs the first call of each event
+-- (at most PROBE_MAX lines) with the globals then: so a later test shows whether and when the battle commands appear.
+local PROBE_ON = true
+local PROBE_MAX = 40
+local PROBE_GLOBALS = {"battle_vector", "empire_battle", "battle_manager", "bm", "BattleManager", "scripting",
+	"FrontEnd", "effect", "Component", "core", "events"}
+local boot_events = nil   -- the events table install() hooked
+local probe_lines = 0
+
+local function probe_globals(tag)
+	local parts = {}
+	for _, g in ipairs(PROBE_GLOBALS) do
+		local v = rawget(_G, g)
+		parts[#parts + 1] = g .. "=" .. (v == nil and "-" or type(v))
+	end
+	log("custom probe " .. tag .. ": " .. table.concat(parts, " "))
+end
+
+local function probe_events(ev)
+	local names = {}
+	for k, v in pairs(ev) do
+		if type(v) == "table" then names[#names + 1] = tostring(k) end
+	end
+	table.sort(names)
+	pcall(function()
+		local f = open("twai_custom_probe.txt", "w")
+		if f then f:write(table.concat(names, "\n") .. "\n"); f:close() end
+	end)
+	local seen = {}
+	for _, n in ipairs(names) do
+		if n ~= "UICreated" then
+			table.insert(ev[n], function()
+				if seen[n] or probe_lines >= PROBE_MAX then return end
+				seen[n] = true
+				probe_lines = probe_lines + 1
+				pcall(probe_globals, "event " .. n)
+			end)
+		end
+	end
+	log("custom probe: " .. #names .. " events watched (names in twai_custom_probe.txt)")
+end
+
+local function custom_battle(name)
+	if not (CUSTOM_ON or PROBE_ON) then return end
+	if name == "FrontEnd UI" then
+		write_mode("frontend")
+	elseif name == "Campaign UI" then
+		write_mode("campaign")
+	elseif name == "Battle UI" then
+		local mode = read_mode()
+		if custom_off() then
+			log("custom battle: off (twai_boot_custom_off.txt)")
+			return
+		end
+		if PROBE_ON then
+			pcall(probe_globals, "Battle UI after " .. tostring(mode))
+			if mode == "frontend" and boot_events then pcall(probe_events, boot_events) end
+		end
+		if CUSTOM_ON and mode == "frontend" then start_bridge() end
+	end
+end
+
 local foreign_ui = 0   -- BOOT_TRACE: UICreated names written so far (at most 3)
 
 local function on_ui_created(context)
@@ -192,6 +311,7 @@ local function on_ui_created(context)
 		foreign_ui = foreign_ui + 1
 		log("UICreated: " .. tostring(name) .. " (not the campaign UI)")
 	end
+	pcall(custom_battle, name)   -- PACK2 fix 09.12.: custom battles
 	if name ~= "Campaign UI" then return end
 	local oke, ex = pcall(match, EXCLUDE_CAMPAIGNS)
 	if oke and ex then
@@ -249,6 +369,7 @@ local function install()
 			.. ", events from " .. ev_from .. ")")
 	end
 	table.insert(ev.UICreated, on_ui_created)
+	boot_events = ev   -- PACK2 fix 09.12.: the custom battle probe watches this table
 	-- GT1: the pre-battle window of a loaded save opens before UICreated (see on_panel_opened_early)
 	if type(ev.PanelOpenedCampaign) == "table" then table.insert(ev.PanelOpenedCampaign, on_panel_opened_early) end
 	if type(ev.PanelClosedCampaign) == "table" then table.insert(ev.PanelClosedCampaign, on_panel_closed_early) end

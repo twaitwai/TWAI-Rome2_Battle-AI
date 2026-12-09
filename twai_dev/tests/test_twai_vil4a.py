@@ -11,6 +11,8 @@ import twai_exec as X
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+V.VIL4D_UNITS_ON = False   # VIL4d fix pin 09.12.: this test measures the old quality move (all foot through one gap)
+V.VIL4A_COL_ON = False   # VIL4a fix 09.12. pinned off: this test measures the shared inner point and the plaza
 V.VIL4A_WP_ON = False   # round 2 H4 pinned off: this test measures the gap waypoint of every through group
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)

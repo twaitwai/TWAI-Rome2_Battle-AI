@@ -73,8 +73,8 @@ def never(_p):
 said = []
 check("missing: no menu, no question, level 1", I1.choose("missing", ask=never, say=said.append) == ("easy", "rules"))
 txt = "\n".join(said)
-check("missing: message in German and English names the installer",
-      "DE:" in txt and "EN:" in txt and "1 Install TWAI.bat" in txt and "Stufe 1" in txt and "level 1" in txt, txt)
+check("missing: message in English only names the installer",   # owner 09.12.: English only
+      "DE:" not in txt and "Stufe" not in txt and "1 Install TWAI.bat" in txt and "level 1" in txt, txt)
 asked = []
 check("ready: one question, the answer is taken",
       I1.choose("in", ask=lambda p: asked.append(p) or "2", say=lambda _s: None) == ("normal", "claude") and len(asked) == 1)
@@ -100,6 +100,7 @@ check("game folder from the second registry Steam folder", g == "X:\\b\\steamapp
 with tempfile.TemporaryDirectory() as tmp:
     game = os.path.join(tmp, "Rome2")
     os.makedirs(os.path.join(game, "data"))
+    open(os.path.join(game, "data", "data.pack"), "w").close()   # PACK2 fix 09.12.: a game folder holds data.pack
     cfg = os.path.join(tmp, "config.json")
     with open(cfg, "w", encoding="utf-8") as f:
         json.dump({"game_dir": os.path.join(tmp, "nowhere"), "other": 1}, f)

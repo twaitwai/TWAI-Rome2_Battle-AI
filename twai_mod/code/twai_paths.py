@@ -27,8 +27,10 @@ GAME_SUBDIR = os.path.join("steamapps", "common", "Total War Rome II")
 
 
 def is_game_dir(d):
-    """True if d looks like the Rome 2 folder (Rome2.exe or a data folder inside)."""
-    return bool(d) and (os.path.isfile(os.path.join(d, "Rome2.exe")) or os.path.isdir(os.path.join(d, "data")))
+    """True if d looks like the Rome 2 folder: Rome2.exe or data\\data.pack inside. PACK2 fix 09.12. (player report: game
+    on D:, a leftover "Total War Rome II" folder on C: with only a data folder was taken): a bare data folder is no
+    longer enough."""
+    return bool(d) and (os.path.isfile(os.path.join(d, "Rome2.exe")) or os.path.isfile(os.path.join(d, "data", "data.pack")))
 
 
 def config_path():

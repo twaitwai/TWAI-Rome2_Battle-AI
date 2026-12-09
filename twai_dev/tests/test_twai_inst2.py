@@ -24,7 +24,7 @@ bat = read(os.path.join(ROOT, "1 Install TWAI.bat"))
 ps = read(os.path.join(ROOT, "twai_mod", "start", "twai_start3.ps1"))
 lines = [ln.strip() for ln in bat.splitlines()]
 WIN = "winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements"
-check("question in German and English", "Python fehlt. Jetzt installieren? (j/n)" in bat
+check("question in English only", "Python fehlt" not in bat   # owner 09.12.: English only
       and "Python is missing. Install now? (y/n)" in bat)
 check("the answer is read with set /p", "set /p " in bat)
 check("winget line with --scope user and both accept flags", WIN in lines)

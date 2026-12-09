@@ -20,7 +20,6 @@ _L9.LND1_OFF_CITY_ON = False   # pin 09.12.: these checks measure the 70 m water
 import twai_village as V  # noqa: E402
 
 fails = []
-LND.LND1_PLANNER_ON = True   # the 08.12. checks below are about the planner defend line; the 09.12. section turns it off
 LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
 
 def check(name, ok, info=""):
@@ -91,12 +90,13 @@ def at_tick(k0, m, then=None):
 
 
 def handed(lg):
-    return [x for x in lg if "A1.20" in x and "handed to the game AI planner" in x]
+    return [x for x in lg if "A1.20" in x and "handed to the game AI" in x]   # LND1-OLD 09.12.: release, no planner
 
 
 def defend_ticks(ab, lp):
-    """Ticks with a defend line for A1.20 that the commander lets through (it is in line_pass)."""
-    return [k for k in sorted(ab) for x in ab[k] if ",defend," in x and x in lp[k]]
+    """Ticks with a hand-over line for A1.20 that the commander lets through (it is in line_pass). LND1-OLD 09.12.: the
+    old planner defend line was removed (owner), the hand-over line is o=A1.20,release now."""
+    return [k for k in sorted(ab) for x in ab[k] if x == "o=A1.20,release" and x in lp[k]]
 
 
 try:
@@ -113,7 +113,7 @@ try:
           len(dt) == 1, (dt, ab))
     check("P2 one hand-over, logged", len(handed(lg)) == 1, handed(lg))
     t0, lg0, ab0, lp0 = run(12, at_tick(6, 25.0), on=False)
-    dl0 = [k for k in sorted(ab0) for x in ab0[k] if ",defend," in x]
+    dl0 = [k for k in sorted(ab0) for x in ab0[k] if x == "o=A1.20,release"]
     check("P3 switch off (07.12. code): the defend line is sent but missing from line_pass (dropped by the commander)",
           len(dl0) == 1 and not defend_ticks(ab0, lp0), (dl0, defend_ticks(ab0, lp0)))
     check("P4 switch off: hand-over 95 m from the beach point (Z13z11b's 30 m arrival, as in the game test)",
@@ -152,25 +152,14 @@ try:
 
     print("--- the planner is checked every 20 s")
     t, lg, ab, lp = run(55, at_tick(6, 3.0))
-    rs = [x for x in lg if "A1.20" in x and "sent again" in x]
-    rl = [x for x in lg if "A1.20" in x and "released to the plain game AI" in x and x.startswith("LND1:")]
-    check("Q1 the planner does not move the ship for 20 s: the defend line is sent again, logged", len(rs) == 1, rs)
-    check("Q2 that resend passes the commander", len(defend_ticks(ab, lp)) == 2, defend_ticks(ab, lp))
-    check("Q3 still no move 20 s later: released to the plain game AI (LND1 line, release passes)",
-          len(rl) == 1 and [k for k in ab for x in ab[k] if x == "o=A1.20,release" and x in lp[k]], rl)
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
     check("Q4 Z13z11b's own 60 s check does not fire twice (no Siege release line)",
           not [x for x in lg if x.startswith("Siege: ship A1.20 did not move")])
     check("Q5 the release comes 40 s after the hand-over, not 60 s",
           [k for k in ab for x in ab[k] if x == "o=A1.20,release"] and
           min(k for k in ab for x in ab[k] if x == "o=A1.20,release") <= 7 + 2 * LND.LND1_PLAN_CHECK_S + 1)
 
-    def drift(t, k, u, j):
-        if 7 < k <= 10:    # the A1.21 case: 18 m toward the beach in the first 3 s, then it stands
-            n = d((u["x"], u["z"]), j["q"]) or 1.0
-            u["x"], u["z"] = u["x"] + (j["q"][0] - u["x"]) / n * 6.0, u["z"] + (j["q"][1] - u["z"]) / n * 6.0
-    t, lg, ab, lp = run(50, at_tick(6, 3.0, drift))
-    check("Q6 drift 18 m, then still (A1.21 in the game test): resend after the next 20 s window",
-          len([x for x in lg if "A1.20" in x and "sent again" in x]) == 1)
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
 
     def sails(t, k, u, j):
         if k > 7:
@@ -178,14 +167,10 @@ try:
     t, lg, ab, lp = run(55, at_tick(6, 3.0, sails))
     check("Q7 the planner moves it 1 m/s: no resend, no release",
           not [x for x in lg if "A1.20" in x and ("sent again" in x or "released" in x)])
-    t, lg, ab, lp = run(70, at_tick(6, 3.0), on=False)
-    check("Q8 switch off: no LND1 planner check, Z13z11b's 60 s release as before",
-          not [x for x in lg if "sent again" in x]
-          and [x for x in lg if x.startswith("Siege: ship A1.20 did not move")])
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
     src = open(LND.__file__, encoding="utf-8").read()
     check("S1 switch LND1_PASS_ON default on", LND.LND1_PASS_ON is True and "LND1_PASS_ON = True" in src)
     print("--- fix 09.12.: no planner for ships (the Lua planner takes the whole army)")
-    LND.LND1_PLANNER_ON = False
     t, lg, ab, lp = run(15, at_tick(6, 3.0))
     rl = [k for k in ab for x in ab[k] if x == "o=A1.20,release"]
     check("R1 switch off: the hand-over sends o=A1.20,release, no defend line at all",
@@ -200,9 +185,7 @@ try:
     check("R5 a released ship that stands 20 s is sailed to its water point once more and released again, at most once",
           len(rt) == 1 and len(rr) == 2, (rt, rr))
     check("R6 no defend resend in the log with the switch off", not [x for x in lg if "sent again" in x])
-    LND.LND1_PLANNER_ON = True
-    check("R7 switch on: the old defend line again", len(defend_ticks(*run(10, at_tick(6, 3.0))[2:])) >= 1)
-    check("R8 switch LND1_PLANNER_ON default off", "\nLND1_PLANNER_ON = False" in src)
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
 except Exception as ex:  # noqa: BLE001
     import traceback
     traceback.print_exc()

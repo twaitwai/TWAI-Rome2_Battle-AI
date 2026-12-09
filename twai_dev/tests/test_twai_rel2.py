@@ -231,8 +231,9 @@ try:
 
     out = []
     st = TI.build_units(GAME, FakeAB(({"status": "build"}, {"status": "done"})), out.append)
-    check("installer: message in English and German, then done", st == "done" and out[:2] == list(TI.MSG_UNITS)
-          and "about 1 minute" in out[0] and "etwa 1 Minute" in out[1], out)
+    check("installer: message in English only (owner 09.12.), then done", st == "done"
+          and out[:len(TI.MSG_UNITS)] == list(TI.MSG_UNITS) and "about 1 minute" in out[0]
+          and not any("etwa" in x for x in out), out)
     out = []
     st2 = TI.build_units(GAME, FakeAB(({"status": "no used_mods"}, None)), out.append)
     st3 = TI.build_units(GAME, FakeAB(err=RuntimeError("boom")), out.append)

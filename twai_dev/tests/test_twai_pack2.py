@@ -393,5 +393,51 @@ if LuaRuntime:
           and p5 == 0 and "handed" not in l5 and p6 == 2 and l6.count("handed to twai_campaign3") == 2
           and "ERR" not in l5 + l6, (l4, l5, l6))
 
+# PACK2 fix 09.12. (player report: "no game pack carries lua_scripts\all_scripted.lua"): an unreadable pack does not
+# end the search (the next game pack is read, never a mod pack), and the error names the folder and the packs
+import tempfile  # noqa: E402
+import twai_packbuild as _PB  # noqa: E402
+with tempfile.TemporaryDirectory() as _g:
+    os.makedirs(os.path.join(_g, "data"))
+    with open(os.path.join(_g, "data", "aaa_broken.pack"), "wb") as _f:
+        _f.write(b"PFH4" + b"\x02\x00\x00\x00" + b"\xff" * 40)   # a patch-type header, the rest garbage
+    _PB.write_pack(os.path.join(_g, "data", "zzz_other.pack"), [(_PB.VANILLA_INNER, b"-- vanilla body\n")], ptype=1)
+    _PB.write_pack(os.path.join(_g, "data", "a_mod.pack"), [(_PB.VANILLA_INNER, b"-- a mod copy")], ptype=3)   # never read
+    _pk, _data = _PB.vanilla_file(_PB.VANILLA_INNER, _g)
+    check("PACK2 fix: a broken game pack does not end the search, the file is found in another pack",
+          _pk == "zzz_other.pack" and _data == b"-- vanilla body\n", (_pk, _data))
+    _txt = _PB.searched(_g)
+    check("PACK2 fix: the error text names the game data folder and the packs it holds",
+          "aaa_broken.pack" in _txt and "zzz_other.pack" in _txt and _g in _txt, _txt)
+    check("PACK2 fix: a missing data folder is named as such", "not found" in _PB.searched(os.path.join(_g, "nope")))
+
+# PACK2 fix 09.12. (player report: "Waiting for battle" in a custom battle): twai_boot starts the battle bridge on the
+# Battle UI when the last game part was the main menu (twai_mode.txt), never after the Campaign UI (static checks: no
+# Lua runtime here when lupa is missing)
+_boot = src("twai_boot.lua").decode("latin1").replace(chr(13), "")
+_b4f = src("twai_battle4f.lua").decode("latin1")
+_inner = [i for i, s in PB.FILES if s == "twai_battle4f.lua"][0]
+check("PACK2 fix custom: FrontEnd UI writes frontend, Campaign UI writes campaign, Battle UI starts the bridge only "
+      "after frontend; switch file twai_boot_custom_off.txt; CUSTOM_ON off since the game test 09.12. (crash)",
+      'name == "FrontEnd UI" then\n\t\twrite_mode("frontend")' in _boot and 'write_mode("campaign")' in _boot
+      and 'if CUSTOM_ON and mode == "frontend" then start_bridge() end' in _boot and '"twai_boot_custom_off.txt"' in _boot and "local CUSTOM_ON = false" in _boot)
+check("PACK2 fix custom: the hook runs in pcall before the campaign UI return, so a fault never stops the campaign path",
+      0 <= _boot.find("pcall(custom_battle, name)") < _boot.find('if name ~= "Campaign UI" then return end'))
+check("PACK2 fix custom: the module names match the pack path of the bridge (%s)" % _inner,
+      _inner.replace("\\", ".")[:-4] == "twai.twai_battle4f" and '"twai.twai_battle4f", "data.twai.twai_battle4f"' in _boot)
+check("PACK2 fix custom: no second copy (package.loaded checked, only a 'not found' error tries the next name); the "
+      "bridge file has no load guard (a campaign battle restart loads it again)",
+      "if package.loaded[name] then" in _boot and 'string.find(tostring(err), "not found", 1, true)' in _boot
+      and "TWAI_BRIDGE_LOADED" not in _b4f and "TWAI_BRIDGE_LOADED" not in _boot)
+
+_pr = _boot[_boot.find("local PROBE_ON"):_boot.find("local function custom_battle")]
+check("PACK2 fix custom probe: on, log only (no require, no bridge start inside the probe), events table handed over "
+      "by install(), at most PROBE_MAX lines, off with twai_boot_custom_off.txt",
+      "local PROBE_ON = true" in _pr and "require" not in _pr and "start_bridge" not in _pr
+      and "boot_events = ev" in _boot and "probe_lines >= PROBE_MAX" in _pr
+      and _boot.find("if custom_off() then") < _boot.find("if PROBE_ON then"))
+check("PACK2 fix custom probe: every probe call runs in pcall",
+      "pcall(probe_globals" in _boot and "pcall(probe_events, boot_events)" in _boot)
+
 print("RESULT: " + ("OK" if not fails else "FAILED (%d)" % len(fails)))
 sys.exit(len(fails))

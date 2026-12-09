@@ -28,6 +28,11 @@ it (m["retreat"] True); a fight sets m["retreat"] False as before, so the execut
 only while the ladder runs (twai_ladder.on: LAD1 on, field battle). A foot verdict gives the ZR1 row its band radius;
 flush logs "ZR2:" once per (choice, catcher) change, at most once per unit per ZR2_LOG_S s. Errors: today's catcher,
 one "ZR2 error" line per battle.
+ZR1 fix 09.12. (village sim Beneventum, A1.10; switch ZR1_DRY_ON): a foot missile unit with no ammunition left on a
+shoot order (attack in fire mode with keep_range_m, e.g. VIL4b) walked in to its target, the B5 evade pulled it back
+past the shoot range, the shoot order came again: attack / move every few seconds. `dry_hold(ex, u, g, nearest, kr)`
+(hook at the top of the executor's keep_range reflex) holds such a unit where it stands while no enemy is within
+keep_range_m and it does not evade already (B5 runs as before when an enemy comes closer). Not in melee groups.
 Logs "ZR1:", "ZR2:". State tac._zr1, ex._zr1q, ex._zr2. No import of twai_tactics or twai_exec at module level
 (twai_exec imports this).
 """
@@ -37,6 +42,7 @@ import sys
 ZR1_ON = True
 ZR1_LOG_S = 10    # chosen (as the ARB5 shadow lines): one line per unit and case at most this often
 ZR1_SUM_S = 60    # chosen (as LAD1): one "ZR1: exec rows" count line at most this often
+ZR1_DRY_ON = True   # ZR1 fix 09.12.: a dry foot missile on a shoot order holds instead of walking in (off: as before)
 ZR2_ON = True
 ZR2_KEEP_S = 5    # chosen: a foot missile's last band choice counts this long (the executor decides every tick)
 ZR2_LOG_S = 10    # chosen (as ZR1): one "ZR2:" line per unit at most this often
@@ -50,6 +56,23 @@ TEXT = {("Z15b", "fight"): "Z15b turns to fight catcher", ("Z15b", "stay"): "Z15
 
 def _mod(name):
     return sys.modules.get(name) or __import__(name)
+
+
+def dry_hold(ex, u, g, nearest, kr):
+    """ZR1 fix 09.12.: ("halt",) for a ranged foot unit without ammunition on a fire attack with keep_range_m while no
+    enemy is within kr and no evade runs; else None (the executor as before). Never raises."""
+    try:
+        if not ZR1_DRY_ON or not kr or g.get("task") != "attack" or g.get("melee") or u.get("kind") != "ranged":
+            return None
+        ammo = u.get("ammo")
+        if ammo is None or ammo > 0 or nearest is None:
+            return None
+        if math.hypot(u["x"] - nearest["x"], u["z"] - nearest["z"]) < kr or (ex.mem.get(u["id"]) or {}).get("retreat"):
+            return None
+        ex.status[u["id"]] = "ZR1 fix: holds, no ammunition for the shoot order on %s" % g.get("target")
+        return ("halt",)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def rec(ex, st, uid, case, row, foe=None, radius=None):

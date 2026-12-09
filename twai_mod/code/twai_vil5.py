@@ -51,9 +51,19 @@ pieces, no new rule:
         (twai_oneside.side_for) is asked where VIL1 picks: no free side means the next enemy inside or the reserve
         point; the pick is kept VIL5_KEEP_S and longer while the enemy stays a candidate or in contact; OS1's apply
         leaves the kept group alone ("vil5_kept"). A refused enemy is not asked again for VIL5_KEEP_S.
+(e) VIL5 fix 09.12. (owner: every move through a settlement, attack and defence, village and walled city, checks the
+    enemies on its way while it walks): roll() runs way() in route mode (the rest of the walked knots, not the shortest
+    way, so a way round keeps its arrival) every VIL5_RECHECK_S for a walking unit: blockers it beats -> on; one it does
+    not beat -> a detour by the street net to the same arrival, else it holds at the last safe knot (at most
+    VIL5_HOLD_MAX_S, then the old walk); a detoured walk goes back to a shorter way only when that is VIL5_HYST_K or
+    VIL5_HYST_S faster; no change more than once in VIL5_KEEP_S. Hooks: twai_route.Walker.order (Spread siege and
+    village attack, Claude's routes, street net) and twai_route.lead (village and city defence walks). Units in melee
+    (NR1), DG1 withdraws and a strike at the target are never touched; SN4's rider replans keep their own check.
+    Switch VIL5_WAY_ALL_ON (off: the walks as before). State only in the walk records (keys v5*).
 Switch VIL5_ON (owner 17.11.: new switches on); off: VIL4h and DG1 exactly as before. Never raises. State tac._vil5.
 Log prefix "VIL5: "."""
 import math
+import zlib
 import sys
 
 VIL5_ON = True            # owner 07.12.
@@ -69,6 +79,17 @@ VIL5_RUN_K = 1.0          # chosen: the general runs to his square spot with an 
 VIL5_SAY_S = 20
 VIL5_KEEP_ON = True       # fix 08.12.: VIL1 reserve / rider target judged by OS1 once at the pick and kept
 VIL5_KEEP_S = 10          # owner 08.12.: no unit changes attack / hold / slot more than once in 10 s
+VIL5_WAY_ALL_ON = True    # (e) fix 09.12.: rolling way check of every settlement walk (off: the walks as before)
+VIL5_RECHECK_S = 5        # as twai_cavroute.CR_REPLAN_S: the rest of a walk is checked this often (staggered per unit)
+VIL5_HYST_K = 0.15        # guess 09.12.: a detoured walk takes a shorter way back only when it is this much faster ...
+VIL5_HYST_S = 20.0        # guess 09.12.: ... or this many seconds faster
+VIL5_WAIT_S = 60.0        # guess 09.12.: seconds a blocker it does not beat costs the blocked way (for the detour choice)
+VIL5_HOLD_MAX_S = 60      # guess 09.12.: a hold at the last safe knot ends after this; the walk then goes on as before
+VIL5_AHEAD_M = 150.0      # guess 09.12.: a walk judges the blockers on this many metres of its way ahead (later ones at
+                          # a later check: GRP1's forecast span grows with the way, far blockers would count every joiner)
+VIL5_STICK_ON = True      # fix 09.12. (village sim): a way decision is kept between re-checks (VIL5_RECHECK_S, hysteresis)
+VIL5_SAME_M = 30.0        # guess 09.12.: an end point moved less than this is the same way (the queue slots step 15-25 m)
+VIL5_END_M = 40.0        # guess 09.12.: defence walks: enemies this near the slot are the slot's fight, not blockers
 
 LBL = "VIL5: "
 
@@ -348,25 +369,97 @@ def _on(e, f):
     return STR.edge_dist(e, _p(f)) <= max(RT.RT_BLOCK_SIDE_M, (e.get("width") or 0.0) / 2.0)
 
 
-def way(tac, st, u, dst, deadline=None, fight=True, leave=False, who="", target=None):
+def way(tac, st, u, dst, deadline=None, fight=True, leave=False, who="", target=None, route=None, c=None, excl=(),
+        back=False, quiet=False, pull=False):
+    """The shared path decision (see _way1). VIL5 fix 09.12. (village sim Beneventum, A1.6 t=321..338): the VIL4d queue
+    asks every tick, and a unit on the border of a street and an area was located on the one and the other in turn,
+    so the shortest way flipped every tick between a direct way and a 300 m way round. Now (VIL5_STICK_ON) a way to
+    the same end (within VIL5_SAME_M, same caller, fight and target) is kept while the fresh decision says the same
+    (how, blockers): between re-checks (every VIL5_RECHECK_S) its rest is returned; at a re-check the kept rest is judged in route mode (its blockers, a
+    way round when blocked) and a new way replaces it only when VIL5_HYST_K / VIL5_HYST_S faster. Route mode (roll)
+    and a "stay" are never kept. Off: every call as before."""
+    kw = dict(deadline=deadline, fight=fight, leave=leave, who=who, target=target, c=c, excl=excl, quiet=quiet, pull=pull)
+    if route is not None or not (VIL5_ON and VIL5_WAY_ON and VIL5_STICK_ON):
+        return _way1(tac, st, u, dst, route=route, back=back, **kw)
+    try:
+        return _sticky(tac, st, u, dst, kw)
+    except Exception as ex:  # noqa: BLE001
+        _err(tac, "way keep", ex)
+        return _way1(tac, st, u, dst, **kw)
+
+
+def _rest(u, pts, dst):
+    """The rest of a kept way from the unit: knots it reached (within RT_KNOT_MIN_M, a little more than the executor's
+    25 m, so a knot at 25 m is never reached and lost in turn) or passed left out, the unit first, the new end last."""
+    p, K, near = _p(u), [tuple(q) for q in pts[1:-1]], _m("twai_route").RT_KNOT_MIN_M
+    while K and (_d(p, K[0]) <= near or len(K) == 1 and _d(p, tuple(dst)) < _d(K[0], tuple(dst))
+                 or len(K) > 1 and _d(p, K[1]) < _d(K[0], K[1])):
+        K.pop(0)
+    return [p] + K + [tuple(dst)]
+
+
+def _sticky(tac, st, u, dst, kw):
+    now = st.get("tick") or 0
+    keep = mem(tac).setdefault("keep", {})
+    key = (u["id"], kw["who"], bool(kw["fight"]), kw["target"])
+    r = keep.get(key)
+    new = _way1(tac, st, u, dst, **kw)
+    sig = None if new is None else (new["how"], tuple(sorted(new.get("blk0") or ())))
+    if r is not None and (_d(r["dst"], dst) > VIL5_SAME_M or not 0 <= now - r["t"] <= 3 * VIL5_RECHECK_S
+                          or sig != r["sig"]):
+        r = keep.pop(key, None) and None   # another end, an old memory or a real change (how, blockers): fresh
+    if new is None or new["how"] == "stay" or r is None:
+        if new is not None and new["how"] != "stay":
+            keep[key] = {"dst": tuple(dst), "t": now, "sig": sig, "out": new}
+        else:
+            keep.pop(key, None)
+        return new
+    rest = _rest(u, r["out"]["pts"], dst)
+    r["out"] = dict(r["out"], pts=rest)                     # a reached knot stays left out
+    if now - r["t"] < VIL5_RECHECK_S:                       # between re-checks: the kept way, its rest
+        return dict(r["out"])
+    old = _way1(tac, st, u, dst, route=rest[1:], back=True, **dict(kw, quiet=True))
+    same = [tuple(map(round, q)) for q in new["pts"][1:2]] == [tuple(map(round, q)) for q in rest[1:2]]
+    if old is not None and old["how"] != "stay" and not same and not (
+            new["t"] <= old["t"] * (1.0 - VIL5_HYST_K) or new["t"] <= old["t"] - VIL5_HYST_S):
+        new = old                                           # the kept way stays (hysteresis, no flip-flop)
+    keep[key] = {"dst": tuple(dst), "t": now, "sig": sig, "out": new}
+    return new
+
+
+def _way1(tac, st, u, dst, deadline=None, fight=True, leave=False, who="", target=None, route=None, c=None, excl=(),
+          back=False, quiet=False, pull=False):
     """The shared path decision for u to the point dst: {"how": "direct"|"detour"|"stay", "pts": street points
     (twai_route.knots from u's spot), "L": metres, "t": seconds, "blk": blocker ids, "why": text}, or None (no street
     net map, switch off, an error: the caller as before). fight False: blockers are never fought (escapes).
-    target: the enemy the move goes for (never a blocker)."""
+    target: the enemy the move goes for (never a blocker).
+    VIL5 fix 09.12. (roll): route = the points u still walks (the last one dst): "direct" is that route (its blockers
+    on the walked lines), a detour must reach the same end and costs less than the blocked route with VIL5_WAIT_S per
+    blocker not beaten; back True (a walk detoured before): a free shorter way is taken when VIL5_HYST_K / VIL5_HYST_S
+    faster. Extra keys "bad" (not beaten), "r" {blocker: ratio}, "via" (a node of the new way), "es" (its edges).
+    c: the street map of the walk (default model(tac)); excl: enemy ids that are no blockers; quiet: no log line;
+    pull: a new way is cut short where the straight line is free (twai_route._pull, the defence walks)."""
     if not (VIL5_ON and VIL5_WAY_ON):
         return None
     try:
-        c = model(tac)
+        c = c if c is not None else model(tac)
         if c is None:
             return None
         STR, RT, NR, FC = _m("twai_streets"), _m("twai_route"), _m("twai_noretreat"), _m("twai_forecast")
         T = _m("twai_tactics")
         src, dn = _src(c, _p(u)), _dst(c, dst)
+        if route is not None:       # a walk may start or end a little off the net (as twai_route.def_way)
+            if not src:
+                n = c.node_at(_p(u)[0], _p(u)[1], near_m=RT.RT_DEF_NODE_M)
+                src = {n: _d(_p(u), tuple(c.nodes[n]["c"]))} if n is not None else None
+            if dn is None:
+                dn = c.node_at(dst[0], dst[1], near_m=RT.RT_DEF_NODE_M)
         if not src or dn is None:
             return None
         v = NR.speed(tac, u) or 3.0
         now = st.get("tick") or 0
-        foes = [f for f in _live(tac.foes(st)) if f.get("visible") is not False and f["id"] != (target or "")]
+        skip = set(excl or ()) | {target or ""}
+        foes = [f for f in _live(tac.foes(st)) if f.get("visible") is not False and f["id"] not in skip]
         gen = bool(tac.is_general(u))
         need = FC.FC_ALONE_R if gen else VIL5_BLOCK_R
         rider = T.is_cav(tac.db.role_of(u))
@@ -380,30 +473,59 @@ def way(tac, st, u, dst, deadline=None, fight=True, leave=False, who="", target=
             blk = sorted({f["id"] for f in foes for e in es if _on(e, f)})
             return L, es, blk
 
-        d = plan(STR.path(c, src, dn))
-        if d is None:
-            return None
-        L1, es1, blk1 = d
+        if route is not None:
+            P = [_p(u)] + [tuple(q) for q in route]
+            L1, es1 = sum(_d(a, b) for a, b in zip(P, P[1:])), None
+            near, run = [], 0.0
+            for a, b in zip(P, P[1:]):          # the lines within VIL5_AHEAD_M of the way ahead
+                if run > VIL5_AHEAD_M:
+                    break
+                near.append((a, b))
+                run += _d(a, b)
+            blk1 = sorted({f["id"] for f in foes for a, b in near if STR._seg_d(_p(f), a, b) <= RT.RT_BLOCK_SIDE_M})
+        else:
+            d = plan(STR.path(c, src, dn))
+            if d is None:
+                return None
+            L1, es1, blk1 = d
         by = {f["id"]: f for f in foes}
-        bad = []
+        bad, rr = [], {}
         if blk1:
             if not fight:
                 bad = list(blk1)
             else:
                 for b in blk1:
-                    ok, why = _m("twai_grpcheck").mover(tac, st, u, by[b], min_r=need, rider=rider)
+                    o = {}
+                    ok, why = _m("twai_grpcheck").mover(tac, st, u, by[b], min_r=need, rider=rider, out=o)
+                    rr[b] = o.get("r")
                     if not ok:
                         bad.append(b)
         t1 = L1 / v + (FC.FC_FIGHT_S * len(blk1) if (blk1 and fight) else 0.0)
         opts = []
         if not bad and (deadline is None or t1 <= deadline):
             opts.append(("direct", L1, t1, es1, blk1))
-        if blk1:
-            avoid = {e["id"] for e in STR.edges(c) for f in foes if f["id"] in blk1 and _on(e, f)}
+        if blk1 or (route is not None and back):
+            if route is None:
+                avoid = {e["id"] for e in STR.edges(c) for f in foes if f["id"] in blk1 and _on(e, f)}
+            else:           # a new way of a walk passes no enemy, the target's front included (a way round), but
+                last = STR.locate(c, tuple(route[-2])) if len(route) >= 2 else None    # its front on the arrival street
+                keep = {last[1]} if last is not None and last[0] == "e" else set()
+                avoid = {e["id"] for e in STR.edges(c) for f in _live(tac.foes(st)) if f.get("visible") is not False
+                         and _on(e, f) and not (e["id"] in keep and f["id"] in skip)}
             r2 = plan(STR.path(c, src, dn, avoid=avoid))
+            if r2 is not None and route is not None:    # a walk is measured on its knots (area centres included)
+                q2 = RT.knots(c, r2[1], first=_p(u))[1:] + [tuple(dst)]
+                q2 = [_p(u)] + (RT._pull(c, _p(u), q2) if pull else q2)
+                r2 = (sum(_d(a, b) for a, b in zip(q2, q2[1:])),) + tuple(r2[1:])
             if r2 is not None and not r2[2] and r2[0] - L1 <= STR.SN_MAX_EXTRA_M:
                 t2 = r2[0] / v
-                if deadline is None or t2 <= deadline:
+                if route is None:
+                    ok2 = deadline is None or t2 <= deadline
+                elif bad:           # away from a blocker it does not beat: cheaper than waiting it out
+                    ok2 = t2 < L1 / v + VIL5_WAIT_S * len(bad)
+                else:               # back to a shorter way only when clearly faster (hysteresis, no flip-flop)
+                    ok2 = back and bool(opts) and (t2 <= t1 * (1.0 - VIL5_HYST_K) or t2 <= t1 - VIL5_HYST_S)
+                if ok2:
                     opts.append(("detour", r2[0], t2, r2[1], []))
         lv = _m("twai_reply").leaves_open(tac, st, u, now) if leave else None
         if lv or not opts:
@@ -412,12 +534,21 @@ def way(tac, st, u, dst, deadline=None, fight=True, leave=False, who="", target=
             out = {"how": "stay", "pts": [], "L": L1, "t": t1, "blk": blk1, "why": why}
         else:
             how, L, t, es, blk = min(opts, key=lambda o: o[2])
-            pts = RT.knots(c, es, first=_p(u)) + [tuple(dst)]
-            out = {"how": how, "pts": pts, "L": L, "t": t, "blk": blk, "why": ""}
-        _say(tac, ("way", u["id"], out["how"], tuple(out["blk"])), "way %s%s to (%d, %d): %s, %.0f m, %.0f s%s%s" % (
-            u["id"], " (%s)" % who if who else "", round(dst[0]), round(dst[1]), out["how"], out["L"], out["t"],
-            " over %s" % "+".join(out["blk"]) if out["blk"] and out["how"] == "direct" else "",
-            " (%s)" % out["why"] if out["why"] else ""), now)
+            if how == "direct" and route is not None:
+                pts = list(P)
+            elif route is not None:
+                pts = list(q2)
+            else:
+                pts = RT.knots(c, es, first=_p(u)) + [tuple(dst)]
+            out = {"how": how, "pts": pts, "L": L, "t": t, "blk": blk, "why": "", "es": es}
+            if how == "detour" and es:
+                out["via"] = es[len(es) // 2]["frm"]
+        out["bad"], out["r"], out["blk0"], out["L0"] = bad, rr, blk1, L1
+        if not quiet:
+            _say(tac, ("way", u["id"], out["how"], tuple(out["blk"])), "way %s%s to (%d, %d): %s, %.0f m, %.0f s%s%s" % (
+                u["id"], " (%s)" % who if who else "", round(dst[0]), round(dst[1]), out["how"], out["L"], out["t"],
+                " over %s" % "+".join(out["blk"]) if out["blk"] and out["how"] == "direct" else "",
+                " (%s)" % out["why"] if out["why"] else ""), now)
         return out
     except Exception as ex:  # noqa: BLE001
         _err(tac, "way", ex)
@@ -525,3 +656,163 @@ def reserve_pick(tac, st, s, u, prop, inside, foes, how, ok, now):
     except Exception as ex:  # noqa: BLE001
         _err(tac, "reserve_pick", ex)
         return prop, how
+
+
+# ---------------------------------------------------------------------------------------------- (e) rolling way check
+def _name(c, p):
+    """A short place for the log: n<node>, s<street> or (x, z)."""
+    try:
+        loc = _m("twai_streets").locate(c, p)
+    except Exception:  # noqa: BLE001
+        loc = None
+    if loc is not None and loc[1] is not None:
+        return ("n%s" if loc[0] == "n" else "s%s") % (loc[1],)
+    return "(%d, %d)" % (round(p[0]), round(p[1]))
+
+
+def _due(rec, uid, now):
+    t = rec.get("v5t")
+    if t is None:           # staggered per unit: 20 walkers do not all check on one tick (first check in 1 to 5 s)
+        t = rec["v5t"] = now - zlib.crc32(str(uid).encode()) % VIL5_RECHECK_S - 0.5   # .5: never a check's tick
+    if now - t < VIL5_RECHECK_S:
+        return False
+    rec["v5t"] = now
+    return True
+
+
+def _hold_pt(here, pts, bad, prev):
+    """The last safe knot: the start of the first walked line a blocker it does not beat stands on, when that is
+    RT_BLOCK_AHEAD_M clear of it; else where it stands, or the knot before when that is farther from the blocker."""
+    STR, RT = _m("twai_streets"), _m("twai_route")
+    P = [tuple(here)] + [tuple(q) for q in pts]
+    i = next((j for j, (a, b) in enumerate(zip(P, P[1:]))
+              if any(STR._seg_d(f, a, b) <= RT.RT_BLOCK_SIDE_M for f in bad)), 0)
+
+    def gap(p):
+        return min(_d(p, f) for f in bad) if bad else 1e9
+    hp = P[i]
+    if gap(hp) < RT.RT_BLOCK_AHEAD_M:
+        hp = P[0]
+        if prev is not None and gap(tuple(prev)) > gap(hp):
+            hp = tuple(prev)
+    return hp
+
+
+def roll(tac, st, u, pts, rec, c, target=None, excl=(), prev=None, to="", detour=True, pull=False):
+    """(e) The rolling way check of walking unit u (rec: the record of its walk; pts: the points it still walks, the
+    last one its end; c: the street map). None = walk on; ("detour", points without u's spot, True); ("hold", point,
+    new: True on the tick the hold starts). detour False: a blocked way only holds (Claude's "via" routes)."""
+    if not (VIL5_ON and VIL5_WAY_ALL_ON) or c is None or not pts or rec.get("v5off"):
+        return None
+    now, uid, here = st.get("tick") or 0, u["id"], _p(u)
+    hold = rec.get("v5hold")
+    if hold is not None and now - hold[1] > VIL5_HOLD_MAX_S:
+        rec["v5hold"], rec["v5off"], rec["v5chg"] = None, True, now
+        _say(tac, ("roll", uid, "cap"), "%s way to %s: held %d s at %s, the walk goes on as before" % (
+            uid, to, now - hold[1], _name(c, hold[0])), now)
+        return None
+    foes = [f for f in _live(tac.foes(st)) if f.get("visible") is not False]
+    if hold is not None and not any(f["id"] in hold[2] for f in foes):
+        rec["v5hold"], hold = None, None         # the blockers it held for are gone (routed, dead, unseen): on at once
+        _say(tac, ("roll", uid, "free"), "%s way to %s: its blockers are gone -> on" % (uid, to), now)
+    if not _due(rec, uid, now):
+        return ("hold", hold[0], False) if hold is not None else None
+    T, RT = _m("twai_tactics"), _m("twai_route")
+    near = any(_d(here, _p(f)) <= T.CONTACT for f in foes)
+    hit = target is not None and _d(here, _p(target)) <= RT.RT_STRIKE_M
+    if near or hit or uid in _m("twai_disengage").withdrawing(tac, now):
+        rec["v5hold"] = None     # melee (NR1), the strike at its target, a DG1 withdraw: not this check's business
+        return None
+    w = way(tac, st, u, tuple(pts[-1]), target=target["id"] if target else None, route=pts, c=c, excl=excl,
+            back=bool(rec.get("v5det")), quiet=True, pull=pull)
+    if w is None:
+        rec["v5hold"] = None
+        return None
+    how, by = w["how"], {f["id"]: f for f in foes}
+    if how == "detour" and not detour:
+        how = "stay" if w["bad"] else "direct"
+    ok_chg = now - rec.get("v5chg", -10 ** 6) >= VIL5_KEEP_S
+    bt = ", ".join("blocker %s %s %.1f" % (b, "not beaten" if b in w["bad"] else "beaten", w["r"].get(b) or 0.0)
+                   for b in w["blk0"]) or "way free"
+    if how == "direct":
+        if hold is not None:
+            if not ok_chg:
+                return ("hold", hold[0], False)
+            rec["v5hold"], rec["v5chg"] = None, now
+            _say(tac, ("roll", uid, "on"), "%s way to %s: %s -> on (hold at %s ends)" % (
+                uid, to, bt, _name(c, hold[0])), now)
+        elif w["blk0"]:
+            _say(tac, ("roll", uid, "on", tuple(w["blk0"])), "%s way to %s: %s -> on" % (uid, to, bt), now)
+        return None
+    if not ok_chg:
+        return ("hold", hold[0], False) if hold is not None else None
+    if how == "detour":
+        new = [tuple(q) for q in w["pts"][1:]]
+        if len(new) >= 2 and _d(new[-2], new[-1]) < RT.RT_KNOT_MIN_M:
+            new.pop(-2)                              # the end node and the end point: one knot
+        rec["v5det"], rec["v5hold"], rec["v5chg"] = True, None, now
+        _say(tac, ("roll", uid, "detour"), "%s way to %s: %s -> %s via %s (%+.0f m)" % (
+            uid, to, bt, "detour" if w["bad"] else "shorter way", _name(c, tuple(c.nodes[w["via"]]["c"]))
+            if w.get("via") in c.nodes else "the street net", w["L"] - w["L0"]), now)
+        return ("detour", new, True)
+    if hold is not None:
+        return ("hold", hold[0], False)
+    hp = _hold_pt(here, pts, [_p(by[b]) for b in w["bad"] if b in by], prev)
+    rec["v5hold"], rec["v5chg"] = (hp, now, set(w["bad"])), now
+    _say(tac, ("roll", uid, "hold"), "%s way to %s: %s -> holds at %s" % (uid, to, bt, _name(c, hp)), now)
+    return ("hold", hp, True)
+
+
+def walk_check(tac, st, u, r, e, mode=True):
+    """(e) Hook of twai_route.Walker.order after the knot step (r: the walker record, e: its target): None = walk on (a
+    detour already replaced r["knots"]), else the point to hold at. mode False: off (SN4's replan rides); "hold": no
+    detour (Claude's "via" route)."""
+    if not (VIL5_ON and VIL5_WAY_ALL_ON) or not mode or r.get("strike"):
+        return None
+    try:
+        c = getattr(tac, "city", None)        # the walker's map (a village attack: the village through _TacView)
+        c = c if c is not None and getattr(c, "nodes", None) else model(tac)
+        K, k = r["knots"], r["k"]
+        if k >= len(K):
+            return None
+        res = roll(tac, st, u, [tuple(q) for q in K[k:]], r, c, target=e, excl=set(r.get("alt") or ()) | {r["eid"]},
+                   prev=K[k - 1] if k > 0 else None, to=e["id"], detour=mode is True)
+        if res is None:
+            return None
+        if res[0] == "detour":
+            r["knots"], r["k"], r["chk"], r["tries"], r["blk"] = res[1], 0, None, 0, None
+            return None
+        r["chk"], r["blk"] = None, None
+        return res[1]
+    except Exception as ex:  # noqa: BLE001
+        _err(tac, "walk_check", ex)
+        return None
+
+
+def lead_check(tac, st, u, r, k, c):
+    """(e) Hook of twai_route.lead (r: the defence walk record of tac._rtdef, k its knot, c the map): None = walk on,
+    ("hold", point, new) or ("new", None, True) after a detour replaced r["pts"] (knot 0)."""
+    if not (VIL5_ON and VIL5_WAY_ALL_ON):
+        return None
+    try:
+        K = r.get("pts") or []
+        rest = [tuple(q) for q in K[k:]]
+        if not rest:
+            return None
+        dst, now = rest[-1], st.get("tick") or 0
+        excl = {f["id"] for f in tac.foes(st) if _d(_p(f), dst) <= VIL5_END_M}
+        res = roll(tac, st, u, rest, r, c, excl=excl, prev=tuple(K[k - 1]) if k > 0 else None,
+                   to="(%d, %d)" % (round(dst[0]), round(dst[1])), pull=True)
+        if res is None:
+            return None
+        if res[0] == "hold":
+            r["chk"], r["end"] = None, max(r["end"], now + 20)     # a hold does not use up the walk's time
+            return res
+        pts = list(res[1])
+        L = sum(_d(a, b) for a, b in zip([_p(u)] + pts[:-1], pts))
+        r["pts"], r["k"], r["L"], r["chk"] = pts, 0, L, None
+        r["end"] = max(r["end"], now + L / (_m("twai_noretreat").speed(tac, u) or 3.0) * _m("twai_streets").SN_SLACK + 20)
+        return ("new", None, True)
+    except Exception as ex:  # noqa: BLE001
+        _err(tac, "lead_check", ex)
+        return None

@@ -15,9 +15,7 @@ if (-not $py -and (Get-Command py -ErrorAction SilentlyContinue)) { & py -3 -c $
 $pu = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"   # INST2: per-user winget install
 if (-not $py -and (Test-Path $pu)) { & $pu -c $pyTest *> $null; if ($LASTEXITCODE -eq 0) { $py = $pu } }
 if (-not $py) {
-    Write-Host "DE: Python 3.10 oder neuer fehlt. Installiere Python von https://www.python.org/downloads/" -ForegroundColor Red
-    Write-Host "    (Haken bei 'Add python.exe to PATH'), dann '1 Install TWAI.bat' doppelklicken." -ForegroundColor Red
-    Write-Host "EN: Python 3.10 or newer is missing. Install Python from https://www.python.org/downloads/" -ForegroundColor Red
+    Write-Host "Python 3.10 or newer is missing. Install Python from https://www.python.org/downloads/" -ForegroundColor Red
     Write-Host "    (tick 'Add python.exe to PATH'), then double click '1 Install TWAI.bat'." -ForegroundColor Red
     Read-Host "Press Enter to exit"; exit 1
 }
@@ -48,8 +46,7 @@ if (-not (Test-Path $game)) { Write-Host "Game folder not found: $game" -Foregro
 $ab = Join-Path $code "twai_autobuild.py"
 $abShown = $false
 $abMsg = { param($w) if (-not $abShown -and ($w -eq "changed" -or $w -eq "new")) {
-    Write-Host "EN: Unit data is being rebuilt for your new mod list (about 1 minute, TWAI waits for it)." -ForegroundColor Yellow
-    Write-Host "DE: Die Einheitendaten werden fuer deine neue Mod-Liste neu gebaut (etwa 1 Minute, TWAI wartet darauf)." -ForegroundColor Yellow
+    Write-Host "Unit data is being rebuilt for your new mod list (about 1 minute, TWAI waits for it)." -ForegroundColor Yellow
     $true } else { $abShown } }
 if (Test-Path $ab) { $abShown = & $abMsg "$((& $py @pyPre $ab status --dir "$game") | Select-Object -Last 1)".Trim() }
 $claudeDirs = @("$env:USERPROFILE\.local\bin", "$env:APPDATA\npm", "$env:LOCALAPPDATA\Programs\claude", "$env:USERPROFILE\.claude\local")
@@ -164,7 +161,6 @@ if ($p) {
     }
     Write-Host "Commander and terrain map are running."
     Write-Host "Rome 2 is running. TWAI closes by itself when you quit Rome 2: do NOT close this window by hand." -ForegroundColor Yellow
-    Write-Host "Rome 2 laeuft. TWAI schliesst sich selbst, wenn du Rome 2 beendest: dieses Fenster NICHT von Hand schliessen." -ForegroundColor Yellow
     if (Test-Path $ab) { $abShown = & $abMsg "$((& $py @pyPre $ab status --dir "$game") | Select-Object -Last 1)".Trim() }
     $gone = 5   # END1: seconds without Rome2 before TWAI ends (owner 04.12.: 5 s)
     $weg = 0

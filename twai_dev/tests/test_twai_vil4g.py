@@ -19,6 +19,8 @@ import twai_alone as AL
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+V.VIL4A_COL_ON = False   # VIL4a fix 09.12. pinned off: its 'at its own point' latch also ends the battle B swing; A1
+#                          replays the bug with VIL4g off (the shared inner point)
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

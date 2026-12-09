@@ -152,6 +152,9 @@ def reps(got):
 
 MV = ("move", 0.0, 200.0, "run", 300.0, None)
 D2.DG1B_ON = True
+VD.VIL4H_GEN_NORMAL_OFF_ON = False   # re-baseline 09.12. (VIL4a fix worker): 716bafe (owner 09.12.) starts the general's
+#   hammer only at battle state critical or lost; points 1a, 1b, 5 and the switch-off check ride at state normal
+#   (outdated check, not a regression; the new rule is covered by test_twai_vil4h_fix2.py)
 try:
     print("--- 0. switches")
     check("switches default on (VIL5_ON, VIL5_HAMMER_ON, VIL5_ESC_ON), run within VIL4h contact (1.0 x)",

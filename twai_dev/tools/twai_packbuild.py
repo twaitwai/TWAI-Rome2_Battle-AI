@@ -165,13 +165,29 @@ def vanilla_file(inner, game=None):
         game = game or P.game_dir()
         if not game:
             return None, None
+        # PACK2 fix 09.12. (player report "no game pack carries lua_scripts\all_scripted.lua"): one unreadable pack no
+        # longer ends the search. Only the game's own packs count: a mod's copy is never used (test_twai_camp1).
+        d = os.path.join(game, "data")
         for pk in vanilla_packs(game):
-            data = MF.read_pack_file(os.path.join(game, "data", pk), inner)
+            try:
+                data = MF.read_pack_file(os.path.join(d, pk), inner)
+            except Exception:   # noqa: BLE001 - an unreadable pack: the next one
+                continue
             if data:
                 return pk, data
     except Exception:   # noqa: BLE001 - a missing game is not an error of the build
         pass
     return None, None
+
+
+def searched(game):
+    """PACK2 fix 09.12.: short text for the error line: the game data folder and the packs the search read."""
+    d = os.path.join(game or "?", "data")
+    try:
+        n = sorted(x for x in os.listdir(d) if x.lower().endswith(".pack"))
+    except OSError:
+        return "game data folder %s not found" % d
+    return "game data folder %s, %d packs (%s)" % (d, len(n), ", ".join(n[:12]) + (" ..." if len(n) > 12 else ""))
 
 
 def vanilla_all_scripted(game=None):
@@ -251,7 +267,7 @@ def local_sources(game, code=CODE):
             if not van:
                 if inner == HEADER_INNER:
                     continue
-                raise OSError("no game pack carries %s" % inner)
+                raise OSError("no game pack carries %s (%s)" % (inner, searched(game)))
             pre, add = (PREFIX, ADDED) if inner == VANILLA_INNER else (PREFIX_HEADER, ADDED_HEADER)
             out.append((inner, pre + van + add))
             continue

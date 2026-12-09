@@ -20,13 +20,7 @@ if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set TWAIPY="%LOCA
 exit /b 0
 :nopython
 echo.
-echo DE: Python 3.10 oder neuer fehlt. So entfernst du TWAI von Hand:
-echo     1. Im Mod-Manager TWAI_Claude_Rome2 abhaken.
-echo     2. Im Ordner data des Spiels TWAI_Claude_Rome2.pack und TWAI_Claude_Rome2.png loeschen.
-echo     3. Im Spielordner die Dateien loeschen, die mit twai_ beginnen (nur diese).
-echo     4. Diesen Ordner und das Desktop-Symbol TWAI loeschen.
-echo     Mehr: ANLEITUNG.md, Abschnitt "TWAI entfernen".
-echo EN: Python 3.10 or newer is missing. This is how you remove TWAI by hand:
+echo Python 3.10 or newer is missing. This is how you remove TWAI by hand:
 echo     1. Untick TWAI_Claude_Rome2 in the mod manager.
 echo     2. Delete TWAI_Claude_Rome2.pack and TWAI_Claude_Rome2.png in the game's data folder.
 echo     3. Delete the files in the game folder whose names start with twai_ (only these).

@@ -46,8 +46,8 @@ def vun(uid, typ, x, z, kind):
 
 
 def vrun(ticks, hook, skip_on=True, probe_on=True, pre=None):
-    o0, p0, s0 = LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON
-    LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON = False, probe_on, skip_on
+    p0, s0 = LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON
+    LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON = probe_on, skip_on
     own = [vun("A1.%d" % (2 + i), "Rom_Hastati", PZ[0] - 40 + 20 * i, PZ[1] + 20, "inf") for i in range(5)]
     sh = {"A1.20": vun("A1.20", "3c_Aux_Archers", SHIP0[0], SHIP0[1], "ship")}
     his = [vun("E1.%d" % (i + 2), "Rom_Hastati", 20.0 + 25 * i, 120.0 + 15 * (i % 2), "inf") for i in range(6)]
@@ -70,7 +70,7 @@ def vrun(ticks, hook, skip_on=True, probe_on=True, pre=None):
             _plan, abil = t.step(PF.mkst(own + list(sh.values()) + his, k), {})
             out[k] = list(abil or [])
     finally:
-        LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON = o0, p0, s0
+        LND.LND1_PROBE_PLANNER_ON, LND.LND1_PROBE_SKIP_ON = p0, s0
     return t, lg, out
 
 

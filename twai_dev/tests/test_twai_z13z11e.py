@@ -25,7 +25,6 @@ def check(name, ok, info=""):
 
 import twai_paths as P    # noqa: E402
 import twai_tactics as T  # noqa: E402
-T.LND.LND1_PLANNER_ON = True   # pin 09.12.: this test is about the game AI planner defend line (default off since 09.12.)
 T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
 T.LND.LND1_ROUTE_ON = False   # pin LND1 fix 08.12. (12): the ship scenes are straight-line ones; the sea routes are test_twai_lnd1l.py
 
@@ -97,8 +96,9 @@ if UNITS and os.path.isdir(KARTEN):
           f and abs(((float(f[5]) - want + 180) % 360) - 180) < 1.5 and float(f[6]) >= T.SIEGE_SHIP_WIDTH_M, f)
     check("... it is no hands_off ship, stage self (%s)" % j15["stage"], j15["stage"] == "self" and "A1.15" not in ts.hands_off)
     check("log: TWAI sails it itself straight onto the beach", any("TWAI sails it itself straight onto the beach" in s for s in L), L[-3:])
-    check("the second ship goes to the game AI planner as before (%s)" % l16,
-          len(l16) == 1 and l16[0].split(",")[1] == "defend" and "A1.16" in ts.hands_off and j16["stage"] == "game", l16)
+    # LND1-OLD 09.12.: old planner fallback removed (owner): the hand-over is the plain release now
+    check("the second ship goes to the game AI as before (release) (%s)" % l16,
+          len(l16) == 1 and l16[0] == "o=A1.16,release" and "A1.16" in ts.hands_off and j16["stage"] == "game", l16)
     ts.step(mkst(ground + [a15, a16] + far, 121), {})
     check("... no second move while it sails (%s)" % lines(ts, "A1.15"), not lines(ts, "A1.15"))
     mid = dict(a15, x=(a15["x"] + q15[0]) / 2, z=(a15["z"] + q15[1]) / 2)
@@ -125,10 +125,10 @@ if UNITS and os.path.isdir(KARTEN):
     for k in range(121, 121 + T.SHIP_SELF_MAX_S + 2):
         b15 = dict(b15, x=b15["x"] + 1.5)     # it moves a little (no standing still), but never lands
         t2.step(mkst(ground + [b15, ship16] + far, k), {})
-        got = [ln for ln in lines(t2, "A1.15") if ",defend," in ln]
+        got = [ln for ln in lines(t2, "A1.15") if ln.endswith(",release")]   # LND1-OLD 09.12.: release, no planner
         if got:
             break
-    check("no landing in %d s: handed to the game AI planner after %d s (%s)" % (T.SHIP_SELF_MAX_S, k - 120, got),
+    check("no landing in %d s: handed to the game AI (release) after %d s (%s)" % (T.SHIP_SELF_MAX_S, k - 120, got),
           bool(got) and got[0] in t2.line_pass and "A1.15" in t2.hands_off and k - 120 >= T.SHIP_SELF_MAX_S, L2[-2:])
     check("log: did not land by itself, handed to the game AI", any("did not land by itself" in s and "handed to" in s for s in L2), L2[-2:])
     # the old rule
@@ -140,7 +140,7 @@ if UNITS and os.path.isdir(KARTEN):
     t3.step(mkst(ground + [c15, ship16] + far, 120), {})
     l3 = lines(t3, "A1.15")
     check("old rule (SHIP_SELF_LAND off): the first ship goes to the game AI too (%s)" % l3,
-          len(l3) == 1 and ",defend," in l3[0], l3)
+          len(l3) == 1 and l3[0] == "o=A1.15,release", l3)   # LND1-OLD 09.12.: release, no planner
     T.SHIP_SELF_LAND = True
 else:
     print("SKIP  part 1 (no maps or no twai_units.json)")

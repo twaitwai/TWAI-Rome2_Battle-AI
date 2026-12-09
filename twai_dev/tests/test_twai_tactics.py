@@ -339,17 +339,20 @@ def main():
     # STR1b 09.12.: all ratios from stats (owner); this old-rule run then changes (the general passes 17 m from an
     # enemy once): pinned off there. Measured (stats model on): main run general min 15.3 m off, 3.9 m on; all-default
     # run 1.1 m off, 1.6 m on, general men left 0.78 off, 0.54 on (owner item, the driving ratio is not traced)
+    # PA1 fix 09.12. (no one-tick side change, PA1_DEB_ON); this old-rule run then changes (the general passes 15 m
+    # from an enemy once): pinned off there as well
+    import twai_patharound as PADG
     keep = (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
-            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON)
+            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON)
     GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON = False, False, False, False, False
     OSG.OS1_ON = BTG.BA2B_ON = MLG.PKW2_ON = PHG.PHC1_ON = CXG.CX1_ON = G3G.GEN3R_ON = BRG.BR1_ON = False
-    BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = SOGG.SPG1D_ON = OVG.CMD7D_ON = MTYG.MTY1_ON = GRPG.GRP1_ON = STR.STR1_GLOBAL_ON = False
+    BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = SOGG.SPG1D_ON = OVG.CMD7D_ON = MTYG.MTY1_ON = GRPG.GRP1_ON = STR.STR1_GLOBAL_ON = PADG.PA1_DEB_ON = False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
          MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON,
-         RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON) = keep
+         RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON) = keep
     if old < 20:
         fails.append("general in melee (min %.0f m)" % old)
     if r["rear_hits"] + r["flank_hits"] == 0:

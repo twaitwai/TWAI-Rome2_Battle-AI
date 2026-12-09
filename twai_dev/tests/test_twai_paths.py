@@ -80,6 +80,9 @@ try:
     check("nothing anywhere: game_dir is None", P.game_dir() is None, P.game_dir())
     game1 = j(steam, "steamapps", "common", "Total War Rome II")
     os.makedirs(j(game1, "data"))
+    check("PACK2 fix 09.12.: a leftover game folder with only an empty data folder is no game (player: game on D:, "
+          "a leftover folder on C: was taken)", P.game_dir() is None and not P.is_game_dir(game1), P.game_dir())
+    open(j(game1, "data", "data.pack"), "w").write("")
     check("auto-detect: game in the Steam default folder", P.game_dir() == game1, P.game_dir())
     shutil.rmtree(game1)
     lib = j(g, "Lib2")
@@ -93,8 +96,12 @@ try:
     libs = P.steam_libraries()
     check("libraryfolders.vdf: two libraries, no duplicate of the Steam folder", len(libs) == 2 and os.path.normcase(libs[1]) == os.path.normcase(lib), libs)
     check("auto-detect: game in a second Steam library (Rome2.exe only)", P.game_dir() == game2, P.game_dir())
+    os.makedirs(j(steam, "steamapps", "common", "Total War Rome II", "data"))   # a leftover on the Steam drive
+    check("PACK2 fix 09.12.: a leftover folder in the first library does not hide the real game in the second",
+          P.game_dir() == game2, P.game_dir())
     other = j(g, "OtherGame")
     os.makedirs(j(other, "data"))
+    open(j(other, "data", "data.pack"), "w").write("")
     open(j(mod, "config.json"), "w").write(json.dumps({"game_dir": other}))
     check("config.json next to the code folder (<code>\\..) is found", P.config_path() == os.path.normpath(j(mod, "config.json")), P.config_path())
     check("config.json game_dir beats auto-detect", P.game_dir() == other, P.game_dir())

@@ -55,6 +55,10 @@ PA1_WIDE_S = 15           # hold this long, then a wider side point (PA1_WIDE ti
 PA1_WIDE = 1.5            # free way: the order goes back to the tactician (own units no longer block, enemies still do)
 PA1_STAY_M = 10.0         # hysteresis: the block being passed keeps blocking within this much more clearance
 PA1_FLIP_M = 40.0         # hysteresis: the side changes only when the other side is this much shorter
+PA1_DEB_ON = True         # PA1 fix 09.12. (village sim Beneventum): a side that turns free counts only when it was free
+#                           the tick before too (no one-tick change of side, no one-tick walk out of a hold); off: as before
+#                           Fix 09.12. (regression 0.1.7): village battles only (st["vil1"], set by twai_village.groups);
+#                           in field battles it raised the fx1 scene 4 flips 57 -> 78 (test_twai_reply1b, limit 60)
 PA1_CROSS_M = 90.0        # fix 18.11. (owner): own units are crossed while all enemies are this far (0 = always block)
 PA1_LATCH_M = 20.0        # ... a crossed one stays crossed for the order until an enemy is within PA1_CROSS_M minus this
 PA1_CROSS_FREE_M = 30.0   # ... only toward a goal this far from every other own unit (else they block as before)
@@ -248,6 +252,11 @@ def _route(ex, u, m, goal, tid, st, foes, move):
         cand.append(e)
         if abs(c) < b["r"] + clr + (PA1_STAY_M if b["id"] in prev else 0.0):
             block.append(e)
+    vil = PA1_DEB_ON and bool((st or {}).get("vil1"))   # PA1 fix 09.12. (regression 0.1.7): village battles only
+    if vil:   # PA1 fix 09.12.: a block seen or gone for one tick only changes nothing
+        k = _debounce(mem, uid, s, bool(block), here, goal, st.get("tick") or 0)
+        if k is not True:
+            return k
     if not block:
         return None
     a0, c0, b0, clr0 = min(block, key=lambda e: e[0])
@@ -260,9 +269,13 @@ def _route(ex, u, m, goal, tid, st, foes, move):
         wide = False
         sides = {sg: _side(sg, 1.0, *args) for sg in (1.0, -1.0)}
     t0 = s["t0"] if same else now
-    keep = s["side"] if same else None
+    deb = vil and s is not None and (same or s.get("side") is not None)   # PA1 fix 09.12.: the walk round goes on
+    keep = s["side"] if same or deb else None   # (also when the block's members change, e.g. A1.6 / A1.7 in turn)
     late = now - t0 > PA1_MAX_S and not released
-    pick = LW.pick(sides, keep, late, LW.toward(st, uid, here, n), _pick) if LW.LA1C_ON else _pick(sides, keep, late)
+    was = set(s.get("fr") or ()) if deb else None   # PA1 fix 09.12.: a side free for one tick only is no reason to change
+    ps = sides if not deb else {sg: v if (not v[3] or sg in was or sg == keep) else v[:3] + (False,) + tuple(v[4:])
+                                for sg, v in sides.items()}
+    pick = LW.pick(ps, keep, late, LW.toward(st, uid, here, n), _pick) if LW.LA1C_ON else _pick(ps, keep, late)
     # LA1c: with no side free the kept side stays; a near tie goes toward the own line centre
     pick = OR.rear(ex, st, uid, sides, b0, bl, pick, keep, here, goal)   # PA3: an own line passed behind it
     h0 = s.get("h0") if same else None
@@ -286,7 +299,9 @@ def _route(ex, u, m, goal, tid, st, foes, move):
             who, tid or "the slot", "" if r is None else " (still round the enemy)")
         return r
     ns = {"tid": tid, "goal": goal, "t0": t0, "side": pick if pick is not None else keep,
-          "cl": tuple(sides[1.0][2] | sides[-1.0][2]), "hold": None, "wide": wide, "h0": h0}
+          "cl": tuple(sides[1.0][2] | sides[-1.0][2]), "hold": None, "wide": wide, "h0": h0,
+          "fr": tuple(sg for sg in sides if sides[sg][3]),   # PA1 fix 09.12.: the sides free this tick ...
+          "pt": sides[pick][0] if pick is not None else None}   # ... and the side point walked to
     mem["u"][uid] = ns
     if pick is None:
         ns["hold"] = (s or {}).get("hold") or here
@@ -295,6 +310,22 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     ex.status[uid] = OR.status(ex, uid, who, tid or "the slot") or "PA1: goes round %s on the way to %s%s" % (
         who, tid or "the slot", " (wider)" if wide else "")
     return sides[pick][0]
+
+
+def _debounce(mem, uid, s, blocked, here, goal, now):
+    """PA1 fix 09.12. (village sim Beneventum, A1.6 / A1.3 / A1.9: a moving own blocker was in the corridor one tick
+    and out the next, the unit got a side point 100 m away and the straight way in turn). True: _route goes on as
+    before. Else the order of this tick: None (straight) or the kept side point (a running detour ends only when the
+    block is gone two ticks in a row, only after it ran two ticks and while its side point is still ahead)."""
+    if blocked:
+        return True
+    p = (s or {}).get("pt")
+    if p is None or s.get("hold") is not None or s.get("gone") is not None or now - (s.get("t0") or now) < 2:
+        return None
+    if _d(here, p) <= PA1_REACHED_M or (p[0] - here[0]) * (goal[0] - here[0]) + (p[1] - here[1]) * (goal[1] - here[1]) <= 0:
+        return None
+    mem["u"][uid] = dict(s, gone=now)
+    return p
 
 
 def _pick(sides, keep, late):

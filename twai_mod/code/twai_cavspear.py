@@ -18,6 +18,7 @@ Hooks: twai_tactics (import, apply before F5), twai_cavcycle (import, 5 s check)
 attack return). This module imports neither twai_tactics nor twai_exec. Never raises.
 """
 import math
+import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 import twai_hammercharge as HC   # HC1: weighted rear cover in the endgame (HC.HC1_ON)
@@ -37,6 +38,8 @@ SP2_COVER_M = 60.0        # another spear unit this close to a rear point covers
 SP2_LANE_M = 30.0         # the ride to the rear point keeps this far (plus half its width) from other spear units
 SP2_COMMIT_M = 60.0       # endgame: a rider this close to its target keeps the charge (SP1 and guard keep the sides)
 SP2_HOPE_S = 20           # rule 4: no rear chance this long in a row: the last rider withdraws
+SP2_SET_ON = True         # SP2 fix 09.12. (owner, session 20261209_103058): in a settlement no recharge into a spear front
+SP2_SET_S = 60            # ... for this long after SP2 pulled the rider out of those spears (guessed: about 4 cycles)
 
 
 def _p(u):
@@ -123,15 +126,64 @@ def spear_out(tac, st, u, near, now):
         rec[1] = now
         if SR.SR1_ON and SR.sp2_now(tac, st, u, sp, now):   # SR1: free spears (not pinned by own foot, not its rear)
             c.pop(uid, None)
+            _set_mark(tac, uid, sp, now)
             return True
         if now - rec[0] < SP2_CONTACT_S:
             return False
         c.pop(uid, None)
+        _set_mark(tac, uid, sp, now)
         tac.log("SP2: %s leaves the melee with the spears or pikes %s after %d s (then recharges)" % (
             uid, ", ".join(e["id"] for e in sp), SP2_CONTACT_S))
         return True
     except Exception:  # noqa
         return False
+
+
+def _settle(tac):
+    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
+    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+
+
+def _set_mark(tac, uid, sp, now):
+    """SP2 fix 09.12.: remember the spears a rider was pulled out of (settlement only)."""
+    if SP2_SET_ON and _settle(tac):
+        _mem(tac).setdefault("set", {})[uid] = (now, {e["id"] for e in sp})
+
+
+def no_recharge(tac, st, groups, now):
+    """SP2 fix 09.12. (apply, before F5): in a settlement a rider SP2 pulled out of spears or pikes in the last
+    SP2_SET_S s gets no new melee attack on a spear or pike unit it does not stand behind: with javelins the attack
+    becomes a fire job (keep_range_m, as GEN4 F4), else it holds. Changes groups in place."""
+    if not SP2_SET_ON or not _settle(tac):
+        return
+    s = _mem(tac).setdefault("set", {})
+    for k in [k for k, v in s.items() if now < v[0] or now - v[0] > SP2_SET_S]:
+        s.pop(k, None)
+    if not s:
+        return
+    by = st.get("by_id") or {x["id"]: x for x in st.get("units") or ()}
+    for g in list(groups):
+        t = by.get(g.get("target"))
+        if g.get("task") != "attack" or g.get("keep_range_m") or t is None or t.get("routing") or not (
+                SPG.spear_db(tac, t) or SPG.pike_db(tac, t)):
+            continue
+        for uid in [x for x in (g.get("units") or []) if x in s and by.get(x) is not None]:
+            u = by[uid]
+            if rear(t, u):
+                continue   # behind the spears: a rear charge is no recharge into the front
+            import twai_throwfirst as TF   # lazy (as _throws)
+            if (TF._ammo(u) or 0.0) > 0.0 and len(g.get("units") or []) == 1:
+                g["keep_range_m"] = (sys.modules.get("twai_cmdcav") or __import__("twai_cmdcav"))._keep_range(tac, st, u)
+                g.pop("melee", None)
+                _say(tac, ("setfire", uid, t["id"], s[uid][0]), "SP2: %s fires at %s (keep range %.0f m): no recharge "
+                     "into the spears in a settlement" % (uid, t["id"], g["keep_range_m"]))
+                continue
+            g["units"] = [x for x in g["units"] if x != uid]
+            if not g["units"]:
+                groups.remove(g)
+            groups.append({"name": "SP2 hold %s" % uid, "units": [uid], "task": "halt"})
+            _say(tac, ("sethold", uid, t["id"], s[uid][0]), "SP2: %s does not recharge %s (spears or pikes it was "
+                 "pulled out of %d s ago, settlement): holds" % (uid, t["id"], now - s[uid][0]))
 
 
 def melee_s(t, st, base):
@@ -328,7 +380,9 @@ def apply(tac, st, groups, foes):
         now = st["tick"]
         if mem["tick"] is not None and now < mem["tick"]:
             mem["c"], mem["tgt"], mem["hope"] = {}, {}, None    # a new battle
+            mem.pop("set", None)
         mem["tick"] = now
+        no_recharge(tac, st, groups, now)   # SP2 fix 09.12.: settlement, no recharge into spears after a pull out
         _cycle_back(tac, st, groups)
         late = getattr(tac, "phase", None) in ("engage", "pursuit") and not getattr(tac, "hopeless", False)
         eg = endgame(tac, st, foes) if late else None

@@ -35,6 +35,10 @@ ELP1_BEHIND_M = 30.0       # as EL2_FOLLOW_BEHIND_M and CMD9_BEHIND_M (owner 21.
 ELP1_DEFEND_M = 30.0       # self defence: an enemy this close (brief 06.12.)
 ELP1_HUNT_M = 220.0        # log only: a missile enemy this close would have been the hammer's pre-contact prey
 ELP1_FRESH_S = 2           # the snapshot may be this old (SPD1 window of the last two steps, as CMD9a)
+ELP1_STICKY_ON = True      # ELP1 fix 09.12. (village sim Beneventum): the followed unit is kept while it fits, the halt
+#                            has a band (halt below EL2_FOLLOW_NEAR_M, move again only above EL2_FOLLOW_WALK_M); off: as before
+ELP1_KEEP_K = 0.7          # guess 09.12.: another line 1 unit is followed only when it is nearer than this x the kept one
+ELP1_KEEP_LAT_M = 30.0     # guess 09.12.: hammer side end: the kept one stays while within this many metres of the end
 
 E1_PHASES = ("engage", "pursuit")   # E1/EL2/CMD9a lead the elephants in these phases
 HAMMERS = {"hammer_left": -1, "hammer_right": 1}
@@ -92,8 +96,9 @@ def _lat(tac, u):
 
 
 # ---------------------------------------------------------------- decision (CMD1 extension, once per tick)
-def _behind(tac, st, board, uid, by):
-    """(sector, line 1 id the elephant uid follows or None)."""
+def _behind(tac, st, board, uid, by, prev=None):
+    """(sector, line 1 id the elephant uid follows or None). prev (ELP1 fix 09.12.): the unit followed last tick; it is
+    kept while it is still a candidate and the new pick is not clearly better (ELP1_KEEP_K, ELP1_KEEP_LAT_M)."""
     u = by.get(uid)
     forms = board.get("formations") or {}
     s = (((forms.get("elephants") or {}).get("units") or {}).get(uid) or {}).get("sector")
@@ -101,12 +106,19 @@ def _behind(tac, st, board, uid, by):
     if u is None or not l1:
         return s, None
     mine = [a for a in l1 if (((forms.get("line1") or {}).get("units") or {}).get(a["id"]) or {}).get("sector") == s]
-    if mine:
-        return s, min(mine, key=lambda a: _d(a, u))["id"]
-    side = HAMMERS.get(tac.roles.get(uid))
+    side = None if mine else HAMMERS.get(tac.roles.get(uid))
+    pool = mine or l1
     if side is None:
-        return s, min(l1, key=lambda a: _d(a, u))["id"]
-    return s, (min(l1, key=lambda a: _lat(tac, a)) if side < 0 else max(l1, key=lambda a: _lat(tac, a)))["id"]
+        best = min(pool, key=lambda a: _d(a, u))
+    else:
+        best = min(l1, key=lambda a: _lat(tac, a)) if side < 0 else max(l1, key=lambda a: _lat(tac, a))
+    old = next((a for a in pool if a["id"] == prev), None) if ELP1_STICKY_ON and prev else None
+    if old is not None and old["id"] != best["id"]:   # ELP1 fix 09.12.: hysteresis, no pick flip-flop
+        if side is None and _d(best, u) >= ELP1_KEEP_K * _d(old, u):
+            best = old
+        elif side is not None and abs(_lat(tac, best) - _lat(tac, old)) <= ELP1_KEEP_LAT_M:
+            best = old
+    return s, best["id"]
 
 
 def update(tac, st, board):
@@ -124,9 +136,11 @@ def update(tac, st, board):
             return None
         by = st.get("by_id") or {u["id"]: u for u in st["units"]}
         units = {}
+        last = m.setdefault("pick", {})   # ELP1 fix 09.12.: the unit followed last tick (kept, as m["run"])
         for uid in members:
-            s, a = _behind(tac, st, board, uid, by)
+            s, a = _behind(tac, st, board, uid, by, last.get(uid))
             units[uid] = {"sector": s, "behind": a}
+            last[uid] = a
         snap = {"tick": now, "phase": tac.phase, "units": units}
         m["snap"] = snap
         board.setdefault("large", {})["elephants_pre"] = snap
@@ -198,8 +212,12 @@ def _group(tac, st, m, u, dec, foes):
     tac.notes[uid] = "Elephant ELP1: follows the line behind %s before contact" % a["id"]
     name = "Elephant EL2 ELP1 follows %s" % a["id"]
     gap = math.hypot(u["x"] - p[0], u["z"] - p[1])
-    if gap < ES.EL2_FOLLOW_NEAR_M:
+    held = m.setdefault("halt", {})   # ELP1 fix 09.12.: no halt while its line unit walks on; a halted elephant
+    walks = ELP1_STICKY_ON and bool(a.get("moving"))   # moves again only beyond EL2_FOLLOW_WALK_M
+    if not walks and (gap < ES.EL2_FOLLOW_NEAR_M or (ELP1_STICKY_ON and held.get(uid) and gap <= ES.EL2_FOLLOW_WALK_M)):
+        held[uid] = True
         return {"name": name, "units": [uid], "task": "halt"}
+    held[uid] = False
     if gap > ES.EL2_FOLLOW_RUN_M:   # EL2 follow marks: run above, walk below, keep the state between
         m["run"][uid] = True
     elif gap < ES.EL2_FOLLOW_WALK_M:

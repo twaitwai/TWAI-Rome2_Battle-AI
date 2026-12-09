@@ -115,10 +115,13 @@ class Walker:
     def arrive_m(speed):
         return max(RT_ARRIVE_MIN_M, min(RT_ARRIVE_MAX_M, (speed or 3.0) * RT_ARRIVE_S))
 
-    def order(self, tac, st, u, foes, add, name, speed=3.0, label="street net", shun=None, final=None, guard=None):
+    def order(self, tac, st, u, foes, add, name, speed=3.0, label="street net", shun=None, final=None, guard=None,
+              roll=True):
         """One order for u this tick. foes: enemies that fight on the ground inside. Returns "walk", "block", "strike",
         "gone" (no target left: record dropped) or "stuck" (given up: record dropped, the caller gives the old orders).
-        shun(f) True: an enemy this unit must not attack when it stands in the way (cavalry and spears): route given up."""
+        shun(f) True: an enemy this unit must not attack when it stands in the way (cavalry and spears): route given up.
+        roll (VIL5 fix 09.12., twai_vil5.walk_check): the rolling way check; False: off (SN4 replans the ride), "hold":
+        no detour (Claude's "via" knots)."""
         uid, now, here = u["id"], st["tick"], pos(u)
         r = self.rec.get(uid)
         if r is None:
@@ -134,6 +137,13 @@ class Walker:
                 r["k"] = j + 1                # game cut a corner): the next stretch
                 r["chk"], r["tries"] = None, 0
                 break
+        h = _mod("twai_vil5").walk_check(tac, st, u, r, e, roll)   # VIL5 fix 09.12.: rolling way check (detour or hold)
+        if h is not None:
+            add({"name": name, "units": [uid], "task": "move", "to": [h[0], h[1]], "shape": "free", "run": True,
+                 "positions": [{"unit": uid, "x": h[0], "z": h[1]}], "free_form": True},
+                "%s: holds at (%.0f, %.0f), a blocker it does not beat stands on its way to %s" % (label, h[0], h[1], e["id"]))
+            return "walk"
+        K = r["knots"]
         k = r["k"]
         nxt = K[k] if k < len(K) else None
         d_e = dist(here, pos(e))
@@ -310,7 +320,7 @@ def directive(tac, st, u, d, foes):
     r["seen"] = now
     out = []
     res = sp.walker.order(tac, st, u, live, lambda g, why: out.append((g, why)), "Claude: %s" % uid, sp.speed(tac, u),
-                          "route (Claude)")
+                          "route (Claude)", roll="hold" if via else True)   # VIL5 fix: Claude's via knots stay
     if res in ("gone", "stuck") or not out:
         sp.plan.pop(uid, None)
         if res == "stuck":
@@ -556,6 +566,14 @@ def lead(tac, ex, st, orders):
             if k != r["k"]:
                 r["k"] = k
                 ex.last.pop(uid, None)              # the new stretch goes out at once (even within RESEND_MOVE)
+            v5 = _mod("twai_vil5").lead_check(tac, st, u, r, k, c)   # VIL5 fix 09.12.: rolling way check
+            if v5 is not None:
+                if v5[2]:
+                    ex.last.pop(uid, None)          # the hold or the new way goes out at once
+                if v5[0] == "hold":
+                    orders[uid], walk[uid] = ("move", v5[1][0], v5[1][1], o[3], X._get(o, 4), X._get(o, 5)), v5[1]
+                    continue
+                K, k = r["pts"], r["k"]
             if k < len(K) - 1:                      # stands still short of its knot (blocked by units or houses): the next knot
                 ck = r.get("chk")
                 if ck is None or ck[3] != k or dist(here, ck[1:3]) >= RT_DEF_STUCK_M:

@@ -108,7 +108,7 @@ p.info("hello")
 check("info without a console is printed", "hello" in o.getvalue())
 check("TWAI_LANG=de picks German", BR.lang(env={"TWAI_LANG": "de"}) == "de")
 check("TWAI_LANG=en beats a German Windows", BR.lang(env={"TWAI_LANG": "en"}, ui=0x0407) == "en")
-check("German Windows UI picks German", BR.lang(env={}, ui=0x0407) == "de" and BR.lang(env={}, ui=0x0409) == "en")
+check("German Windows UI no longer picks German (owner 09.12.: English only)", BR.lang(env={}, ui=0x0407) == "en" and BR.lang(env={}, ui=0x0409) == "en")
 
 # off switch
 check("TWAI_NO_BAR=1 turns it off", BR.bar_enabled(env={"TWAI_NO_BAR": "1"}) is False)

@@ -359,7 +359,7 @@ def gate(tac, ex, st, orders):
             continue
         o = orders.get(uid)
         if NR_PHALANX_HOLD and o and uid not in skip and o[0] not in NEVER and phalanx(tac, u):   # NR1d
-            by = NRP1_ON and st.get("pa1_field") and leaving(o, u, {e["id"] for e in near}) and relievers(mem, own, u, near, now, orders, foes, skip, tac)
+            by = NRP1_ON and (st.get("pa1_field") or __import__("twai_vilpush").handed(tac, uid)) and leaving(o, u, {e["id"] for e in near}) and relievers(mem, own, u, near, now, orders, foes, skip, tac)
             if by:   # NRP1: a relieved phalanx leaves like any other unit
                 _say(tac, mem, uid, "nrp1", "NRP1: %s phalanx leaves the melee with %s (relieved by %s)" % (uid, ", ".join(e["id"] for e in near), ", ".join(by)))
                 continue

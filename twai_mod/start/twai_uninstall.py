@@ -89,16 +89,16 @@ def exchange_dir():
 
 
 def sanity(root, game=None, home=None, desktop=None):
-    """None when root looks like a TWAI folder that may go, else the reason (German / English)."""
+    """None when root looks like a TWAI folder that may go, else the reason (English)."""
     r = _key(root)
     if os.path.dirname(r) == r:
-        return "Das ist ein Laufwerk / This is a drive root"
+        return "This is a drive root"
     home = home if home is not None else os.path.expanduser("~")
-    for what, p in (("Benutzerordner / user folder", home), ("Desktop / desktop", desktop), ("Spielordner / game folder", game)):
+    for what, p in (("user folder", home), ("desktop", desktop), ("game folder", game)):
         if p and inside(p, root):
-            return "Der Ordner ist oder enthaelt den %s / The folder is or holds the %s" % tuple(what.split(" / "))
+            return "The folder is or holds the %s" % what
     if not os.path.isfile(os.path.join(root, SANITY_FILE)):
-        return "Kein TWAI-Ordner (twai_mod\\code\\twai_paths.py fehlt) / Not a TWAI folder (twai_mod\\code\\twai_paths.py is missing)"
+        return "Not a TWAI folder (twai_mod\\code\\twai_paths.py is missing)"
     return None
 
 
@@ -178,7 +178,7 @@ def collect(root, game, desktop, public, read_link=link_target, xdir=None):
         for name in (PACK, PNG):
             p = os.path.join(game, "data", name)
             if os.path.isfile(p):
-                add(p, "Spiel data / game data")
+                add(p, "game data")
         try:
             names = sorted(os.listdir(game))
         except OSError:
@@ -186,40 +186,38 @@ def collect(root, game, desktop, public, read_link=link_target, xdir=None):
         for name in names:
             p = os.path.join(game, name)
             if os.path.isfile(p) and name.lower().startswith(PREFIX):
-                add(p, "Spielordner / game folder")
+                add(p, "game folder")
             elif os.path.isdir(p) and name.lower() in GAME_DIRS:
                 if inside(root, p) or holds_twai(p):
-                    notes.append("Bleibt (eine TWAI-Kopie) / Stays (a TWAI copy): %s" % p)
+                    notes.append("Stays (a TWAI copy): %s" % p)
                 else:
-                    add(p, "Spielordner / game folder")
+                    add(p, "game folder")
     else:
-        notes.append("Spielordner nicht gefunden. Loesche von Hand: im Ordner data des Spiels TWAI_Claude_Rome2.pack und "
-                     "TWAI_Claude_Rome2.png, im Spielordner die Dateien twai_* / Game folder not found. Delete by hand: "
+        notes.append("Game folder not found. Delete by hand: "
                      "TWAI_Claude_Rome2.pack and TWAI_Claude_Rome2.png in the game's data folder, the twai_* files in "
                      "the game folder.")
     if public and os.path.isdir(public):   # twai_boot.lua fallback: independent of the game folder
         for name in sorted(os.listdir(public)):
             p = os.path.join(public, name)
             if os.path.isfile(p) and name.lower().startswith(PREFIX):
-                add(p, "Oeffentlich / Public")
+                add(p, "public")
     if xdir and os.path.isdir(xdir):   # XDIR1: exchange folder from twai_dir.txt (TWAI made it, only TWAI files)
-        add(xdir, "Austauschordner / exchange folder")
+        add(xdir, "exchange folder")
     lnk = os.path.join(desktop, LG.LINK_NAME) if desktop else None
     if lnk and os.path.isfile(lnk):
         target = read_link(lnk)
         if target and inside(target, root):
-            add(lnk, "Desktop-Symbol / desktop icon")
+            add(lnk, "desktop icon")
         elif target:
-            notes.append("Bleibt (zeigt auf einen anderen Ordner) / Stays (points to another folder): %s" % lnk)
+            notes.append("Stays (points to another folder): %s" % lnk)
         else:
-            notes.append("Bleibt (Ziel nicht lesbar) / Stays (target unreadable): %s" % lnk)
+            notes.append("Stays (target unreadable): %s" % lnk)
     foreign = foreign_entries(root)
     if foreign:
-        notes.append("Bleibt: der TWAI-Ordner %s enthaelt auch Fremdes (%s). Loesche die TWAI-Dateien darin von Hand. / "
-                     "Stays: the TWAI folder %s also holds other things (%s). Delete the TWAI files in it by hand."
-                     % (root, ", ".join(foreign[:5]), root, ", ".join(foreign[:5])))
+        notes.append("Stays: the TWAI folder %s also holds other things (%s). Delete the TWAI files in it by hand."
+                     % (root, ", ".join(foreign[:5])))
     else:
-        add(root, "TWAI-Ordner / TWAI folder")
+        add(root, "TWAI folder")
     return items, notes
 
 
@@ -275,15 +273,14 @@ def clear_readonly(path):
 
 # ---------------------------------------------------------------------------------------------------------------
 def show(items, notes, say):
-    say("\nTWAI entfernen / Remove TWAI\n")
-    say("Das kommt in den Papierkorb / This goes to the recycle bin:")
+    say("\nRemove TWAI\n")
+    say("This goes to the recycle bin:")
     for i, (p, what) in enumerate(items, 1):
         say("  %2d. %s   (%s)" % (i, p, what))
     for n in notes:
         say("  - " + n)
-    say("\nDas bleibt / This stays: Python, Claude Code, Spielstaende / saves, alle Spieldateien / all game files.")
-    say("Steam Workshop: hast du TWAI abonniert, kuendige das Abo dort, sonst behaelt Steam seine Kopie.")
-    say("                If you subscribed to TWAI, unsubscribe in the Workshop, else Steam keeps its copy.")
+    say("\nThis stays: Python, Claude Code, saves, all game files.")
+    say("Steam Workshop: if you subscribed to TWAI, unsubscribe in the Workshop, else Steam keeps its copy.")
 
 
 def main(argv=None, root=ROOT, game=UNSET, desktop=UNSET, public=UNSET, home=None, ask=input, running=game_running,
@@ -298,32 +295,32 @@ def main(argv=None, root=ROOT, game=UNSET, desktop=UNSET, public=UNSET, home=Non
     public = public_dir() if public is UNSET else public
     why = sanity(root, game, home, desktop)
     if why:
-        say("ABBRUCH / REFUSED: %s\n  %s" % (why, root))
+        say("REFUSED: %s\n  %s" % (why, root))
         return 1
     marker = dev_copy(root)
     if marker:
-        say("ABBRUCH / REFUSED: das ist die Entwicklungskopie (%s), hier wird nichts entfernt. / This is the development "
-            "copy (%s), nothing is removed here." % (marker, marker))
+        say("REFUSED: This is the development "
+            "copy (%s), nothing is removed here." % marker)
         return 1
     listing = "--list" in argv or not on
     if not listing and running():
-        say("ABBRUCH / REFUSED: Rome 2 laeuft. Schliesse Rome 2 zuerst. / Rome 2 is running. Close Rome 2 first.")
+        say("REFUSED: Rome 2 is running. Close Rome 2 first.")
         return 1
     items, notes = collect(root, game, desktop, public, read_link, xdir)
     show(items, notes, say)
     if not items:
-        say("\nNichts zu tun / Nothing to do.")
+        say("\nNothing to do.")
         return 0
     if listing:
         if not on:
-            say("\nUNINST1_ON ist aus: nichts wurde verschoben / UNINST1_ON is off: nothing was moved.")
+            say("\nUNINST1_ON is off: nothing was moved.")
         return 0
     try:
-        ans = ask("\nAlles in den Papierkorb verschieben? (j/n) / Move everything to the recycle bin? (y/n) ")
+        ans = ask("\nMove everything to the recycle bin? (y/n) ")
     except (EOFError, KeyboardInterrupt):
         ans = ""
     if (ans or "").strip().lower() not in YES:
-        say("Nichts verschoben / Nothing moved.")
+        say("Nothing moved.")
         return 0
     failed = []
     for p, what in items:
@@ -338,14 +335,13 @@ def main(argv=None, root=ROOT, game=UNSET, desktop=UNSET, public=UNSET, home=Non
             say("  OK      %s" % p)
         else:
             failed.append(p)
-            say("  FEHLER / FAILED (%s)  %s" % (hex(rc) if isinstance(rc, int) else rc, p))
+            say("  FAILED (%s)  %s" % (hex(rc) if isinstance(rc, int) else rc, p))
             if _key(p) == _key(root):
-                say("  Schliesse die TWAI-Fenster (Starter, Overlay) und Explorer-Fenster in diesem Ordner, dann noch einmal.\n"
-                    "  Close the TWAI windows (starter, overlay) and Explorer windows inside this folder, then run again.")
+                say("  Close the TWAI windows (starter, overlay) and Explorer windows inside this folder, then run again.")
     if failed:
-        say("\n%d von %d nicht verschoben / %d of %d not moved." % (len(failed), len(items), len(failed), len(items)))
+        say("\n%d of %d not moved." % (len(failed), len(items)))
         return 2
-    say("\nFertig. Alles liegt im Papierkorb. / Done. Everything is in the recycle bin.")
+    say("\nDone. Everything is in the recycle bin.")
     return 0
 
 

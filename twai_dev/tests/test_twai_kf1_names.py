@@ -47,11 +47,16 @@ PENDING = {
 SHARED_PREFIXES = {
     "ARB1": "twai_skirmevade logs ARB1 claim refusals of its SV1 evade (arbiter decision lines)",
     "GE1": "GE1 is built in two modules: twai_genescape (escape) and twai_genfight (fight help)",
+    "FX1": "FX1 is built in two modules: twai_churnfix (churn fixes) and twai_advhint (box_free, GE3 FX1 fix 09.12.)",
     "PK1": "twai_pikepin (PK2) runs inside PK1 of twai_pikes and logs the PK1 pike state",
     "PT1": "PT2/PT3 (twai_plancheck) log the PT1 plan task lines of twai_plantask",
     "SR1": "twai_cavsweep (CS1) logs why a SR1 spear ring rider is no CS1 hunter",
     "SV1": "SV1 is built in two modules: twai_skirmcav and twai_skirmevade",
     "SV2": "SV2 is built in two modules: twai_skirmintent and its fix twai_evadeodds",
+    "VIL4d": "the VIL4d fix (owner 09.12.) lives in twai_vilattr; twai_village keeps the VIL4d mass plan lines",
+    "VIL1": "the VIL1 fix 09.12. (early approach, VIL1_EARLY_ON) lives in twai_vilpush; twai_village keeps the VIL1 lines",
+    "VIL4g": "the VIL4g fix 09.12. (ALN1c whole-attack team, VIL4G_TEAM_ON) lives in twai_vilpush; twai_village keeps "
+             "the VIL4g lines",
     "TR1": "TR1 is built in two modules: twai_terrainmap (source) and twai_terraintac (TR1c/TR1d tactics)",
 }
 # C. switch names defined in several modules on purpose: name -> reason

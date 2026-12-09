@@ -29,6 +29,10 @@ enemies is a blockade, and the force ratio stops lone charges.
    gate throat, which the foot uses).
 6. Outside: the flank guard engages within 120 m only when the force check allows it against the nearest enemy outside
    (else SCV1_GUARD_M); a sally fight takes a rider only when the force check allows it.
+7. Fix 09.12. (SCV1_GEN_ON, settlements only): the general's unit rides no street strike at a braced spear or pike
+   unit (the target counts) or by a way with a point in a standing spear front (ride_ok, strike: gen_no); in melee
+   with a spear front he is not kept but pulled out to GEN4's F6 point, or ARB7c's escape point when that is live
+   (vil_riders: gen_out).
 The outside wait needs GQ1b (twai_siege.ATT_GATE_QUEUE on). State: SiegeAttack._scv1, walker record keys scv_ok and
 scv_hold. Log prefix "SCV1:" (forecast lines "SCV1: forecast ..."). Switch off: every hook gives the old orders.
 No import of twai_tactics / twai_siege (no cycle)."""
@@ -41,6 +45,9 @@ import twai_streets as STR
 
 SCV1_ON = True               # switch (owner 06.12.2026)
 SCV1_VIL_ON = True           # SCV1 fix 09.12. (owner): the same rider rule when TWAI attacks a village (vil_riders, gaps as entries)
+SCV1_STICKY_ON = True        # SCV1 fix 09.12. (owner): the riders' wait gap is kept while it stays valid (off: nearest gap each tick)
+SCV1_STICKY_S = 60           # ... changed at the earliest this long after the last change ...
+SCV1_STICKY_K = 0.6          # ... and only to a gap clearly nearer (distance below this share of the kept gap's)
 SCV1_HOLD_M = 60.0           # the foot holds the gate area: own foot inside within this of the inner gate side ...
 SCV1_CLEAR_M = 40.0          # ... and no fighting enemy inside within this of it (as SN_GATE_FREE_M)
 SCV1_OPEN_KEEP_S = 10        # the gate stays open for riders this long after the condition last held (no flicker)
@@ -57,7 +64,83 @@ SCV1_MATE_M = 120.0          # riders riding at the same front this near to the 
 SCV1_GUARD_M = 30.0          # flank guard: engage distance when the force check refuses the nearest enemy outside
 SCV1_LOG_S = 20              # repeated lines at most this often
 GUARD_OLD_M = 120.0          # the old flank guard engage distance (twai_siege._other_groups)
+SCV1_GEN_ON = True           # SCV1 fix 09.12. (owner, session 20261209_103058): in a settlement the general's unit
+                             # rides no street strike at a braced spear or pike unit or by a way through a spear front,
+                             # and is not kept in the melee of a spear front (GEN4 F6 pull out instead)
+SCV1_GEN_STEP_M = 5.0        # his way is checked at points this far apart
 LBL = "SCV1: "
+
+
+# ---------------------------------------------------------------- SCV1 fix 09.12.: the general and spear fronts
+def _settle(tac):
+    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
+    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+
+
+def _is_gen(tac, u):
+    f = getattr(tac, "is_general", None)
+    return bool(u.get("general") or (f(u) if f else False))
+
+
+def _braced(tac, e):
+    """A spear or pike unit (json via CA.is_spear) that stands (not moving, not routing) on the street net."""
+    if e is None or e.get("routing") or e.get("moving") or not CA.is_spear(tac, e):
+        return False
+    c = getattr(tac, "city", None)
+    return c is not None and STR.locate(c, _p(e)) is not None
+
+
+def _in_front(e, p):
+    """p lies in the front arc of e (off its facing less than CA_SIDE_DEG) within CA_FINAL_M."""
+    g = CA.CR.off_front(e, p)
+    return g is not None and g < CA.CA_SIDE_DEG and _d(_p(e), p) <= CA.CA_FINAL_M
+
+
+def gen_no(tac, st, u, x, knots, foes):
+    """None = the general may ride at x by knots; else the reason he does not. Only in a settlement, only for the
+    general's unit (SCV1_GEN_ON). The target itself counts: a braced spear target is refused, and so is a way with a
+    point in the front arc of a standing spear or pike unit (target or not)."""
+    if not (SCV1_GEN_ON and SCV1_ON) or x is None or not _settle(tac) or not _is_gen(tac, u):
+        return None
+    if _braced(tac, x):
+        return "his target %s is a spear or pike unit braced in the street" % x["id"]
+    if CA.is_spear(tac, x) and _in_front(x, _p(u)):
+        return "he stands in the front of the spears %s" % x["id"]
+    sp = [e for e in foes if not e.get("routing") and not e.get("moving") and e.get("bearing") is not None
+          and CA.is_spear(tac, e)]
+    K = [tuple(q) for q in (knots or ())]
+    for a, b in zip(K[:-1], K[1:]):
+        n = max(1, int(_d(a, b) // SCV1_GEN_STEP_M))
+        for i in range(n + 1):
+            p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
+            hit = next((e for e in sp if _in_front(e, p)), None)
+            if hit is not None:
+                return "his way crosses the front of the spears %s at (%.0f, %.0f)" % (hit["id"], p[0], p[1])
+    if K:
+        hit = next((e for e in sp if _in_front(e, K[-1])), None)
+        if hit is not None:
+            return "his way ends in the front of the spears %s" % hit["id"]
+    return None
+
+
+def gen_out(tac, st, u, foes):
+    """vil_riders: the general in melee with a spear front gets GEN4's F6 pull point (straight out of the front; with
+    ARB7c live its shared escape point) instead of the SCV1 melee keep. None: keep as before (not the general, no
+    spear front, switch off, no point)."""
+    if not (SCV1_GEN_ON and SCV1_ON) or not _settle(tac) or not _is_gen(tac, u):
+        return None
+    on = [e for e in foes if _d(_p(u), _p(e)) <= SCV1_MELEE_M and CA.is_spear(tac, e) and not e.get("routing")
+          and (CA.CR.off_front(e, _p(u)) or 0.0) < CA.CA_SIDE_DEG]
+    if not on:
+        return None
+    G4 = __import__("twai_gen4")
+    q = G4.pull_point(tac, st, u, on, _p(u), foes)
+    if q is None or _d(q, _p(u)) < 1.0:   # ARB7c live: the shared escape point (out of spear fronts) decides
+        q = __import__("twai_exitpoint").escape(tac, st, u, G4.GEN4_PULL_M)
+    if q is None or _d(tuple(q[:2]), _p(u)) < 1.0:
+        return None
+    q = (float(q[0]), float(q[1]))
+    return q, on[0]["id"]
 
 
 def _d(a, b):
@@ -334,6 +417,10 @@ def ride_ok(sp, sa, st, u, foes):
     x = by.get(w.get("eid"))
     if x is None:
         return True
+    no = gen_no(tac, st, u, x, K, foes)   # SCV1 fix 09.12.: the general rides into no spear front
+    if no:
+        _say(sa, ("gen", uid, x["id"]), now, "general %s does not ride at %s: %s, waits" % (uid, x["id"], no))
+        return False
     m = _mem(sa)
     m["go"] = {k: g for k, g in m["go"].items() if k[0] == now}
     key = (now, uid, x["id"])
@@ -360,6 +447,11 @@ def strike(sp, sa, tac, st, u, e, w, add, name, d_e, at_end, foes):
     if not SCV1_ON or d_e <= RT.RT_TOUCH_M or w.get("scv_ok") == e["id"]:
         return None
     uid, now = u["id"], st["tick"]
+    no = gen_no(tac, st, u, e, (w.get("knots") or [])[max(0, w.get("k", 0) - 1):], foes)   # SCV1 fix 09.12.
+    if no:
+        sp.walker.rec.pop(uid, None)
+        tac.log(LBL + "general %s ends his ride at %s: %s" % (uid, e["id"], no))
+        return "gone"
     if at_end and d_e > SCV1_STRIKE_M:
         why = "%s is %.0f m away (strikes only within %.0f m)" % (e["id"], d_e, SCV1_STRIKE_M)
     else:
@@ -433,6 +525,27 @@ def guard_m(sa, st, u, p, foes):
 
 
 # ---------------------------------------------------------------- SCV1 fix 09.12.: village attack (twai_village._attack)
+def _wait_entry(sa, now, cands, at):
+    """SCV1 fix 09.12.: the gap the riders wait at / ride from: the nearest to their centre `at`, but sticky. The kept
+    gap stays while it is still a candidate, unless SCV1_STICKY_S passed and another is below SCV1_STICKY_K of its
+    distance (the riders' own walk moves the centre and flipped it four times in the Beneventum scene)."""
+    best = min(cands, key=lambda e: _d(at, e["pos"]))
+    m = _mem(sa)
+    cur = m.get("wait_e")
+    if not SCV1_STICKY_ON:
+        if not cur or cur[0] != best["name"]:
+            m["wait_e"] = (best["name"], now)
+            sa.tac.log(LBL + "riders' gap is now %s (was %s)" % (best["name"], cur[0] if cur else "none"))
+        return best
+    kept = next((e for e in cands if cur and e["name"] == cur[0]), None)
+    if kept is not None and (best is kept or now - cur[1] < SCV1_STICKY_S
+                             or _d(at, best["pos"]) >= SCV1_STICKY_K * _d(at, kept["pos"])):
+        return kept
+    m["wait_e"] = (best["name"], now)
+    sa.tac.log(LBL + "riders' gap is now %s (was %s)" % (best["name"], cur[0] if cur else "none"))
+    return best
+
+
 def vil_riders(tac, m, st, foes, riders, used, add):
     """Village attack: the riders never ride ahead alone. A village has no gate: every gap is an entry (twai_streets.
     gap_entry). A rider outside rides only while a gap is open (is_open: own foot inside holds the gap's inner area and
@@ -460,14 +573,19 @@ def vil_riders(tac, m, st, foes, riders, used, add):
     ride = []
     for u in riders:
         uid, inside = u["id"], m.is_inside(u["x"], u["z"]) is True
-        if inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
+        out = gen_out(tac, st, u, live) if inside else None   # SCV1 fix 09.12.: no melee keep in a spear front
+        if out is not None:
+            _say(sa, ("genout", uid), st["tick"], "general %s is not kept in the front of the spears %s: pulls out to "
+                 "(%.0f, %.0f)" % (uid, out[1], out[0][0], out[0][1]))
+            add2(CA._move("Cavalry %s" % uid, uid, out[0]), "the general leaves a spear front (SCV1, GEN4 F6 point)")
+        elif inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
             add2({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"}, "fights in the village: keeps its melee (SCV1)")
         elif inside or opened or _riding(sa, uid):
             ride.append(u)
     if ride:
         mx = sum(u["x"] for u in ride) / len(ride)
         mz = sum(u["z"] for u in ride) / len(ride)
-        entry = min(opened or ents, key=lambda e: _d((mx, mz), e["pos"]))
+        entry = _wait_entry(sa, st["tick"], opened or ents, (mx, mz))
         sa.spread.cav_step(sa, st, foes, ride, used, add2, entry)
         for u in ride:
             if u["id"] not in used:

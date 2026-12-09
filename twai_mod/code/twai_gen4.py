@@ -293,7 +293,10 @@ def guard_fire(tac, st, groups):
             if g.get("task") != "attack" or not str(g.get("name") or "").startswith(GUARD) or len(us) != 1:
                 continue
             u = by.get(us[0])
-            if u is None or u.get("kind") != "cav" or _role(tac, u) != "missile_cav" or CH._ammo_spent(u):
+            ADH = _mod("twai_advhint")   # GE3 FX1 fix 09.12.: in a settlement any rider with javelins fires on spears
+            setj = ADH.set_jav(tac, u) and ADH.set_spear(tac, u, by.get(g.get("target"))) if u is not None else False
+            if u is None or u.get("kind") != "cav" or (_role(tac, u) != "missile_cav" and not setj) \
+                    or CH._ammo_spent(u):
                 continue
             foes = [e for e in by.values() if e.get("side") != u.get("side") and _alive(e)]
             if _mod("twai_noretreat").touching(u, foes) or ringed(tac, u["id"], g):

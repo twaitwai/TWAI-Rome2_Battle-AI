@@ -1,7 +1,7 @@
 """test_twai_lnd1j.py - LND1 fix 08.12. (9) (owner 08.12.): the landing probe tries three ways per ship, in this order,
 and stops at the first landing (kind flip ship -> inf): A the web ship_controller snippet and B the E3 Beach_Ship
-waypoints in the bridge (twai_battle4f.lua lnd2), C the game AI planner in Python (twai_landing LND1_PROBE_PLANNER_ON,
-only with the owner's general LND1_OWN_PLANNER_ON off): pull guard LND1_PROBE_PULL_N 1, one retry after
+waypoints in the bridge (twai_battle4f.lua lnd2), C the game AI planner in Python (twai_landing LND1_PROBE_PLANNER_ON;
+the owner's old general planner fallback was removed 09.12., see git history): pull guard LND1_PROBE_PULL_N 1, one retry after
 LND1_PROBE_RETRY_S, LND1_PROBE_PLAN_MAX_S, never a release; the bridge re-takes every scripted unit every tick while one
 is with the planner. Also the log time bug "did not land in 0 s of the landing probe" (20261208_182349).
 Scene: village roman_minor_port_b (as test_twai_lnd1g).
@@ -43,10 +43,10 @@ def vun(uid, typ, x, z, kind):
     return u
 
 
-def vrun(ticks, hook, own_on=False, probe_on=True):
+def vrun(ticks, hook, probe_on=True):
     """Village defence, full Tactician.step, the module's switch defaults unless given. Returns (t, logs, {tick: lines})."""
-    o0, p0 = LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON
-    LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON = own_on, probe_on
+    p0 = LND.LND1_PROBE_PLANNER_ON
+    LND.LND1_PROBE_PLANNER_ON = probe_on
     own = [vun("A1.%d" % (2 + i), "Rom_Hastati", PZ[0] - 40 + 20 * i, PZ[1] + 20, "inf") for i in range(5)]
     sh = {"A1.20": vun("A1.20", "3c_Aux_Archers", SHIP0[0], SHIP0[1], "ship")}
     his = [vun("E1.%d" % (i + 2), "Rom_Hastati", 20.0 + 25 * i, 120.0 + 15 * (i % 2), "inf") for i in range(6)]
@@ -67,7 +67,7 @@ def vrun(ticks, hook, own_on=False, probe_on=True):
             _plan, abil = t.step(PF.mkst(own + list(sh.values()) + his, k), {})
             out[k] = list(abil or [])
     finally:
-        LND.LND1_OWN_PLANNER_ON, LND.LND1_PROBE_PLANNER_ON = o0, p0
+        LND.LND1_PROBE_PLANNER_ON = p0
     return t, lg, out
 
 
@@ -106,9 +106,9 @@ PS = LND.LND1_PROBE_S
 NO_REL = lambda out: not [x for k in out for x in out[k] if ",release" in x]  # noqa: E731
 try:
     print("--- switches")
-    check("J1 defaults: probe way C on, the owner's general planner off, LND1_PULL_N 3 kept, way C N 1, retry 60 s, "
+    check("J1 defaults: probe way C on, LND1_PULL_N 3 kept, way C N 1, retry 60 s, "
           "90 s, Python waits the bridge cap + 15 s",
-          LND.LND1_PROBE_PLANNER_ON is True and LND.LND1_OWN_PLANNER_ON is False and LND.LND1_PULL_N == 3
+          LND.LND1_PROBE_PLANNER_ON is True and LND.LND1_PULL_N == 3
           and LND.LND1_PROBE_PULL_N == 1 and LND.LND1_PROBE_RETRY_S == 60 and LND.LND1_PROBE_PLAN_MAX_S == 90
           and LND.LND1_PROBE_S == LND.LND1_PROBE_MAX_S + 15)
 
@@ -139,10 +139,7 @@ try:
     check("J7 switch off, sea log with the right time (bug: 'did not land in 0 s')",
           any("LND1s: ship A1.20 did not land in %d s of the landing probe" % PS in x for x in lg),
           [x for x in lg if "did not land" in x])
-    t, lg, out = vrun(PS + 10, at_off(3), own_on=True)
-    check("J8 the owner's general switch on: the old fallback (no 'way C', guard LND1_PULL_N 3)",
-          len(every(out, ",defend,")) == 1 and any("handed to the game AI planner" in x and "(3 drifting" in x
-                                                   and "way C" not in x for x in lg), [x for x in lg if "LND1p" in x])
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
 
     print("--- way C pull guard (N 1), one retry")
     holder = []
@@ -176,10 +173,7 @@ try:
     t, lg, out = vrun(PS + 20, at_off(3, pulls(holder3, 1, ids=("A1.20",))))
     check("J15 the ship's own drift is not counted (N 1): no pull", len(holder3) == 1 and not LND.state(t).get("c_pulls")
           and t.ship_hand["A1.20"]["own"]["step"] == "planner", (holder3, LND.state(t).get("c_pulls")))
-    holder4 = []
-    t, lg, out = vrun(PS + 20, at_off(3, pulls(holder4, 1)), own_on=True)
-    check("J16 the general switch keeps N 3: one drifting unit is no pull there",
-          len(holder4) == 1 and not LND.state(t).get("c_pulls") and t.ship_hand["A1.20"]["own"]["step"] == "planner")
+    # LND1-OLD 09.12.: old planner fallback removed (owner)
 
     print("--- way C time limit")
     t, lg, out = vrun(PS + LND.LND1_PROBE_PLAN_MAX_S + 10, at_off(3))

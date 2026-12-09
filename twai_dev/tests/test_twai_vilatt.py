@@ -16,6 +16,7 @@ import twai_siegecav as SC
 import twai_streets as S
 import twai_tactics as T
 import twai_village as V
+import twai_vilarrive as VAR
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -179,6 +180,9 @@ try:
     his = [unit("E1.%d" % k, gp["pt"][0] + k * 6, gp["pt"][1] + k * 6, PRIN, "inf", 140) for k in range(1, 4)]
     his += [unit("E1.%d" % (k + 10), VM.plaza[0] + k * 8, VM.plaza[1], PRIN, "inf", 140) for k in range(1, 4)]
     ra = {}
+    # pin (VIL4d fix 09.12., regression 0.1.7): VIL4D_ARRIVE_ON prunes the late gaps of this spread start (7 units,
+    # street net on and off: ['Northwest gap'] only); C2 checks the gap choice by his holders, so the prune is off here
+    VAR.VIL4D_ARRIVE_ON = False
     for on in (True, False):
         S.SN_VIL_ON = on
         tp = tactician([])
@@ -186,6 +190,7 @@ try:
         sp.pop("aplan", None)
         ra[on] = [g["name"] for g in V._mass_plan(tp, sp, VM, his, ftp, (-230.0, -130.0))[0]]
     S.SN_VIL_ON = True
+    VAR.VIL4D_ARRIVE_ON = True
     check("C2 mass attack on several gaps: 3 gaps, and a gap whose neighbour holds his foot (North gap 4 next to the holders at "
           "North gap 2) drops out with the street net on (off: kept)",
           len(ra[True]) == 3 and "North gap 4" in ra[False] and "North gap 4" not in ra[True], ra)

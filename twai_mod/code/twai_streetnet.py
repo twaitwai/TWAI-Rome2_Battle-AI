@@ -304,7 +304,9 @@ def _directive(tac, st, u, d, foes):
         res = m["walker"].order(tac, st, u, SC.live(tac, st), lambda g, why: got.append((g, why)), name, spd,
                                 label="street net (Claude)",
                                 shun=(lambda f: SC.free_spear(tac, own, f) or SC.is_foe_cav(tac, f))
-                                if tac.eff_role(u) in SC.CAV_ROLES else None)
+                                if tac.eff_role(u) in SC.CAV_ROLES else None,
+                                roll="hold" if d.get("via") else not (     # VIL5 fix: Claude's via knots stay,
+                                    d.get("route") == "auto" and tac.eff_role(u) in SC.CAV_ROLES and CR.CR_ON))  # SN4 replans
         if res in ("gone", "stuck") or not got:
             m["rec"].pop(uid, None)
             m["bad"][uid] = sig

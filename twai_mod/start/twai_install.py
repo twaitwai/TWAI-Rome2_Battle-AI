@@ -43,7 +43,7 @@ OPTIONAL = {"mss"}          # pip names that may fail without harm
 FIELD_SET = "terrain_plains"   # a field battle tile set: present = the field tiles were pulled
 WALL_ZIP = "twai_mauer_objekte.zip"   # REL2: wall models next to twai_karten (twai_mapdump.py --walls)
 MSG_UNITS = ("Building unit data from your installed game and mods, about 1 minute ...",
-             "Baue die Einheitendaten aus deinem installierten Spiel und deinen Mods, etwa 1 Minute ...")
+)
 
 
 BAR = None   # INST3: the running Progress, None = plain output as before
@@ -251,7 +251,6 @@ def build_units(game, ab=None, out=None):
         st = (res or r).get("status")
         if st == "no used_mods":
             warn("No used_mods.txt in the game folder yet: TWAI builds the unit data at the first game start.")
-            warn("Noch keine used_mods.txt im Spielordner: TWAI baut die Einheitendaten beim ersten Spielstart.")
             return st
         if st in ("ok", "state"):
             return "ready"
@@ -414,7 +413,7 @@ def _run(argv, P):
     print("\nAll required parts are there. Next: double click '2 Start TWAI.bat' (or the TWAI icon on the desktop)."
           if not bad else "\n%d required part(s) missing, see above." % bad)
     if I1.INST1_ON:   # INST1: the one step the installer cannot do
-        print("Last step: in the Rome 2 mod manager tick DeI and TWAI_Claude_Rome2 (GUIDE.md / ANLEITUNG.md, part 2).")
+        print("Last step: in the Rome 2 mod manager tick DeI and TWAI_Claude_Rome2 (GUIDE.md, part 2).")
     return bad
 
 

@@ -250,7 +250,9 @@ HOLDER = S.resolve(["twai_blockattack.BA1_HOLDER_ON", "twai_linedirect.PA2_ON"])
 with S.switches_off(S.resolve(["twai_linewait.LA1C_ON"])):
     # The off seed run pins GEN3 and CYC1 off (owner 25.11., general.10 and cavalry.22): the general's repeated rear
     # strikes on the bait bound by A1.4 free A1.4 sooner, which is wanted, but this run shows the old LA1C gap.
-    with S.switches_off(S.resolve(["twai_genrear.GEN3_ON", "twai_strikecycle.CYC1_ON"]) + HOLDER):
+    # PA1 fix 09.12. (PA1_DEB_ON: no one-tick side change) takes 5 of the 13 side flips away: pinned off the same way.
+    with S.switches_off(S.resolve(["twai_genrear.GEN3_ON", "twai_strikecycle.CYC1_ON", "twai_patharound.PA1_DEB_ON"])
+                        + HOLDER):
         off6, f_off = run(6, True)
     off = {n: run(n)[0] for n in (1, 3, 4, 5)}
 with S.switches_off(S.resolve(["twai_cmdskirm.CMD7B_ON"])):

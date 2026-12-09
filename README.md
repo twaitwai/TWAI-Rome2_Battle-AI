@@ -58,4 +58,4 @@ Field battles, sieges (attack and defence, street fights), village battles, fort
 
 ## Full guide
 
-Setup, play and troubleshooting in detail: [GUIDE.md](GUIDE.md) (English), [ANLEITUNG.md](ANLEITUNG.md) (German).
+Setup, play and troubleshooting in detail: [GUIDE.md](GUIDE.md).

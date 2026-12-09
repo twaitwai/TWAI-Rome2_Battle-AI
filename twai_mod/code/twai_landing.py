@@ -32,15 +32,12 @@ order; the game AI keeps the ships as before).
    TWAI's controller (stage "self"). Fix 08.12. (4): it gets the bridge's landing probe o=ID,land,<beach point on the
    landing hint line>,<land point> (twai_battle4f.lua lnd2, log "LND2probe:" in twai_log.txt); own_step waits
    LND1_PROBE_S from that order (its own clock), no landing: the ship stays at sea at its water point.
-6. Fix 08.12. (5) (LND1_OWN_PLANNER_ON, log prefix "LND1p:"): no landing by the probe: the ship alone goes to the game AI
-   planner (o=ID,defend at its land point, stage stays "self", own step "planner", never a release). Pull guard: the
-   commander passes the E503R drift resends (drift_seen); LND1_PULL_N own land units drifting while a ship is with the
-   planner: every planner ship gets one move to its water point (the bridge's planner-out order), the land orders go out
-   again, and no ship goes to the planner again in this battle.
+6. Fix 08.12. (5) (log prefix "LND1p:"): the ship alone to the game AI planner, now only as probe way C (item 8). The
+   old general fallback LND1_OWN_PLANNER_ON / LND1_PLANNER_ON was removed 09.12. (owner), see git history.
 7. Fix 08.12. (6) (LND1_ATT_ON, log prefix "LND1a:"): the attacker's own ships (village, walled city): twai_landatt.
 8. Fix 08.12. (9) (owner 08.12.): the probe tries three ways per ship and stops at the first landing: A web
-   ship_controller and B e3 waypoints in the bridge (lnd2), C the planner of item 6 as a probe way
-   (LND1_PROBE_PLANNER_ON, only with LND1_OWN_PLANNER_ON off): pull guard LND1_PROBE_PULL_N 1, one retry after
+   ship_controller and B e3 waypoints in the bridge (lnd2), C the game AI planner for the ship alone
+   (LND1_PROBE_PLANNER_ON): pull guard LND1_PROBE_PULL_N 1, one retry after
    LND1_PROBE_RETRY_S, LND1_PROBE_PLAN_MAX_S; the bridge re-takes every scripted unit every tick while one is with it.
 """
 import math
@@ -73,8 +70,6 @@ LND1_COAST_TOL_M = 5.0   # chosen: a ship this much beyond 70 m from the beach p
 LND1_NEAR_MAX_S = 20     # chosen: a ship that does not reach 70 m off the coast in this long is handed over where it is
 LND1_PLAN_CHECK_S = 20   # brief 08.12.: a planner ship that moved less than SHIP_GAME_MOVE_M in this long ...
 LND1_PLAN_RESEND = 1     # chosen: ... gets the defend line again this often, then the plain game AI (release)
-LND1_PLANNER_ON = False  # owner 09.12.: the Lua planner takes the whole army; on again after the Lua fix and a pack
-#                          rebuild. False: a ship hand-over sends o=ID,release (only that ship), never the defend line
 LND1_REL_RETRY = 1       # chosen: a released ship that stands LND1_PLAN_CHECK_S is taken back to its water point this often
 LND1_TIME_ON = True      # owner 09.12.: the beach with the shortest total time wins (sea + unload + walk to the GENERAL) among
 #                          the safe ones; False: the shortest walk to the square / army centre as before
@@ -103,17 +98,14 @@ LND1_TURN_ON = True       # fix 09.12. (15) (owner 09.12.): the water point lies
 LND1_TURN_M = 116.0       # measured 20261209_010139: the planner sailed back to 104 m (A1.21), 106 m (A1.18), 85 m (A1.17)
 #                          off the beach point before it turned and landed; owner: the farthest + 10 m
 LND1_PROBE_PLANNER_ON = True   # fix 08.12. (9) (owner 08.12.): probe way C, the ship alone to the game AI planner after
-#                          ways A and B, only while LND1_OWN_PLANNER_ON is off (that switch is the owner's general fallback
-#                          with LND1_PULL_N and LND1_OWN_PLAN_MAX_S); off: a ship the probe does not land stays at sea
+#                          ways A and B (the old general fallback LND1_OWN_PLANNER_ON was removed 09.12., owner);
+#                          off: a ship the probe does not land stays at sea
 LND1_PROBE_PULL_N = 1    # owner 08.12.: way C, the first own land unit that drifts takes every ship out of the planner
 LND1_PROBE_RETRY_S = 60  # guessed: way C is tried once more this long after an army pull, then the ship stays at sea
 LND1_PROBE_PLAN_MAX_S = 90   # guessed: way C not landed this long: the ship goes back to sea under TWAI
 LND1_HOLD_ALL_ON = True   # fix 09.12. (owner test 20261209_030148): before a way C hand-over every own land unit without a TWAI
 #                          order gets one hold order at its own spot (the bridge re-takes only scripted units, a general
 #                          with no order walked 50 m under the planner and the pull guard took the ship back)
-LND1_OWN_PLANNER_ON = False  # owner 08.12.: off, the planner pulled the army in game test 18:04 (LND1p); a ship the probe does not land stays at sea. Fix (5) (owner 08.12.): a ship the probe did not land goes to the game AI planner (defend
-#                              at its land point, the ship only, never a release; it landed A1.21 in 20261207_221833); off:
-#                              it stays at sea under TWAI (fix (4)). Pull guard: LND1_PULL_N
 LND1_PULL_N = 3              # guessed: this many own land units drifting off their unchanged TWAI target (the E503R drift
 #                              measure of twai_exec) while a ship is with the planner = the game AI pulls the army
 LND1_PULL_AFTER_S = 15       # guessed: the guard still counts drifts this long after the last ship left the planner
@@ -123,7 +115,6 @@ LND1_SHIP_GAP_M = 40.0       # guessed (as LND1A_SLOT_M): own ships get beach po
 LND1_SHIP_NEAR_M = 30.0      # guessed: a sailing ship this close to another own ship holds (the one farther from its point)
 LND1_HOLD_FREE_M = 40.0      # guessed: a held ship sails on when no other own ship is within this
 LND1_HOLD_MAX_S = 60         # guessed: a hold ends after this long and does not start again for as long
-LND1_OWN_PLAN_MAX_S = 120    # guessed: not landed this long with the planner: the ship goes back to sea under TWAI
 LND1_ATT_ON = True           # fix 08.12. (6) (owner rules 08.12.): own transport ships of the attacker in a village or a
 #                              walled city (twai_landatt, log prefix "LND1a:"); False: the game AI keeps them as before
 LND1_SAIL_ON = True          # fix 08.12. (10) (owner test 20261208_204318, Taras): the sail stage watches the ship (sail_watch)
@@ -796,7 +787,7 @@ def planner_check(tac, st, u, j):
     from the hand-over spot, so a ship that drifted 18 m and then stood stayed with an idle planner for minutes). Moved
     less than SHIP_GAME_MOVE_M: the defend line again (LND1_PLAN_RESEND times), then the plain game AI (release)."""
     T, uid, now = _T(), u["id"], st["tick"]
-    rel = (not LND1_PLANNER_ON) and j.get("how") == "release"   # owner 09.12.: no planner, a released ship is checked
+    rel = j.get("how") == "release"   # owner 09.12.: no planner, a released ship is checked
     if j.get("how") != "planner" and not rel:
         return
     pc = j.get("plan_c")
@@ -882,7 +873,7 @@ def own_step(tac, st, u, j):
     Z13z11b's. Here (fix 08.12. (4)): the bridge's landing probe leads the ship (other orders for it wait there), TWAI
     sends nothing. LND1_PROBE_S after the land order (its own clock, not the rest of an older budget) one move back to
     the water point: the ship stays at sea under TWAI (step "sea", no release, no take-back loop). Fix 08.12. (5)
-    (LND1_OWN_PLANNER_ON): instead of the sea move the ship alone goes to the game AI planner (step "planner"), under
+    (way C, LND1_PROBE_PLANNER_ON): instead of the sea move the ship alone goes to the game AI planner (step "planner"), under
     the pull guard (pull_check); a second ship with another land point waits at sea until the planner is free."""
     uid, now = u["id"], st["tick"]
     o = j.get("own")
@@ -1124,9 +1115,9 @@ def _plan_ships(tac):
 
 
 def _probe_c():
-    """Fix 08.12. (9): the planner runs as probe way C (LND1_PROBE_PLANNER_ON with the owner's general fallback
-    LND1_OWN_PLANNER_ON off): pull guard LND1_PROBE_PULL_N, one retry, LND1_PROBE_PLAN_MAX_S."""
-    return bool(LND1_PROBE_PLANNER_ON and not LND1_OWN_PLANNER_ON)
+    """Fix 08.12. (9): the planner runs as probe way C (LND1_PROBE_PLANNER_ON; the owner's old general fallback
+    was removed 09.12.): pull guard LND1_PROBE_PULL_N, one retry, LND1_PROBE_PLAN_MAX_S."""
+    return bool(LND1_PROBE_PLANNER_ON)
 
 
 def _plan_can(tac, now=None):
@@ -1136,7 +1127,7 @@ def _plan_can(tac, now=None):
     import twai_exec as X
     cap = getattr(tac, "cap", None)
     s = state(tac)
-    return bool((LND1_OWN_PLANNER_ON or LND1_PROBE_PLANNER_ON) and X.E503R_DRIFT_ON and cap and cap("planner")
+    return bool(LND1_PROBE_PLANNER_ON and X.E503R_DRIFT_ON and cap and cap("planner")
                 and not s.get("pulled") and (now is None or now >= s.get("retry_at", -1)))
 
 
@@ -1196,13 +1187,13 @@ def _plan_out(tac, st, u, j, o):
 
 
 def _plan_step(tac, st, u, j, o):
-    """Fix 08.12. (5): a ship with the planner. The guard window stays open; not landed in LND1_OWN_PLAN_MAX_S: back to
+    """Fix 08.12. (5): a ship with the planner. The guard window stays open; not landed in LND1_PROBE_PLAN_MAX_S: back to
     sea under TWAI (a planner that holds the ship forever would keep the pull risk and block the other ship)."""
     uid, now, s = u["id"], st["tick"], state(tac)
     s["plan_until"] = now + LND1_PULL_AFTER_S
     tac.notes[uid] = "ship with the game AI planner (defend (%.0f, %.0f)), lands its troops; LND1p guard on" % tuple(
         j["land"])
-    mx = LND1_PROBE_PLAN_MAX_S if _probe_c() else LND1_OWN_PLAN_MAX_S   # fix 08.12. (9): way C has its own time
+    mx = LND1_PROBE_PLAN_MAX_S   # fix 08.12. (9): way C has its own time
     if now - o["t"] < mx:
         return
     moved = _d(_p(u), o["p"])

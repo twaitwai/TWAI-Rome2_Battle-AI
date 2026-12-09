@@ -37,6 +37,9 @@ import twai_hammerside as HS
 import twai_spearguard as SG   # SP1 spear and pike test (read only)
 
 ADV45_ON = True    # 01.12.: on after the FX1 churn fixes (iv3 scene 4: 26 -> 15 active, owner flips 96 -> 53)
+FX1_SET_ON = True  # GE3 FX1 fix 09.12. (owner, session 20261209_103058): in a settlement (village or siege, own gate, not
+#                    ADV45's field gate) the guard box and GE3 send no rider into melee with a spear or pike unit (a rider
+#                    with javelins only fires: twai_gen4.guard_fire) and no elephant at it (set_spear, box_free, set_hold)
 ADV45_MISSILE_M = 120.0    # guessed: metres off the distance for Claude's target (focus rank 1 is 80 m, the hunt 90 m)
 ADV45_THEN_M = 40.0        # guessed: for the "then" target of a part 1 plan task
 ADV45_HAMMER = 60.0        # guessed: flank_order pick bonus for Claude's target (focus rank 1 is 40, 0.15 per metre)
@@ -214,10 +217,67 @@ def box_free(tac, a, threats):
     """FX1 (Tactician.general_guard_groups): the threats a guard box unit may take; a rider without javelins is not
     sent on a spear or pike unit (ge3_spear), so the box and the GE3 drop do not take turns on it."""
     try:
-        return [e for e in threats if not ge3_spear(tac, a, e)]
+        out = [e for e in threats if not ge3_spear(tac, a, e)]
+        sk = [e for e in out if set_spear(tac, a, e) and not set_jav(tac, a)]   # GE3 FX1 fix 09.12. (settlement)
+        if sk:
+            _set_say(tac, a, sk, "skips the spear or pike threat")
+        return [e for e in out if e not in sk]
     except Exception as ex:  # noqa
         _err(tac, "box_free", ex)
         return list(threats)
+
+
+# ---------------------------------------------------------------- GE3 FX1 fix 09.12.: settlements
+def settle(tac):
+    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
+    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+
+
+def _elephant(tac, u):
+    return (sys.modules.get("twai_elephant") or __import__("twai_elephant")).is_elephant(tac, u)
+
+
+def _rider(tac, u):
+    return bool(_T().is_cav(tac.eff_role(u)))
+
+
+def set_jav(tac, u):
+    """A rider that still has javelins (ammunition known and above 0; any cavalry role, not only missile_cav)."""
+    try:
+        a = u.get("ammo")
+        return _rider(tac, u) and a is not None and float(a) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def set_spear(tac, u, e):
+    """GE3 FX1 fix: True when u (a rider or an elephant, not the general) must not take the spear or pike unit e as a
+    melee job in a settlement. FX1_SET_ON off or a field battle: False (FX1 as before)."""
+    if not FX1_SET_ON or u is None or e is None or e.get("routing") or not settle(tac) or tac.is_general(u):
+        return False
+    return (_rider(tac, u) or _elephant(tac, u)) and _spear(tac, e)
+
+
+def set_hold(tac, u, e):
+    """twai_genguard._why_not (before the GE6 hold): a GE3 guard u on the spear or pike unit e is released in a
+    settlement, in melee too (the guard box gives a javelin rider a fire job instead)."""
+    try:
+        if set_spear(tac, u, e):
+            _set_say(tac, u, [e], "is not held on the spear or pike unit as a GE3 guard")
+            return True
+        return False
+    except Exception as ex:  # noqa
+        _err(tac, "set_hold", ex)
+        return False
+
+
+def _set_say(tac, u, es, what):
+    m = _mem(tac)
+    key = ("set", u["id"], tuple(sorted(e["id"] for e in es)), what)
+    if key not in m["said"]:
+        m["said"].add(key)
+        tac.log("FX1: %s %s %s in a settlement (%s)" % (u["id"], what, ", ".join(e["id"] for e in es),
+                                                        "elephant" if _elephant(tac, u) else "rider"))
 
 
 def missile_m(tac, u, e):

@@ -191,6 +191,8 @@ def _why_not(tac, st, foes, g, uid, r, now):
         return "%s routs or is gone" % uid, False
     if uid in (getattr(tac, "withdrawn", None) or ()) or uid in (getattr(tac, "retreating", None) or {}):
         return "%s pulls back" % uid, False
+    if ADH.set_hold(tac, u, by.get(r["eid"])):   # GE3 FX1 fix 09.12.: settlement, no rider or elephant held on spears
+        return "a spear or pike unit in a settlement (FX1)", False
     if GH6.GE6_ON and GH6.hold(tac, st, foes, g, u, r, now):   # GE6: a guard in melee at the general holds
         return None, True
     if not GE._alive(c):

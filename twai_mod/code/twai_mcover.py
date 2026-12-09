@@ -29,6 +29,7 @@ import twai_escortleash as ML  # ML1 (owner 22.11.): escorts stay in the line, m
 MC_COVER_M = 70.0          # covered = an own melee foot unit within this of the firing place (the flank place of the
 #                            missiles beside the line end is 45 m from the end unit; session 143422: 92 m and 145 m)
 MC_THREAT_CAV_M = 400.0    # free enemy cavalry within this of the firing place is a threat
+MC_SK2_CAV_ON = True   # SK2 fix 09.12. (owner): the escort follows a skirmisher only while free enemy riders are near it
 MC_THREAT_FOOT_M = 90.0    # enemy melee foot within this is one too
 MC_ESCORT_REACH_M = 160.0  # an escort is taken from at most this far away
 MC_ESCORT_MAX = 2          # escorts at the same time
@@ -203,8 +204,9 @@ def _cover_groups(tac, st, groups, foes, contact):
             sp = ML.place(tac, st, groups, by_unit, u, g, sp, __import__("twai_cmdskirm").ml1_cav(tac, st, u, sp, cav), cover)   # CMD7b relax
             if sp is None:
                 continue
-        if __import__("twai_skirmfoot").holds(tac, uid):   # SK2 fix 09.12.: a skirmishing unit's escort goes to where it is
-            sp = _p(u)
+        if __import__("twai_skirmfoot").holds(tac, uid) and (not MC_SK2_CAV_ON or any(   # SK2 fix: a skirmishing unit's escort
+                _d(_p(e), _p(u)) < MC_THREAT_CAV_M for e in free_cav)):   # goes to where it is; owner 09.12.: only while free
+            sp = _p(u)                                                    # riders are near, else Z13z7's flank shot is free
         near_foot = [e for e in foot if _d(_p(e), sp) < MC_THREAT_FOOT_M]
         threat = min(cav + near_foot, key=lambda e: _d(_p(e), sp)) if (cav or near_foot) else None
         esc_id = escorts.get(uid)

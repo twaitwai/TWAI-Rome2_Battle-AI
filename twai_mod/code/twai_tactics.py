@@ -101,6 +101,7 @@ import twai_line2help as L2H  # MX1: idle line 2 stands behind the hardest fight
 import twai_terrrecheck as TRC  # MX4: TERR1 once more when the TERR2 battle map attaches (TRC.MX4_ON)
 import twai_command as CMD  # CMD1: sectors and formations board tac.board, measure only (CMD.CMD1_ON)
 import twai_genguard as GG  # GE3: sticky guards on the rider at the general, keep-away from faster riders (GG.GE3_ON)
+import twai_genfire as GFR  # GE1 fix: the general leaves the range of missile units that hit him (GFR.GE1_FIRE_ON)
 import twai_genpos as GP  # GE4: the general behind the centre, the escort only when a threat goes for him (GP.GE4_ON)
 import twai_linekeep as LK  # LC1: a side job takes a line 1 unit only where it is effective (LK.LC1_ON)
 import twai_pikewall as PKW  # PKW1: own pikes as one unbroken wall in line 1 (PKW.PKW1_ON)
@@ -2258,6 +2259,7 @@ class Tactician:
             SF.apply(self, st, groups)
         if HCC.HC1C_ON or HCC.HC1C_SHOCK_ON:   # HC1c: a rider in contact attacks, shock riders charge from 60 m
             HCC.late(self, st, groups, foes)
+        GFR.apply(self, st, groups, foes)   # GE1 fix: the general under missile fire leaves their range (field, village, fort)
         groups = VCY.finish(self, st, foes, groups, used, STREETCAV_ON)   # CTY1 fix 09.12.: village defence, *_VIL_ON
         if PAD.PA2_ON:   # PA2: a line member attacking the enemy in front of its slot: PA1 takes the direct path
             PAD.mark(self, st, groups, foes)
@@ -2314,6 +2316,7 @@ class Tactician:
             groups = RG.groups(self, st, foes, groups, used)
         if CD.CD_ON and self.siege_def():   # SN5a: a rider's attack into a front (any source) becomes a lurk
             groups = CD.gate(self, st, foes, groups, used)
+        GFR.apply(self, st, groups, foes, used)   # GE1 fix: the general under missile fire leaves their range (siege defence)
         rest = [u["id"] for u in self.own(st) if u["id"] not in used]
         if rest:
             groups.append({"name": "others", "units": rest, "task": "halt"})
@@ -4447,6 +4450,7 @@ class Tactician:
             groups = SX.groups(self, st, foes, groups, used)
         if CTY.CTY1_ON:   # CTY1: city board of the siege attack (gates, fronts, square, goal), measure only
             CTY.update(self, st, foes, groups)
+        GFR.apply(self, st, groups, foes, used)   # GE1 fix: the general under missile fire leaves their range (siege attack)
         rest = [u["id"] for u in self.own(st) if u["id"] not in used]
         if rest:
             groups.append({"name": "others", "units": rest, "task": "halt", "engage_within_m": 40})
@@ -7480,21 +7484,16 @@ class Tactician:
                  "(owner rule)" % (why, to[0], to[1]))
 
     def hand_to_game(self, st, u, j, why):
-        """Z13z11b/e: hand a ship to the game AI (planner defend at the land point, else plain release)."""
+        """Z13z11b/e: hand a ship to the game AI (plain release; LND1_OWN_ON: TWAI lands it itself)."""
         uid, now, land = u["id"], st["tick"], j["land"]
         if LND.LND1_OWN_ON:   # LND1 fix 08.12. (3): no release (it pulls the army), TWAI lands the ship itself (dismount)
             return LND.own_start(self, st, u, j, why)
-        planner = self.cap("planner") and LND.LND1_PLANNER_ON   # owner 09.12.: the planner takes the whole army
-        if planner:
-            line = "o=%s,defend,%.1f,%.1f,%.0f" % (uid, land[0], land[1], SHIP_DEFEND_R)
-            how = "the game AI planner (defend the beach at (%.0f, %.0f))" % land
-        else:
-            line = "o=%s,release" % uid
-            how = "the game AI (release, no planner call in the bridge)"
+        line = "o=%s,release" % uid   # LND1-OLD 09.12. (owner): the planner defend line here was removed (it took the army)
+        how = "the game AI (release, no planner call in the bridge)"
         self.extra_lines.append(line)
         self.line_pass.add(line)
         self.hands_off.add(uid)
-        j.update(stage="game", t=now, pg=pos(u), how="planner" if planner else "release")
+        j.update(stage="game", t=now, pg=pos(u), how="release")
         self.resend_at = now + 1   # E503R drift fix 09.12.: the executor sends every land unit's order again next tick
         if getattr(self, "ship_known", None) is None:
             self.ship_known = {x["id"] for x in st["units"] if x["side"] == "A"}

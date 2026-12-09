@@ -324,6 +324,8 @@ def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
     gap = {x["id"] for x in mates}   # ALN1c: every unit of its gap counts
     team = [x for x in own if x["id"] == uid or x["id"] in gap or _d(_p(x), q) <= ALN1_R_M
             or (x["id"] in tgt and _d(tgt[x["id"]], q) <= ALN1_R_M)]
+    if ref is not None and "twai_vilpush" in __import__("sys").modules:   # VIL4g fix 09.12.: VIL1 attack = whole team
+        team = _mod("twai_vilpush").team(tac, st, u, own, team, ens)
     v = value(tac, team, ens)
     if v >= ALN1_VALUE:
         return None
@@ -336,6 +338,8 @@ def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
     else:
         p = (here[0] - fwd[0] * (du - stop), here[1] - fwd[1] * (du - stop))
     p = _grid(p)
+    if ref is not None and "twai_vilpush" in __import__("sys").modules:   # VIL4a fix 09.12.: no two clamp spots on one
+        p = _mod("twai_vilpush").clamp_spot(tac, st, m, u, p, fwd, tgt)   # point in the VIL1 attack
     X = _mod("twai_exec")
     _say(tac, m, uid, ("clamp", round(stop / 10.0)), "%s: %s %s %d m ahead of %s, local value %s "
          "under %.1f (%d own, %s): stops %d m ahead at (%.0f, %.0f)" % (

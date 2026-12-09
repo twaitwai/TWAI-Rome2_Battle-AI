@@ -272,7 +272,7 @@ def judge(tac, st, board, f, units, target):
             tac.__dict__.pop(k, None)
 
 
-def mover(tac, st, u, x, mates=(), min_r=None, extra_s=0.0, rider=True):
+def mover(tac, st, u, x, mates=(), min_r=None, extra_s=0.0, rider=True, out=None):
     """VIL5 (owner 07.12.: the general's rides ask GRP1, not the module alone): (ok, why) of rider u's whole move to
     x, the board check of (1) for one mover: twai_forecast.decide over span (way there, FC_FIGHT_S, way back, plus
     extra_s for a detour such as a street exit) with the path joiners of (3); ok needs the forecast's go (riders; foot
@@ -296,6 +296,8 @@ def mover(tac, st, u, x, mates=(), min_r=None, extra_s=0.0, rider=True):
                 tac.__dict__["log"] = lg
             else:
                 tac.__dict__.pop("log", None)
+        if out is not None:      # VIL5 fix 09.12.: the ratio for the rolling way check's log line
+            out["r"] = r
         if (go or not rider) and r >= (GRP1_FOOT_R if min_r is None and not rider else (min_r or 0.0)):
             return True, None
         return False, "forecast %s vs %s ratio %.2f%s over %.0f s" % (

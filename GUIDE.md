@@ -1,8 +1,6 @@
-Deutsche Version: ANLEITUNG.md
-
 # Guide: play TWAI and keep building it with Claude Code
 
-TWAI commands the AI army in Rome 2 battles. Works with vanilla Rome II and with overhaul and unit mods (unit values are read from your active mods at every start), savegame friendly, made for and tested with Divide et Impera (DeI). Python decides every second. On levels 2 and 3, Claude makes the plan. This file is for the owner and for anyone who wants to play TWAI on another PC. The German version of this file is `ANLEITUNG.md`.
+TWAI commands the AI army in Rome 2 battles. Works with vanilla Rome II and with overhaul and unit mods (unit values are read from your active mods at every start), savegame friendly, made for and tested with Divide et Impera (DeI). Python decides every second. On levels 2 and 3, Claude makes the plan. This file is for the owner and for anyone who wants to play TWAI on another PC.
 
 ## Part 1: Backup
 
@@ -60,7 +58,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
    - Without internet the check is simply skipped.
    - The TWAI pack is built on your PC from your own game files (installer and start button). At every start the window checks that it still fits your game: after a game update (the "Pantheon" beta too), with other campaign packs or after a TWAI update it rebuilds the pack and shows one line `PACK2: pack rebuilt ...`. TWAI then rebuilds the unit data too (about 1 minute). If Rome II is already running then, close it and start TWAI again.
 4. Question about the display: Enter means no (you cannot see it in fullscreen anyway).
-5. Rome 2 starts through Steam. If you start Rome II from another launcher, start it there as usual: TWAI waits up to 10 minutes. Load your campaign and fight. Keep the TWAI window open, do not close it by hand.
+5. Rome 2 starts through Steam. If you start Rome II from another launcher, start it there as usual: TWAI waits up to 10 minutes. Load your campaign and fight. TWAI commands campaign battles only; custom battles from the main menu are not supported yet (the window stays on "Waiting for battle"). Keep the TWAI window open, do not close it by hand.
 6. Once Rome 2 runs, Windows may ask for the admin right for the reader of fatigue and morale (it reads them from the game memory, it changes nothing). The question can hide behind the game: look with Alt+Tab. "Yes" is better, "No" works too (then TWAI estimates fatigue and morale itself).
 7. When you close Rome 2, TWAI ends everything by itself and closes its window after a few seconds.
 
@@ -99,6 +97,8 @@ How to make the copy (before every bigger update, before a new pack, before new 
 - **"Python 3.10 or newer is missing"**, or typing `python` opens the Microsoft Store: install Python as in part 2, step 2 (tick "Add python.exe to PATH"). Then open a new window.
 - **"Windows protected your PC":** click "More info", then "Run anyway". Or unblock the ZIP before unpacking (part 2, step 3).
 - **"Game folder not found":** Enter the game folder in `TWAI_Rome2\twai_mod\config.json`, with double backslashes, for example `{"game_dir": "D:\\SteamLibrary\\steamapps\\common\\Total War Rome II"}`. Then run `1 Install TWAI.bat` again.
+- **TWAI stays on "Waiting for battle" in a custom battle:** that is expected, TWAI only plays campaign battles so far. Load a campaign with the TWAI pack active and fight a battle there.
+- **"no game pack carries lua_scripts\all_scripted.lua" while installing:** the line now names the game data folder and the packs it searched. Check that this is your Rome II folder. A game on another drive (for example D:) is found since 0.1.7; if the line still names a wrong folder, enter the right one in `config.json` (see "Game folder not found") and run `1 Install TWAI.bat` again.
 - **The pack is missing in the mod manager:** Check that `TWAI_Claude_Rome2.pack` is in the game's `data` folder. Restart the launcher.
 - **Nothing happens in the battle:** Is TWAI (and DeI, if you play DeI) ticked in the mod manager? Is the window of `2 Start TWAI.bat` still open? After the first battle, the check list must show OK for "Campaign script loaded" and "Bridge 4 loaded".
 - **Levels 2 and 3 are not offered:** Claude Code is missing or not logged in. Double click `1 Install TWAI.bat`: it installs Claude Code and helps you log in.
@@ -151,7 +151,6 @@ Without the button (by hand):
 ## What is in this folder
 
 - `CLAUDE.md`: project rules for Claude Code.
-- `ANLEITUNG.md`: the German version of this file.
 - `GUIDE.md`: this file, the English guide.
 - `1 Install TWAI.bat`, `2 Start TWAI.bat` and `3 Uninstall TWAI.bat`: the three buttons. You only need the first two for playing. The third removes TWAI again.
 - `twai_mod\`: everything the buttons need for playing (`code\`, `data\`, `start\` with the scripts behind the buttons and the logo, `config.json`, `pack\`).

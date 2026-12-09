@@ -112,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix="twai_uninst1_test_") as tmp:
               not any(os.path.normcase(os.path.join(*q)) in k for q in ((w.game, "empire.retail.dll"),
                       (w.game, "data", "data.pack"), (w.pub, "other.txt"), (w.game, "twai_other"))))
         check("a TWAI copy inside the game folder is no game item, a note says it stays",
-              os.path.normcase(os.path.join(w.game, "twai")) not in k and any("TWAI-Kopie" in n for n in notes), notes)
+              os.path.normcase(os.path.join(w.game, "twai")) not in k and any("TWAI copy" in n for n in notes), notes)
         w = World(tmp, "foreign")
         put(os.path.join(w.root, "Other Game.exe"))
         items, notes = U.collect(w.root, w.game, w.desk, w.pub, lambda lnk: w.link)
@@ -148,9 +148,9 @@ with tempfile.TemporaryDirectory(prefix="twai_uninst1_test_") as tmp:
         # the question
         w = World(tmp, "no")
         rc, out, asked = w.run(answer="n")
-        check("answer n: returns 0, nothing moved, everything still there; the question is bilingual (j/n) (y/n)",
+        check("answer n: returns 0, nothing moved, everything still there; the question is English (y/n) (owner 09.12.: English only)",
               rc == 0 and asked and not w.moved and os.path.isdir(w.root) and os.path.isfile(os.path.join(w.game, "data", U.PACK))
-              and "(j/n)" in asked[0] and "(y/n)" in asked[0], asked)
+              and "(j/n)" not in asked[0] and "(y/n)" in asked[0], asked)
         w = World(tmp, "yes")
         os.makedirs(os.path.join(w.root, ".git", "objects"))
         put(os.path.join(w.root, ".git", "objects", "ab"))
@@ -214,7 +214,7 @@ check("the .bat exists, is CRLF, keeps %~dp0 and changes to %TEMP% before Python
 check("Python, pause and the batch end on one line, Python lookup as button 1, manual steps without Python",
       i_py >= 0 and "%TWAIPY%" in lines[i_py] and "& pause &" in lines[i_py] and "(goto) 2>nul" in lines[i_py]
       and "call :findpy" in lines and 'py -3 -c' in raw.decode("ascii")
-      and "TWAI entfernen" in raw.decode("ascii") and "Removing TWAI" in raw.decode("ascii"), lines[i_py] if i_py >= 0 else "")
+      and "TWAI entfernen" not in raw.decode("ascii") and "Removing TWAI" in raw.decode("ascii"), lines[i_py] if i_py >= 0 else "")
 shipped = R.PLAYER_ROOT + R.PUBLIC_EXTRA_ROOT + [d.split("/")[0] for d in R.PUBLIC_DIRS]
 check("PLAYER_ROOT ships the button; every shipped root name is known to the uninstaller (no root file blocks it)",
       "3 Uninstall TWAI.bat" in R.PLAYER_ROOT and not U.foreign_names(shipped), U.foreign_names(shipped))

@@ -1,6 +1,6 @@
 """twai_install_bar.py - INST3: console progress bar for the installer, standard library only.
 
-One line per step: `[#######.............] 35%  Step 4 of 9: Building unit data / Einheitendaten werden gebaut`.
+One line per step: `[#######.............] 35%  Step 4 of 9: Building unit data`.
 On a console it is redrawn in place with \r (spinner and elapsed seconds while a long step runs); in a pipe, a file or
 with TWAI_NO_BAR=1 / --no-bar it prints plain lines, one per step. No ANSI codes. Switch INST3_ON.
 """
@@ -43,13 +43,7 @@ def lang(env=None, ui=None):
     v = str(env.get("TWAI_LANG", "")).strip().lower()[:2]
     if v in ("de", "en"):
         return v
-    try:
-        if ui is None:
-            import ctypes
-            ui = ctypes.windll.kernel32.GetUserDefaultUILanguage()
-        return "de" if (int(ui) & 0x3FF) == 0x07 else "en"
-    except Exception:   # noqa: BLE001 (no Windows, no ctypes: English)
-        return "en"
+    return "en"   # owner 09.12.: English only (the Windows UI language no longer picks German)
 
 
 def line_text(pct, idx, count, text, extra="", cols=None, lg="en"):

@@ -5,7 +5,7 @@ twai_mod\\pack\\TWAI_Claude_Rome2_new.pack (shipped as twai_mod\\pack\\TWAI_Clau
 twai_packbuild.check_pack against the HEAD Lua sources and must not carry any scripting.lua.
 
 Output (default folder _release at the repo root, ignored by git):
-  TWAI_Rome2_<version>.zip   top folder TWAI_Rome2\\ with the two start buttons, ANLEITUNG.md, GUIDE.md, NOTICE.md
+  TWAI_Rome2_<version>.zip   top folder TWAI_Rome2\\ with the two start buttons, GUIDE.md, NOTICE.md
                              (LICENSE too when tracked), README.md, README_de.md and docs\\public when tracked, twai_mod\\ (code,
                              data, start, config.json, requirements.txt, REQUIREMENTS.md, pack) plus the twai_dev\\tools
                              files the installer calls. PNG1: the mod manager picture twai_mod\\pack\\TWAI_Claude_Rome2.png
@@ -68,13 +68,13 @@ MAX_BYTES = 50 * 1024 * 1024
 MARKER = ".twai_release_marker"
 PRIVATE_FILE = "twai_release_private.txt"           # next to this tool, ignored by git
 
-PLAYER_ROOT = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat", "ANLEITUNG.md", "GUIDE.md", "README.md",
+PLAYER_ROOT = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat", "GUIDE.md", "README.md",
                "README_de.md", "NOTICE.md", "LICENSE", "LICENSE.md", "LICENSE.txt"]
 PUBLIC_EXTRA_ROOT = [".gitignore", ".gitattributes"]
 PUBLIC_DIRS = ["twai_dev/tools/", "twai_dev/tests/", "docs/public/"]   # README pages and docs/public: own package
 EXCLUDE_PREFIXES = ["_to_delete/", "_release/", "twai_dev/archive/", "twai_dev/sessions/", "twai_dev/docs/",
                     "twai_dev/data/", "twai_mod/pack/", "twai_mod/code/fatigue_probe_out/", "twai_dev/tools/fatigue_probe_out/"]
-EXCLUDE_NAMES = {"prof.out", "desktop.ini", "HANDOFF.md", "CLAUDE.md"}
+EXCLUDE_NAMES = {"prof.out", "desktop.ini", "HANDOFF.md", "CLAUDE.md", "ANLEITUNG.md"}   # owner 09.12.: English only for players
 EXCLUDE_EXT = (".pyc", ".pyo", ".dmp", ".npz", ".pack")
 RE_SCRIPTING = re.compile(r"(^|/)scripting[^/]*\.lua$", re.I)      # the old DeI copy, never shipped
 

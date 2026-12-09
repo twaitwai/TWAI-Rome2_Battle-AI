@@ -8,7 +8,7 @@ call :findpy
 if defined TWAIPY goto run
 echo.
 set "ANS="
-set /p "ANS=Python fehlt. Jetzt installieren? (j/n) / Python is missing. Install now? (y/n) "
+set /p "ANS=Python is missing. Install now? (y/n) "
 if /i "%ANS%"=="j" goto doinstall
 if /i "%ANS%"=="y" goto doinstall
 goto nopython
@@ -30,12 +30,7 @@ if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set TWAIPY="%LOCA
 exit /b 0
 :nopython
 echo.
-echo DE: Python 3.10 oder neuer fehlt.
-echo     1. https://www.python.org/downloads/ oeffnen und Python 3 herunterladen.
-echo     2. Beim Installieren unten den Haken bei "Add python.exe to PATH" setzen.
-echo     3. Danach diese Datei noch einmal doppelklicken.
-echo     Oder in PowerShell: winget install -e --id Python.Python.3.12
-echo EN: Python 3.10 or newer is missing.
+echo Python 3.10 or newer is missing.
 echo     1. Open https://www.python.org/downloads/ and download Python 3.
 echo     2. During setup, tick "Add python.exe to PATH" at the bottom.
 echo     3. Then double click this file again.
