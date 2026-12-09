@@ -178,6 +178,10 @@ def _ge1_keep(com, u, men_lost, foes):
         return False
 
 
+def _V5():
+    return sys.modules.get("twai_vil5") or __import__("twai_vil5")   # VIL5, lazy (no load-time import)
+
+
 def _GH6():
     return sys.modules.get("twai_guardhold") or __import__("twai_guardhold")   # GE6, lazy (no load-time import)
 
@@ -229,6 +233,8 @@ def _run(com, st, lines, fmt):
                 and not D2.cont(s.get("d2last", {}).get(uid), u, o, by, False):   # DG1b: a re-aim stays capped
             s["closed"].pop(uid, None)
         men_lost = lost(s, uid, now, u["men"])
+        if rec is None and _V5().approach(com, uid):
+            continue   # VIL5: the executor's move of an attack (flank point, PA1 way to an enemy) is no withdraw
         if rec is None:
             rec = D2.start(com, s, u, o, far, foes, now, sent)   # DG1b: a short leave or a halt/zone/defend
         if rec is None:
@@ -255,11 +261,17 @@ def _run(com, st, lines, fmt):
         if not D2.keep(s, uid, rec, u, by) and far <= FAR_M and not _ge1_keep(com, u, men_lost, foes):   # GE1: the general losing men repeats
             _end(com, s, uid, "at its target", now)
             continue
-        if now - rec["start"] >= CAP_S:
+        margin, near, nd = gap(u, rec, by)
+        if now - rec["start"] >= CAP_S and not _V5().goes_on(com, uid, men_lost, margin, now, nd):   # VIL5: re-check
+            o2 = _V5().reaim(com, st, u, rec, now) if men_lost > 0 and margin < 0 and rec.get("re", 0) < 3 else None
+            if o2 is not None:   # VIL5: no way out on this line: a new escape along the street net, a new record
+                com.ex.last[uid] = o2
+                rec.update(order=o2, start=now, t=now, re=rec.get("re", 0) + 1)
+                out.append(fmt(uid, o2))
+                continue
             _end(com, s, uid, "%d s cap" % CAP_S, now)
             s["closed"][uid] = o
             continue
-        margin, near, nd = gap(u, rec, by)
         if rec["n"] >= MIN_REPEATS and men_lost == 0 and margin >= 0:
             _end(com, s, uid, "free", now)
             continue
@@ -279,7 +291,21 @@ def _run(com, st, lines, fmt):
             _log(com, "DG1: %s withdraw from %s: repeat %d (lost %d men in %d s, %s)"
                  % (uid, rec["foes"][0], rec["n"], men_lost, LOSS_S, where))
     setattr(com, "_dis_prev", cur)
+    publish(com, s, now)   # PT1b: the forecast in the tactician sees who withdraws
     return out
+
+
+def publish(com, s, now):
+    """PT1b: the units with a withdraw record this tick, on the tactician (read by withdrawing). Never raises."""
+    tac = getattr(com, "tac", None)
+    if tac is not None:
+        tac.__dict__["_dg1_pub"] = (now, set(s.get("rec") or ()))
+
+
+def withdrawing(tac, now, age=3):
+    """PT1b: ids with a DG1 withdraw record published at most age seconds ago (empty when none)."""
+    p = tac.__dict__.get("_dg1_pub")
+    return set(p[1]) if p and 0 <= now - p[0] <= age else set()
 
 
 def repeat(com, st, lines, fmt):

@@ -63,6 +63,7 @@ import twai_linekeep as LK
 import twai_spearring as SR   # SR1: riders keep away from enemy spears (SR.SR1_ON)
 import twai_cavexit as CX   # CX1: the ride-ahead point out of his riders' and spears' reach (CX.CX1_ON)
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+import twai_ridehold as CPP   # CPP1: CS1 proof for ARB7b, no ride ahead on an old spot, wing hysteresis, GEN3 guard
 
 CS1_ON = True                # owner 22.11.: new switches on; False = the engine exactly as before
 CS1_SOLO_R = 2.0             # owner: superiority without the general: the riders ride alone, he covers
@@ -236,7 +237,8 @@ def _wing(ctx, m, u, left_ids):
     seen = [v for k, v in m["seen"].items() if k in left_ids]
     if seen:
         last = max(seen, key=lambda v: v[2])
-        return (1 if LK.dot((last[0], last[1]), lat) >= mid else -1), "last seen"
+        v = LK.dot((last[0], last[1]), lat) - mid
+        return CPP.wing(ctx.tac, 1 if v >= 0 else -1, v, ctx.now), "last seen"   # CPP1: wing hysteresis
     ef = [e for e in ctx.fight if LK.foot(ctx.tac, e)]
     if ef:
         el = [LK.dot(_p(e), lat) for e in ef]
@@ -318,6 +320,8 @@ def _target(ctx, m, u, prey):
 def _gen_may_ride(ctx, m, u, g, pt, skip=None):
     """Mode B: (True, "") when GE1, GN2 and the melee let the general ride to pt, else (False, why)."""
     tac, st, now = ctx.tac, ctx.st, ctx.now
+    if CPP.cs1_leaves_gen(tac, m, u["id"], now):   # CPP1: his GEN3 strike runs (the plain "General" slot hid it)
+        return False, "GEN3 strike"
     name = str((g or {}).get("name") or "")
     if name != "General" and name.startswith(GEN_KEEP + CH.EXEMPT) and not name.startswith(PREFIX):
         return False, "own job %s" % name
@@ -360,6 +364,7 @@ def apply(tac, st, groups, foes=None):
             m["tick"] = now
             return
         _apply(tac, st, groups, m, now)
+        CPP.cs1_wrote(tac, groups, now)   # CPP1: the units CS1 drives this tick (ARB7b proof)
         m["tick"] = now
     except Exception as e:  # noqa: BLE001
         LK.err(tac, "CS1", e)
@@ -395,6 +400,7 @@ def _apply(tac, st, groups, m, now):
     covered = [e["id"] for e in cand if e not in prey]
     if CS1B_ON:
         m["cov"] = set(covered)
+    old = CPP.stale(tac, m, cand, left_ids, now)   # CPP1: no rider in sight, last seen spot too old (None: off)
     hunters, gen_txt, k = [], "", 0
     pend, rides = [], None     # CS1b (b): hunts wait for the matchup check; (a): the general rides in mode B
     order = ctx.own
@@ -467,6 +473,9 @@ def _apply(tac, st, groups, m, now):
                         new = _mod("twai_arbiter").tag(dict(_hunt(tac, st, u, kp), name=PREFIX + "keep " + uid), "CS2")   # FX3
                         LK.put(groups, uid, new, at)
                         LK.note(tac, uid, "CS1: keep " + kp["id"])
+                    continue
+                if old is not None:   # CPP1: nobody rides ahead on an old last seen spot (key out of CMD8's keys)
+                    CPP.skip_old(tac, m, uid, old, now)
                     continue
                 pt, why = ahead_point(ctx, m, u, left_ids, k)
                 if CS1B_ON:
@@ -620,6 +629,8 @@ def _matchup(ctx, m, pend):
 def _cover(ctx, m, u, g):
     """Mode A: the general keeps a general, guard or escape job (None); from any other group he covers behind the
     centre of the own foot and strikes an enemy rider within CS1_GEN_STRIKE_M of him."""
+    if CPP.cs1_leaves_gen(ctx.tac, m, u["id"], ctx.now):   # CPP1: no cover move while his GEN3 strike runs
+        return None
     name = str((g or {}).get("name") or "")
     if (g and not name.startswith(PREFIX) and (name.startswith(GEN_KEEP) or _claude(g)
                                                or CH.exempt(ctx.tac, ctx.st, u, g, ctx.now))) \

@@ -17,13 +17,26 @@ Flow (plain field battles only, LP.plain_field; levels normal and hard; Claude n
 Level easy (LV1/LV2), sieges, settlements, villages, ambushes and sea battles are unchanged. Never raises: "LV6 error"
 in the log, three errors stop LV6 for the battle. Cmdr.plans is never touched (hold_s, the start re-ask and the plan
 numbering read it). No import of twai_tactics or twai_general2.
+
+LV6b (owner 07.12., switch LV6B_ON): "let TWAI start at once, Claude's plan overwrites it when it comes". The army
+stood 9 to 52 s (mean 19 s) in the Package S hold for Claude's start plan. Now at levels normal and hard:
+  - every battle kind LP1 covers gets a base start plan: plain field (LV1) as above, else LP.special (AM1 ambush,
+    VIL1 village, FORT1 fort, RIV1 river), the same planner as level easy; reviews stay plain field only (LV2);
+  - early(cmdr, st), Commander.tick hook after LP1: the base start plan once with LP1's timing (all seen or
+    LP1_SEEN_WAIT_S), also when the ask waits for the map or went out before the plan could be made; the next start
+    ask sends the stored block ("LV6b: base start plan sent");
+  - leads(cmdr), Commander.hold_s hook: no Package S hold, the base (or the default plan until it exists) leads;
+  - again(cmdr, st), VIL2h hook (twai_vilreplan): a village map found late makes the base again at once, and the
+    VIL2h start ask sends it even after Claude's first plan.
+Sieges and sea battles have no local start plan (the siege module leads, no hold there). Log prefix "LV6b:".
 """
 import json
 import time
 
 import twai_whiteflag as WD   # WD3: base plan moves never become a white flag
 
-LV6_ON = False               # LV6: off until the owner's level 1 game test (owner decision 25.11.)
+LV6_ON = True                # LV6: on (owner go 07.12. with LV6b; was off until the level 1 game test, 25.11.)
+LV6B_ON = True               # LV6b (owner 07.12.): every LP1 battle kind, base at once, no start hold for Claude
 LEVELS = ("normal", "hard")
 ERR_MAX = 3                  # errors in one battle before LV6 stops
 
@@ -60,7 +73,10 @@ def gate(cmdr):
     s = _state(cmdr)
     if s["off"]:
         return False, s["off"]
-    return _lp().plain_field(cmdr.tac)
+    ok, why = _lp().plain_field(cmdr.tac)
+    if ok or not LV6B_ON:
+        return ok, why
+    return True, "LV6b: " + why   # LV6b: a base start plan from LP.special (no base reviews)
 
 
 def is_start(why):
@@ -89,51 +105,133 @@ def before(cmdr, st, why):
     tac = cmdr.tac
     try:
         if is_start(why):
-            if getattr(cmdr, "plans", 0):
+            again = s.pop("again", False)   # LV6b: VIL2h made the base again (village map found late)
+            if getattr(cmdr, "plans", 0) and not again:
                 return ""            # Claude's start plan stands (a later start ask: no base)
             if s["start"] is not None:
-                cmdr.log("LV6: base start plan sent again (the start is asked again; it stays applied)")
+                cmdr.log("LV6: base start plan sent again (the start is asked again; it stays applied)" if s.get("sent")
+                         else "LV6b: base start plan sent (applied at tick %s, before the ask)" % s.get("tick"))
+                s["sent"] = True
                 return s["start"]
-            if not tac.own(st) or not tac.foes(st):
-                return ""
-            sit = _lp().situation(tac, st)
-            plan = _lp().decide(sit)
-            answer = json.loads(json.dumps(plan))   # set_plan changes the plan it gets; the log keeps the answer
-            warn = WD.local_set_plan(tac, plan, st, "LV6")   # WD3: base plan moves never become a white flag
-            cmdr.log("LV6: base start plan applied: %s" % answer.get("intent", ""))
-            line, prof = _profile(sit, "start")
-            kind = "start"
-        else:
-            LR = _lr()
-            sit = LR.situation(tac, st)
-            ans = LR._forecast(cmdr, tac, st, LR.review(sit, why))
-            answer = json.loads(json.dumps(ans))
-            # an empty answer changes nothing: no set_plan (LR1: a no-op keep_plan review resets PT1 locks)
-            warn = WD.local_set_plan(tac, ans, st, "LV6") if ans.get("directives") else []   # WD3
-            cmdr.log("LV6: base review (%s): %s" % ("; ".join(str(w) for w in why), answer.get("intent", "")))
-            for d in answer.get("directives") or []:
-                cmdr.log("LV6:    " + LR._dtext(d))
-            line, prof = _profile(sit, "review")
-            kind = "review"
-        if line:
-            cmdr.log(line)
-            if prof is not None:
-                sit = dict(sit, profile=prof)   # the plans log record keeps the raw values
-        for w in warn:
-            cmdr.log("LV6:    Note: " + w)
-        s["n"] += 1
-        _record(cmdr, st, sit, answer, warn, why)
-        text = _block(HEAD_START if kind == "start" else HEAD_REVIEW, answer, line)
-        if kind == "start":
-            s["start"] = text
-        return text
+            text = _start(cmdr, st, s, why)
+            s["sent"] = bool(text)
+            return text
+        if _why:
+            return ""                # LV6b: a battle that is no plain field battle gets no base review (LV2)
+        LR = _lr()
+        sit = LR.situation(tac, st)
+        ans = LR._forecast(cmdr, tac, st, LR.review(sit, why))
+        answer = json.loads(json.dumps(ans))
+        # an empty answer changes nothing: no set_plan (LR1: a no-op keep_plan review resets PT1 locks)
+        warn = WD.local_set_plan(tac, ans, st, "LV6") if ans.get("directives") else []   # WD3
+        cmdr.log("LV6: base review (%s): %s" % ("; ".join(str(w) for w in why), answer.get("intent", "")))
+        for d in answer.get("directives") or []:
+            cmdr.log("LV6:    " + LR._dtext(d))
+        line, prof = _profile(sit, "review")
+        return _finish(cmdr, st, s, sit, answer, warn, why, line, prof, HEAD_REVIEW)
     except Exception as ex:  # noqa: BLE001 (the base never stops Claude's ask)
-        s["err"] += 1
-        cmdr.log("LV6 error: %s: %s (Claude is asked without a base)" % (type(ex).__name__, ex))
-        if s["err"] >= ERR_MAX:
-            s["off"] = "errors"
-            cmdr.log("LV6: %d errors, no more base plans in this battle" % s["err"])
+        _error(cmdr, s, ex)
         return ""
+
+
+def _error(cmdr, s, ex):
+    s["err"] += 1
+    cmdr.log("LV6 error: %s: %s (Claude is asked without a base)" % (type(ex).__name__, ex))
+    if s["err"] >= ERR_MAX:
+        s["off"] = "errors"
+        cmdr.log("LV6: %d errors, no more base plans in this battle" % s["err"])
+
+
+def _finish(cmdr, st, s, sit, answer, warn, why, line, prof, head):
+    """Common tail: LV5 line, notes, plans log record, the block text."""
+    if line:
+        cmdr.log(line)
+        if prof is not None:
+            sit = dict(sit, profile=prof)   # the plans log record keeps the raw values
+    for w in warn:
+        cmdr.log("LV6:    Note: " + w)
+    s["n"] += 1
+    _record(cmdr, st, sit, answer, warn, why)
+    return _block(head, answer, line)
+
+
+def _start(cmdr, st, s, why):
+    """The base start plan, applied once: LV1 in a plain field battle, else (LV6b) LP.special. The block text or ""."""
+    tac = cmdr.tac
+    if not tac.own(st) or not tac.foes(st):
+        return ""
+    if _lp().plain_field(tac)[0]:
+        sit = _lp().situation(tac, st)
+        plan = _lp().decide(sit)
+        answer = json.loads(json.dumps(plan))   # set_plan changes the plan it gets; the log keeps the answer
+        warn = WD.local_set_plan(tac, plan, st, "LV6")   # WD3: base plan moves never become a white flag
+        cmdr.log("LV6: base start plan applied: %s" % answer.get("intent", ""))
+        line, prof = _profile(sit, "start")
+    elif LV6B_ON:
+        plan, kind, tag = _lp().special(tac, st)   # LV6b: AM1, VIL1, FORT1, RIV1 as at level easy
+        if not plan:
+            return ""
+        answer = json.loads(json.dumps(plan))
+        warn = WD.local_set_plan(tac, plan, st, "LV6")
+        cmdr.log("LV6b: base %s start plan applied (%s): %s" % (kind, tag, answer.get("intent", "")))
+        sit, line, prof = {"kind": kind, "ai": (tac.battle or {}).get("ai")}, None, None
+    else:
+        return ""
+    text = _finish(cmdr, st, s, sit, answer, warn, why, line, prof, HEAD_START)
+    s["start"], s["tick"] = text, st.get("tick")
+    return text
+
+
+def early(cmdr, st):
+    """LV6b: Commander.tick hook after LP1. The base start plan once with LP1's timing, without waiting for the ask
+    (the ask may wait for the map, or went out before the plan could be made). Never raises."""
+    if not (LV6_ON and LV6B_ON):
+        return
+    s = _state(cmdr)
+    if s["start"] is not None or s.get("early") or getattr(cmdr, "plans", 0) or not gate(cmdr)[0]:
+        return
+    tac = cmdr.tac
+    try:
+        if tac.plan is None or not tac.own(st) or not tac.foes(st):
+            return               # the tactician steps once first (as LP1)
+        now = st.get("tick") or 0
+        s["t0"] = now if s.get("t0") is None else s["t0"]
+        if not _lp()._sp().all_seen(st) and now - s["t0"] < _lp().LP1_SEEN_WAIT_S:
+            return
+        s["early"] = True
+        if not _start(cmdr, st, s, ["Battle start (LV6b base before Claude's answer)"]):
+            cmdr.log("LV6b: no base start plan (%s), the default plan leads until Claude answers"
+                     % (_lp().plain_field(tac)[1] or "no own or enemy units"))
+    except Exception as ex:  # noqa: BLE001
+        s["early"] = True
+        _error(cmdr, s, ex)
+
+
+def leads(cmdr):
+    """LV6b: Commander.hold_s hook. True when the engine leads at once (no Package S hold for Claude's plan)."""
+    if not (LV6_ON and LV6B_ON) or not gate(cmdr)[0]:
+        return False
+    s = _state(cmdr)
+    if not s.get("told"):
+        s["told"] = True
+        cmdr.log("LV6b: no start hold, the engine leads until Claude's plan comes and replaces it")
+    return True
+
+
+def again(cmdr, st):
+    """LV6b: VIL2h hook at levels normal and hard. A village map found late: the base start plan made again at once;
+    the VIL2h start ask sends it even after Claude's first plan. True when a base was applied. Never raises."""
+    if not (LV6_ON and LV6B_ON) or not gate(cmdr)[0]:
+        return False
+    s = _state(cmdr)
+    try:
+        if _start(cmdr, st, s, ["Battle start again (LV6b, VIL2h: village map found late)"]):
+            s["again"], s["sent"] = True, False
+            cmdr.log("LV6b: village map found late, the base start plan is made again")
+            return True
+    except Exception as ex:  # noqa: BLE001
+        _error(cmdr, s, ex)
+    return False
 
 
 def failed(cmdr):

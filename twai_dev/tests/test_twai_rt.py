@@ -4,6 +4,7 @@
 3. Whole chain tactician - executor with units that walk: the way round is walked, the planned enemy is hit from behind.
 4. Enemies in the way are fought, others not. An order that does not work: again, next knot, given up.
 5. Left over units take another front. 6. Claude: attack_from rear, via, text, schema. 7. Switch off.
+8. RT fix 09.12.: defenders in a village or walled city walk the street net (lead), E503R measures the knot.
 Needs the maps (TWAI_GAME with twai_karten) and twai_units.json. Run: PYTHONPATH=. python3 test_twai_rt.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import math
@@ -307,6 +308,214 @@ gx = run(tc, sc, GEN + FOOT + pikes, 100)
 RT.Walker.order = bad
 check("an error inside the walker does not stop the siege attack (logged, every unit has an order)",
       any("street net: error" in s for s in LC) and all(grp(gx, u["id"]) for u in FOOT), LC[-2:])
+
+# ---------------------------------------------------------------- 8. RT fix 09.12.: defenders walk the street net
+# Owner game test 20261208_140208 (village defence, roman_minor_port_b): the game's own path took the defenders from the
+# north to the west entry (-179, -152) and back east to the square; E503R resent those detours as drift.
+print("--- 8. RT fix 09.12.: village and city defence walk the street net, E503R measures the knot")
+import twai_village as V  # noqa: E402
+import twai_general2 as G2  # noqa: E402
+dist = RT.dist
+VMAP = [x for x in V.minor_maps(KARTEN) if x[0].endswith("roman_minor_port_b")]
+VM = V.load(KARTEN, *VMAP[0]) if VMAP else None
+WEST = (-179.0, -152.0)          # the west entry node where the units piled up
+SLOT = (107.0, -170.0)
+
+
+class DefTac:
+    def __init__(self, ai="defender", model=VM, city_def=None):
+        self.battle = {"kind": "land", "ai": ai}
+        self._vil1 = {"model": model}
+        self.city = city_def
+        self.db, self.L = DB, []
+
+    def log(self, t):
+        self.L.append(t)
+
+    def siege_def(self):
+        return self.city is not None
+
+
+def def_run(start, to, ticks=110, task="move", tac=None, step_m=6.0, extra=None):
+    """One defender with a group order to `to`; it walks 6 m per tick to its last sent order point.
+    Returns (sent [(tick, x, z, line)], tac, ex, unit)."""
+    tac = tac or DefTac()
+    ex = X.Executor()
+    u = un("A1.4", HEAVY, start[0], start[1])
+    u["moving"] = True
+
+    def st_(t):
+        s = {"tick": t, "phase": "battle", "units": [u], "buildings": {}, "vehicles": {}, "caps": set(CAPS)}
+        s["by_id"] = {"A1.4": u}
+        return s
+    g = {"name": "hold square A1.4", "units": ["A1.4"], "task": task, "run": True}
+    g.update({"to": list(to)} if task == "move" else {"target": "E1.1"})
+    g.update(extra or {})
+    ex.set_plan({"intent": "t", "groups": [g]}, st_(0))
+    sent, tgt = [], None
+    for t in range(1, ticks):
+        s = st_(t)
+        o = ex.step(s)
+        o = RT.lead(tac, ex, s, o)
+        for ln in ex.order_lines(s, o):
+            p = ln.split(",")
+            if p[1] == "move":
+                tgt = (float(p[2]), float(p[3]))
+                sent.append((t, tgt[0], tgt[1], ln, (u["x"], u["z"])))
+        if tgt:
+            d = math.hypot(tgt[0] - u["x"], tgt[1] - u["z"])
+            if d > 0:
+                u["x"] += (tgt[0] - u["x"]) / d * min(step_m, d)
+                u["z"] += (tgt[1] - u["z"]) / d * min(step_m, d)
+    return sent, tac, ex, u
+
+
+if VM is None:
+    check("roman_minor_port_b village map present", False, "no map")
+else:
+    check("R1 switch RT_DEF_ON default True, one hook in twai_general2 before the order lines",
+          "\nRT_DEF_ON = True" in open(RT.__file__, encoding="utf-8").read()
+          and "RTW.lead(self.tac, self.ex, st, orders)" in open(G2.__file__, encoding="utf-8").read())
+    check("R2 the street map only in defence: village defender yes, attacker no, field (no map) no",
+          RT.def_model(DefTac()) is VM and RT.def_model(DefTac(ai="attacker")) is None
+          and RT.def_model(DefTac(model=None)) is None)
+    check("R3 the straight line (-60, 0) -> (107, -170) crosses houses, (84, 14) -> (70, -175) does not",
+          RT.house_m(VM, (-60.0, 0.0), SLOT) >= RT.RT_DEF_HOUSE_M and RT.house_m(VM, (84.0, 14.0), (70.0, -175.0)) == 0,
+          (RT.house_m(VM, (-60.0, 0.0), SLOT), RT.house_m(VM, (84.0, 14.0), (70.0, -175.0))))
+    w = RT.def_way(VM, (-60.0, 0.0), SLOT)
+    check("R4 the street way never comes near the west entry (all knots > 60 m from (-179, -152)), it ends on the slot",
+          w is not None and min(dist(p, WEST) for p in w[0]) > 60.0 and w[0][-1] == SLOT, w)
+    alt = sum(dist(p, q) for p, q in zip([(-60.0, 0.0), (30.0, 17.0), (84.0, 14.0), (84.0, -139.0), (47.8, -172.0)],
+                                         [(30.0, 17.0), (84.0, 14.0), (84.0, -139.0), (47.8, -172.0), SLOT]))
+    check("R5 the street length is the shortest street way (longer than the straight 238 m, shorter than the east way %.0f m)"
+          % alt, w is not None and dist((-60.0, 0.0), SLOT) < w[1] < alt, w and w[1])
+    sent, tac, ex, u = def_run((-60.0, 0.0), SLOT)
+    pts = [(s[1], s[2]) for s in sent]
+    check("R6 the first order is the first street knot, not the slot (one short stretch)",
+          sent and dist(pts[0], SLOT) > 100 and dist(pts[0], (-60.0, 0.0)) <= RT.RT_KNOT_MAX_M + 1, sent[:2])
+    check("R7 no order of the walk goes near the west entry, the unit never comes within 60 m of it",
+          min(dist(p, WEST) for p in pts) > 60.0, pts)
+    first_end = next((i for i, p in enumerate(pts) if dist(p, SLOT) < 1.0), None)
+    legs = pts[:first_end + 1] if first_end is not None else pts
+    check("R8 the knots go out one after the other, each shortly before arrival (within Walker.arrive_m of the last knot)",
+          len(legs) >= 4 and all(dist(sent[i][4], legs[i - 1]) <= RT.Walker.arrive_m(DB.get(HEAVY).get("speed_run")) + 6.0
+                                 for i in range(1, len(legs))), [(round(s[4][0]), round(s[4][1])) for s in sent])
+    last = [s for s in sent if dist((s[1], s[2]), SLOT) < 1.0]
+    check("R9 the last order is the original slot order with its facing; the unit arrives",
+          last and dist((u["x"], u["z"]), SLOT) < 2.0 and last[0][3].count(",") >= 5, last[:1])
+    check("R10 one 'RT:' line per walk start with from, to, knots, street m and straight m",
+          len([t for t in tac.L if t.startswith("RT: A1.4 walks")]) == 1 and "straight 238 m" in tac.L[0], tac.L)
+    check("R11 E503R: no drift resend during the walk", not ex.drift_msgs, ex.drift_msgs)
+    RT.RT_DEF_ON = False
+    s0, tac0, _, _ = def_run((-60.0, 0.0), SLOT, ticks=4)
+    RT.RT_DEF_ON = True
+    check("R12 switch off: the old single order to the slot, no RT line",
+          s0 and dist((s0[0][1], s0[0][2]), SLOT) < 1.0 and not tac0.L, s0)
+    s1, tac1, _, _ = def_run((-60.0, 0.0), SLOT, ticks=4, task="attack")
+    check("R13 attack orders stay untouched (no walk record, no RT line)", not tac1.L and not tac1.__dict__.get("_rtdef"),
+          tac1.L)
+    s2, tac2, _, _ = def_run((84.0, 14.0), (70.0, -175.0), ticks=4)
+    s3, tac3, _, _ = def_run((-20.0, -100.0), (30.0, -150.0), ticks=4)
+    check("R14 a free straight line (no house on it) and a short move (< RT_DEF_MIN_M) go out as one order",
+          s2 and dist((s2[0][1], s2[0][2]), (70.0, -175.0)) < 1.0 and s3 and dist((s3[0][1], s3[0][2]), (30.0, -150.0)) < 1.0
+          and not tac2.L and not tac3.L, (s2, s3))
+    s4, tac4, _, _ = def_run((-60.0, 0.0), SLOT, ticks=4, tac=DefTac(ai="attacker"))
+    s5, tac5, _, _ = def_run((-60.0, 0.0), SLOT, ticks=4, extra={"waypoints": [[-20.0, -140.0]]})
+    check("R15 village attack and a group with its own waypoints (VIL5, Claude via): no walk",
+          not tac4.L and s4 and dist((s4[0][1], s4[0][2]), SLOT) < 1.0 and not tac5.L, (s4[:1], tac5.L))
+    # target change: the walk ends, a new one starts to the new slot
+    tacc = DefTac()
+    sent_c, _, exc, uc = def_run((-60.0, 0.0), SLOT, ticks=8, tac=tacc)
+    stc = {"tick": 8, "phase": "battle", "units": [uc], "buildings": {}, "vehicles": {}, "caps": set(CAPS), "by_id": {"A1.4": uc}}
+    exc.set_plan({"intent": "t", "groups": [{"name": "g", "units": ["A1.4"], "task": "move", "to": [-150.0, 30.0], "run": True}]}, stc)
+    oc = RT.lead(tacc, exc, stc, exc.step(stc))
+    rc = tacc._rtdef.get("A1.4")
+    nxt = (-150.0, 30.0) if rc is None else rc["pts"][0]
+    check("R16 the slot changes: the walk to the old slot ends (a record only for the new slot, its own first knot)",
+          (rc is None or rc["to"] == (-150.0, 30.0)) and dist((oc["A1.4"][1], oc["A1.4"][2]), nxt) < 1.0
+          and min(dist(nxt, (p[1], p[2])) for p in sent_c) > 10.0, (rc, oc))
+    # given up: the walk's time ran out
+    tacg = DefTac()
+    _, _, exg, ug = def_run((-60.0, 0.0), SLOT, ticks=4, tac=tacg)
+    tacg._rtdef["A1.4"]["end"] = 0
+    stg = {"tick": 5, "phase": "battle", "units": [ug], "buildings": {}, "vehicles": {}, "caps": set(CAPS), "by_id": {"A1.4": ug}}
+    og = RT.lead(tacg, exg, stg, exg.step(stg))
+    og2 = RT.lead(tacg, exg, dict(stg, tick=6), exg.step(dict(stg, tick=6)))
+    check("R17 a walk over its time is given up once: the direct order, one log line, no restart",
+          dist((og["A1.4"][1], og["A1.4"][2]), SLOT) < 1.0 and dist((og2["A1.4"][1], og2["A1.4"][2]), SLOT) < 1.0
+          and len([t for t in tacg.L if "given up" in t]) == 1, (og, tacg.L))
+    # an error inside: the direct orders, one log line
+    class BadMap:
+        nodes = {1: {"c": (0.0, 0.0)}}
+
+        def in_house(self, x, z):
+            return 1 / 0
+    tace = DefTac(model=BadMap())
+    se, _, _, _ = def_run((-60.0, 0.0), SLOT, ticks=4, tac=tace)
+    check("R18 an error inside the walk: the direct order, one 'RT: street walk error' line",
+          se and dist((se[0][1], se[0][2]), SLOT) < 1.0 and len([t for t in tace.L if "street walk error" in t]) == 1,
+          tace.L)
+    # walled city defence (greek_port_a): the walk grid decides
+    a16, b19 = tuple(city.nodes[16]["c"]), tuple(city.nodes[19]["c"])
+    tcy = DefTac(model=None, city_def=city)
+    sc, _, _, _ = def_run(a16, b19, ticks=6, tac=tcy)
+    check("R19 walled city defence: a move across blocked cells inside the walls walks the street net",
+          RT.def_model(tcy) is city and RT.house_m(city, a16, b19) >= RT.RT_DEF_HOUSE_M and sc
+          and dist((sc[0][1], sc[0][2]), b19) > 60 and any(t.startswith("RT: A1.4 walks") for t in tcy.L), (sc[:1], tcy.L))
+    # the four square entry holders of the game (VIL4e posts, starts from the trace at t=23)
+    real = {"A1.4": ((-64.0, 7.0), (107.0, -170.0)), "A1.5": ((-64.0, 46.0), (82.0, -126.0)),
+            "A1.6": ((-12.0, 219.0), (1.0, -146.0)), "A1.7": ((7.0, 208.0), (10.0, -206.0))}
+    ways = {k: RT.def_way(VM, a, b) for k, (a, b) in real.items()}
+    check("R23 game 20261208_140208: the four square holders all walk, no knot within 60 m of the west entry, way < 1.7 x straight",
+          all(w and RT.house_m(VM, *real[k]) >= RT.RT_DEF_HOUSE_M and min(dist(p, WEST) for p in w[0]) > 60.0
+              and w[1] < 1.7 * dist(*real[k]) for k, w in ways.items()),
+          {k: w and (round(w[1]), round(dist(*real[k])), round(min(dist(p, WEST) for p in w[0]))) for k, w in ways.items()})
+    # RT fix 08.12. (game 20261208_164130): a walker that stands still takes the next knot, the last one the direct order
+    FACE = (-300.0, -170.0)
+    ss, tas, exs, _ = def_run((-64.0, 7.0), SLOT, ticks=140, step_m=0.0, extra={"face": list(FACE)})
+    tg = []
+    for t_, x_, z_, ln_, _p in ss:
+        if not tg or tg[-1][:2] != (x_, z_):
+            tg.append((x_, z_, ln_))
+    check("R24 stands still: knot after knot every RT_DEF_STUCK_T ticks, then the direct order to the slot",
+          len(tg) >= 3 and dist(tg[-1][:2], SLOT) < 1.0
+          and len([t for t in tas.L if "stands still" in t]) >= 2 and not any("given up" in t for t in tas.L), (tg, tas.L))
+    check("R25 the last knot: the direct order (log says so)", any("the direct order" in t and "stands still" in t for t in tas.L), tas.L)
+    ang = float(tg[-1][2].split(",")[5])
+    want = X.bearing_towards(SLOT, FACE)
+    check("R26 facing of the final move = the group's facing (towards its face point)",
+          abs((ang - want + 180) % 360 - 180) < 1.0, (ang, want))
+    sm, tam, _, _ = def_run((-64.0, 7.0), SLOT, ticks=140, step_m=6.0)
+    check("R27 a unit that keeps walking gets no stuck jump", not any("stands still" in t for t in tam.L), tam.L)
+    # E503R on a leg: the unit closes on its knot while its distance to the final target grows
+    def drift_leg(walk):
+        exd = X.Executor()
+        out = []
+        for k in range(1, 25):
+            ud = {"id": "A1.1", "side": "A", "kind": "inf", "x": 100.0, "z": 10.0 * k, "men": 80, "routing": False,
+                  "moving": True}
+            sd = {"tick": k, "units": [ud], "by_id": {"A1.1": ud}}
+            o = ("move", 100.0, 250.0, "run", 0.0) if walk else ("move", 0.0, 0.0, "run", 0.0)
+            if walk:
+                exd.walk["A1.1"] = (100.0, 250.0)
+            if exd.order_lines(sd, {"A1.1": o}):
+                out.append(k)
+        return out, exd
+    ow, exw = drift_leg(True)
+    on, _ = drift_leg(False)
+    check("R20 E503R: a walking unit on its leg (order = its knot, closing on it while the final target (0, 0) falls 160 m behind) is not resent",
+          ow == [1] and not exw.drift_msgs, ow)
+    check("R21 E503R unchanged without a walk: the same path away from the order point is resent as drift",
+          len(on) >= 2, on)
+    exk = X.Executor()
+    exk.walk["A1.1"] = (100.0, 250.0)
+    uk = {"id": "A1.1", "side": "A", "kind": "inf", "x": 100.0, "z": 200.0, "routing": False}
+    exk.drifting("A1.1", ("move", 100.0, 250.0, "run", 0.0), uk, 1)
+    exk.walk["A1.1"] = (160.0, 250.0)
+    exk.drifting("A1.1", ("move", 160.0, 250.0, "run", 0.0), uk, 2)
+    check("R22 E503R: the next knot starts a new drift record (measured against that knot)",
+          exk.drift["A1.1"][2] == (160.0, 250.0) and abs(exk.drift["A1.1"][0] - dist((100.0, 200.0), (160.0, 250.0))) < 0.1,
+          exk.drift)
 
 SG.ATT_SPREAD = True
 print("\nRESULT rt: %s (%d errors)" % ("OK" if not FAILS else "ERRORS", len(FAILS)))

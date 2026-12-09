@@ -367,6 +367,7 @@ def _decide(tac, st, board, m, now):
         if s not in trig or (a is not None and now - a["t"] < CMD5C_DECIDE_S):
             continue
         ans, why, ids = _choose(tac, st, board, s)
+        ans, why, ids = _mod("twai_grpcheck").big(tac, st, board, s, ans, why, ids)   # GRP1: where it goes, what it leaves
         if a is not None:
             a["t"] = now
             if ans == a["answer"] or now - a["since"] < CMD5C_KEEP_S:

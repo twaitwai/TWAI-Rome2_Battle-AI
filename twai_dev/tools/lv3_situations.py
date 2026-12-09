@@ -16,7 +16,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEV = os.path.dirname(HERE)
-SESSIONS = os.path.join(DEV, "sitzungen")
+SESSIONS = os.path.join(DEV, "sessions")
+if not os.path.isdir(SESSIONS) and os.path.isdir(os.path.join(DEV, "sitzungen")):  # EN1: old folder name
+    SESSIONS = os.path.join(DEV, "sitzungen")
 OUT = os.path.join(DEV, "tests", "testdata", "lv3_situations.json")
 GOLD_SESSION = "20261124_190959"
 
@@ -354,7 +356,8 @@ def parse_briefing(b, prob, where):
                 section.append(u)
     out["own_units"] = own
     out["enemy_units"] = enemy
-    if not own:
+    grp = any(ln.startswith("YOUR GROUPS") for ln in lines)   # 07.12.: since 01.12. groups, no unit lines
+    if not own and not grp:
         prob.add(where, "no own units")
     return out
 

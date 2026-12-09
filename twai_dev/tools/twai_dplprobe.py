@@ -13,7 +13,7 @@ lines (grep style) and prints per battle (a battle starts at the line "twai_batt
 owner is alliance_owner_id as the game gives it; the count line names ai_alliance (TWAI) and player_alliance (indexes of
 bm:alliances()), so compare the two by eye until a game test shows how they map.
 Usage: python twai_dev/tools/twai_dplprobe.py [session folder | twai_log.txt] [--all] [--csv <file>]
-       (default: the newest folder in twai_dev/sitzungen; --all prints every item; --csv writes every item)
+       (default: the newest folder in twai_dev/sessions; --all prints every item; --csv writes every item)
 """
 import collections
 import csv
@@ -22,7 +22,9 @@ import re
 import sys
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-SESSIONS = os.path.join(os.path.dirname(TOOLS), "sitzungen")
+SESSIONS = os.path.join(os.path.dirname(TOOLS), "sessions")
+if not os.path.isdir(SESSIONS) and os.path.isdir(os.path.join(os.path.dirname(TOOLS), "sitzungen")):  # EN1: old folder name
+    SESSIONS = os.path.join(os.path.dirname(TOOLS), "sitzungen")
 MARK = "DPL1 "
 LOADED = re.compile(r"twai_battle4f\.lua loaded")
 ITEM = re.compile(r"^(\w+) i=(\d+)(?: (.*))?$")

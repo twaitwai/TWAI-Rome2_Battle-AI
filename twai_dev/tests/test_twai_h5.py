@@ -121,9 +121,11 @@ del side[5]
 check("clearance (target_safe): another fighting enemy 30 m beside the target: no H5 strike",
       call(tactician({"E1.1": 60, "E1.2": 40}), 10, side) is GS.PASS)
 ele = base(extra=[unit("E1.4", 60, 15)])
+GS.H5_FC_ON = False   # H5 fix 09.12.: the forecast rightly counts the winning elephant as joiner (0.5): only the target rule here
 check("elephant (twai_elephant.is_elephant) in melee with A1.3, break 90: no strike on it; Socii (break 60) taken",
       (lambda r: r is not GS.PASS and r is not None and r["id"] == "E1.1")(
           call(tactician({"E1.1": 60, "E1.4": 90}), 10, ele)), DB.role_of(ele[-1]))
+GS.H5_FC_ON = True
 t = tactician()
 foot = base()
 foot[0] = dict(foot[0], type="CiG_Rome_Praetorians", kind="inf")
@@ -194,6 +196,90 @@ g1 = grp.get("A1.1") or {}
 check("switch off: no rear strike (old rules: not on a fighting enemy)",
       not (g1.get("task") == "attack" and g1.get("target") == "E1.1"), g1)
 T.H5_ON = True
+
+# ---- H5 fix 09.12. (game test 20261208_111206 B2 11:41:54): the way to the strike ran past the fighting E1.12 (A1.3
+# losing to it) and the general fell into melee with it. Scene: E1.2 fights A1.3 25 m beside his way to E1.1.
+def lane(gs1=False, **e12):
+    us = base()
+    us[3] = unit("A1.3", 35, -30)                         # A1.3 in melee with E1.2 beside the way
+    us[5] = unit("E1.2", 25, -20, **e12)                  # 43 m from the target (target_safe passes), 25 m off the way
+    return us
+
+
+logs = []
+t = tactician({"E1.1": 60}, logs=logs)
+check("fix 09.12.: fighting foot E1.2 25 m beside his way: no H5 strike, log names E1.2",
+      call(t, 10, lane()) is GS.PASS and t.gen_strike is None
+      and any("no rear strike on E1.1: E1.2 fights" in l for l in logs), logs[-3:])
+r = call(tactician({"E1.1": 60}), 10, lane(routing=True))
+check("fix 09.12.: the same unit routing: the strike starts", r is not GS.PASS and r is not None and r["id"] == "E1.1", r)
+GS.H5_WAY_ON = GS.H5_FC_ON = False
+r = call(tactician({"E1.1": 60}), 10, lane())
+GS.H5_WAY_ON = GS.H5_FC_ON = True
+check("fix 09.12.: H5_WAY_ON and H5_FC_ON False: the strike starts as before", r is not GS.PASS and r is not None, r)
+t = tactician({"E1.1": 60})
+r0 = call(t, 10, base())
+us = lane()
+us[0] = unit("A1.1", 0, -40)                              # on the way, no impact yet
+r1 = call(t, 11, us)
+check("fix 09.12.: running strike before the impact, a fighting foot unit near his way: strike ends",
+      r0 is not GS.PASS and r0 is not None and r1 is None and t.gen_strike is None, (r1, t.gen_strike))
+logs = []
+t = tactician({"E1.1": 60, "E1.4": 90}, logs=logs)
+call(t, 10, base(extra=[unit("E1.4", 60, 15)]))
+check("fix 09.12.: forecast under FC_ALONE_R (winning elephant joins E1.1): no strike, log 'forecast 0.5 under 2.0'",
+      t.gen_strike is None and any("no rear strike on E1.1: forecast" in l and "under 2.0" in l for l in logs), logs[-3:])
+t = tactician({"E1.1": 60})
+t.step(scene(10, lane(bearing=180.0)))
+t.step(scene(11, lane(bearing=180.0)))
+grp = {x: g for g in t.last_groups for x in g["units"]}
+g1 = grp.get("A1.1") or {}
+to = g1.get("to") or [0.0, -70.0]
+check("fix 09.12., full step: no H5 strike past the fighting E1.2; his order (GEN3 may lead round) keeps 30 m off E1.2",
+      not (g1.get("task") == "attack" and g1.get("target") in ("E1.1", "E1.2")) and g1.get("name") != "General rear strike"
+      and __import__("twai_strikelane")._seg_dist((25.0, -20.0), (0.0, -70.0), tuple(to)) >= GS.H5_WAY_CLEAR_M, g1)
+
+# ---- H5 fix 09.12. (owner): try every free GS1 side by length, the strike and the movement use the clear one
+SLM = __import__("twai_strikelane")
+SLM.GS1_ON = True
+
+
+def sides2(*extra):
+    """General at x=30: the right side (75 m) is shorter than the left one (113 m); E1.2/E1.5 parked far away."""
+    us = base(gen=(30, -70))
+    us[2], us[5] = unit("A1.3", 300, 0), unit("E1.2", 400, 500)
+    return us + [unit(*e) if isinstance(e, tuple) else e for e in extra]
+
+
+logs = []
+t = tactician({"E1.1": 60}, logs=logs)
+r = call(t, 10, sides2())
+check("fix 09.12. sides: both sides clear: the shorter right side is taken, log names it",
+      r is not GS.PASS and r is not None and GS.state(t).side == "right"
+      and any("rear strike on E1.1" in l and "by the right side" in l for l in logs), (r, logs[-2:]))
+blk_r = lambda: sides2(("E1.5", 70, -20))      # fighting foot 18 m beside the right way
+logs = []
+t = tactician({"E1.1": 60}, logs=logs)
+us = sides2(); us[5] = unit("E1.2", 70, -20)
+r = call(t, 10, us)
+check("fix 09.12. sides: short right way blocked by E1.2, long left way clear: strike by the left side",
+      r is not GS.PASS and r is not None and r["id"] == "E1.1" and GS.state(t).side == "left"
+      and any("by the left side" in l for l in logs), (r, logs[-2:]))
+st = scene(11, us)
+g1, t1 = st["by_id"]["A1.1"], st["by_id"]["E1.1"]
+call(t, 11, us)
+out = SLM.shape(t, st, g1, t1, t.own(st), {"units": ["A1.1"], "target": "E1.1", "attack_from": "rear"})
+pos = (out or {}).get("positions") or [{}]
+check("fix 09.12. sides: the movement rides the left side too (run-up point x < 0, not the shorter right side)",
+      pos[0].get("x", 1.0) < 0, out)
+logs = []
+t = tactician({"E1.1": 60}, logs=logs)
+us = sides2(("E1.5", -25, -35)); us[5] = unit("E1.2", 70, -20)
+r = call(t, 10, us)
+check("fix 09.12. sides: both ways blocked: no strike, log names a blocker",
+      r is GS.PASS and t.gen_strike is None and any("no rear strike on E1.1: E1." in l and "fights within" in l for l in logs),
+      (r, logs[-2:]))
+SLM.GS1_ON = False
 
 if fails:
     print("RESULT h5: %d FAILED: %s" % (len(fails), "; ".join(fails)))

@@ -36,7 +36,7 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
    - prüft Python (fehlt es, fragt er "Jetzt installieren?" und installiert es mit winget, sonst sagt er dir, was zu tun ist),
    - installiert die Python-Pakete,
    - sucht den Spielordner (auch in anderen Steam-Bibliotheken) und schreibt ihn in `twai_mod\config.json`,
-   - kopiert das Pack in den Ordner `data` des Spiels, wenn es dort fehlt (ein vorhandenes Pack überschreibt er nie), dazu das Bild `TWAI_Claude_Rome2.png`: dann zeigt der Mod-Manager das TWAI-Bild,
+   - baut das Pack aus deinen eigenen Spieldateien (passend zu deiner Spielversion und deinen Kampagnen) und kopiert es in den Ordner `data` des Spiels. Ein anderes, älteres Pack ersetzt er unter demselben Namen (das alte wird als `TWAI_Claude_Rome2.pack.bak_<Datum>` gesichert, nur eine Sicherung). Läuft Rome II noch, meldet er es: Spiel schließen, Installer nochmal starten. Dazu das Bild `TWAI_Claude_Rome2.png`: dann zeigt der Mod-Manager das TWAI-Bild,
    - holt einmal die Kartendaten aus dem Spiel (ein paar Minuten, etwa 230 MB),
    - baut einmal die Einheitendaten aus deinem installierten Spiel und deinen Mods (etwa 1 Minute; TWAI liefert keine Werte aus dem Spiel oder aus DeI mit),
    - fragt, ob er Claude Code installieren soll. Ohne Claude: `n` tippen und Enter. Das ist kein Fehler,
@@ -54,19 +54,20 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
 1. Doppelklick auf `2 Start TWAI.bat` im Ordner `TWAI_Rome2` (oder auf das TWAI-Symbol auf dem Desktop).
 2. Das Fenster prüft, ob Claude Code da und eingeloggt ist. Das kostet nichts.
    - **Ohne Claude** (oder nicht eingeloggt): TWAI startet sofort auf Stufe 1 und sagt dir, wie du später Stufe 2 und 3 bekommst.
-   - **Mit Claude:** Stufe wählen: `1` leicht, `2` normal, `3` schwer (Enter = 3).
+   - **Mit Claude:** Stufe wählen: `1` standard, `2` advisor (Berater), `3` strategist (Stratege). Enter wählt 3. Im Menü stehen die englischen Namen.
 3. Es zeigt eine Prüfliste. Enter drücken.
    - Gibt es auf GitHub eine neuere TWAI-Version, fragt das Fenster vorher: `j` installiert sie, Enter lässt alles, wie es ist. Deine `config.json` bleibt, alte Dateien liegen danach in `_update_backup`. Danach `2 Start TWAI.bat` neu starten.
    - Ohne Internet wird die Prüfung einfach übersprungen.
+   - Das TWAI-Pack wird auf deinem PC aus deinen eigenen Spieldateien gebaut (Installer und Startknopf). Bei jedem Start prüft das Fenster, ob es noch zu deinem Spiel passt: nach einem Spiel-Update (auch der Beta "Pantheon"), mit anderen Kampagnen-Packs oder nach einem TWAI-Update baut es das Pack neu und zeigt eine Zeile `PACK2: pack rebuilt ...`. Die Einheitendaten baut TWAI dann auch neu (etwa 1 Minute). Läuft Rome II dabei schon, schließ es und starte TWAI neu.
 4. Frage nach der Anzeige: Enter heißt nein (im Vollbild sieht man sie sowieso nicht).
 5. Rome 2 startet über Steam. Startest du Rome II über einen anderen Launcher, starte es dort wie immer: TWAI wartet bis zu 10 Minuten. Lade deine Kampagne und kämpfe. Lass das TWAI-Fenster offen und schließe es nicht von Hand.
 6. Sobald Rome 2 läuft, kann Windows nach dem Admin-Recht für den Leser von Müdigkeit und Moral fragen (er liest sie aus dem Spielspeicher und ändert nichts). Die Frage kann hinter dem Spiel liegen: mit Alt+Tab nachsehen. "Ja" ist besser, "Nein" geht auch (dann schätzt TWAI Müdigkeit und Moral selbst).
-7. Wenn du Rome 2 beendest, beendet TWAI alles selbst, öffnet den Bericht und schließt sein Fenster nach ein paar Sekunden.
+7. Wenn du Rome 2 beendest, beendet TWAI alles selbst und schließt sein Fenster nach ein paar Sekunden.
 
 **Die Stufen:**
-- **1 leicht:** nur Python, ohne Claude, kostet nichts.
-- **2 normal:** Claude plant die Schlacht am Anfang und prüft sie zwischendurch.
-- **3 schwer:** Claude plant und prüft öfter, mit einem stärkeren Modell. Das braucht mehr von deinem Abo.
+- **1 standard:** nur Python, ohne Claude, kostet nichts.
+- **2 advisor (Berater):** Claude plant die Schlacht am Anfang und prüft sie zwischendurch.
+- **3 strategist (Stratege):** Claude plant und prüft öfter, mit einem stärkeren Modell. Das braucht mehr von deinem Abo.
 - Antwortet Claude in der Schlacht nicht (Internet weg, Abo-Grenze, Anmeldung abgelaufen), führt TWAI nach zwei Fehlversuchen allein weiter wie auf Stufe 1. In der nächsten Schlacht versucht er es wieder.
 
 **Mods an- und abschalten:** Das machst du wie immer im Mod-Manager. TWAI merkt beim Start selbst, welche Kampf-Mods aktiv sind (Einheiten, Waffen, Geschosse).
@@ -76,8 +77,8 @@ So machst du die Kopie (vor jedem größeren Update, vor einem neuen Pack, vor n
 - Von Hand geht es weiter mit `twai_dev\tools\twai_packdump.bat` und danach `twai_dev\tools\twai_units_build.bat <NAME>`.
 
 **Was TWAI auf deinem PC schreibt:**
-- Im Spielordner: Dateien, die mit `twai_` beginnen (`twai_state.txt`, `twai_orders.txt`, `twai_log.txt`, `twai_general_log.txt`, `twai_errors.txt`, `twai_fehlerbericht.txt` und andere). Darüber reden Spiel und TWAI. Kann das Spiel dort nicht schreiben, nimmt es `C:\Users\Public`.
-- Im Ordner `TWAI_Rome2`: Kartendaten und Einheiten-Daten in `twai_mod\data`, eine Kopie jeder Sitzung in `twai_dev\sitzungen`, alte Logs in `twai_dev\archive\twai_alt`.
+- Im Spielordner: Dateien, die mit `twai_` beginnen (`twai_state.txt`, `twai_orders.txt`, `twai_log.txt`, `twai_general_log.txt`, `twai_errors.txt`, `twai_error_report.txt` und andere). Darüber reden Spiel und TWAI. Kann das Spiel dort nicht schreiben, nimmt es `C:\Users\Public`.
+- Im Ordner `TWAI_Rome2`: Kartendaten und Einheiten-Daten in `twai_mod\data`, eine Kopie jeder Sitzung in `twai_dev\sessions`, alte Logs in `twai_dev\archive\twai_alt`.
 - Das Pack in `<Spiel>\data`, das Symbol `TWAI` auf dem Desktop (wenn du ja gesagt hast).
 - Deine Spielstände fasst TWAI nicht an.
 
@@ -154,6 +155,6 @@ Ohne den Knopf (von Hand):
 - `GUIDE.md`: die englische Fassung dieser Anleitung.
 - `1 Install TWAI.bat`, `2 Start TWAI.bat` und `3 Uninstall TWAI.bat`: die drei Knöpfe. Zum Spielen brauchst du nur die ersten zwei. Der dritte entfernt TWAI wieder.
 - `twai_mod\`: alles, was die Knöpfe zum Spielen brauchen (`code\`, `data\`, `start\` mit den Skripten hinter den Knöpfen und dem Logo, `config.json`, `pack\`).
-- `twai_dev\`: alles zum Entwickeln (`tests\`, `tools\`, `docs\`, `sitzungen\` mit den Logs der Spieltests, `archive\` mit altem Code).
+- `twai_dev\`: alles zum Entwickeln (`tests\`, `tools\`, `docs\`, `sessions\` mit den Logs der Spieltests, `archive\` mit altem Code).
 - `twai_dev\docs\STAND.md`: Stand der Arbeit, Schalter, offene Pakete.
 - `twai_dev\docs\Einstieg_kurz.md`: technischer Kurzeinstieg (State-Dict, Befehlsformat, Hooks, Tests).

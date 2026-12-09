@@ -3,6 +3,7 @@
 twai_cavcycle, twai_patharound). Scenes of the game 17.11., battle 3 from 00:13:33 (positions in metres, types from
 twai_units.json). H1 is a stub here. Start: python test_twai_gn1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_ON = False   # STR1 07.12.: measures the old cost forecast ratios (re-baseline in STR1b)
 import json
 import os
 
@@ -24,6 +25,7 @@ GNP.GN1_ON = True
 SWITCH_GN2 = GR.GN2_ON
 # old GN1/SU1 reach, GN2 (owner 21.11.) limits it: this whole file tests the old reach, test_twai_gn2 the limit
 GR.GN2_ON = False
+SWITCH_GN1F, GNP.GN1F_ON = GNP.GN1F_ON, False   # pin 06.12. (GN1f): this file tests the old rear run-up on a pinned target; test_twai_gn1f the straight-in
 CHECKS = [0]
 
 
@@ -372,5 +374,6 @@ check("full step with the switch on and no tac.h1: no error", not any("GN1: erro
 
 GNP.GN1_ON = SWITCH
 GR.GN2_ON = SWITCH_GN2
+GNP.GN1F_ON = SWITCH_GN1F
 print("%d checks, %d failed" % (CHECKS[0], len(fails)))
 raise SystemExit(len(fails))

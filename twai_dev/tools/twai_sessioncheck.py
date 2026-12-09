@@ -1,6 +1,6 @@
 """twai_sessioncheck.py - IV2: runs the invariant checker (twai_invcheck, IV1) over a real game test session.
 
-Usage: python twai_dev\\tools\\twai_sessioncheck.py [session folder]   (default: newest folder in twai_dev\\sitzungen)
+Usage: python twai_dev\\tools\\twai_sessioncheck.py [session folder]   (default: newest folder in twai_dev\\sessions)
 
 A tool, not runtime code. Reads twai_trace_log.txt (one line per own unit every 5 s) and twai_general_log.txt line by
 line (streaming) and prints a short report (at most 40 lines): per invariant the count or "no data", and examples.
@@ -21,7 +21,9 @@ import sys
 import twai_invcheck as IC
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SESSIONS = os.path.join(os.path.dirname(HERE), "sitzungen")
+SESSIONS = os.path.join(os.path.dirname(HERE), "sessions")
+if not os.path.isdir(SESSIONS) and os.path.isdir(os.path.join(os.path.dirname(HERE), "sitzungen")):  # EN1: old folder name
+    SESSIONS = os.path.join(os.path.dirname(HERE), "sitzungen")
 MAX_LINES = 40
 
 TRACE_RE = re.compile(r"^(\d\d):(\d\d):(\d\d) t=(\d+) (\S+) (\S+) \((-?\d+),(-?\d+)\) .*?men=(\d+)(.*?)\| task: (.*?) \| doing: ")

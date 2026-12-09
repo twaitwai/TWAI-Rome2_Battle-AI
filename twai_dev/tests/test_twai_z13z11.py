@@ -1,4 +1,4 @@
-"""Z13z11 (G13w9, session sitzungen\\20261109_174056): tests for the fixes of this package.
+"""Z13z11 (G13w9, session sessions\\20261109_174056): tests for the fixes of this package.
 1. Field, hopeless: a withdrawn unit runs legs of WD_EDGE_LEG_M towards the map edge (the own exit direction), not back
    towards the own troops (G13w9: the general went from (86, 618) back to (37, 569)); a stuck leg turns the next one.
 2. Field: the general strikes a lone skirmisher (not one next to other enemies); after running clear he keeps
@@ -18,6 +18,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 sys.path.insert(0, HERE)
+import twai_landing as _LND15  # noqa: E402
+_LND15.LND1_TURN_ON = False   # fix 09.12. (15): this check pins the old 80 m water point; the turn point: test_twai_lnd1n.py
 FAILS = []
 
 
@@ -31,6 +33,9 @@ import twai_paths as P    # noqa: E402
 import twai_siege as SG   # noqa: E402
 import twai_exec as X     # noqa: E402
 import twai_tactics as T  # noqa: E402
+T.LND.LND1_PLANNER_ON = True   # pin 09.12.: this test is about the game AI planner defend line (default off since 09.12.)
+T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
+T.LND.LND1_ROUTE_ON = False   # pin LND1 fix 08.12. (12): the ship scenes are straight-line ones; the sea routes are test_twai_lnd1l.py
 __import__("twai_genplus").GN1_ON = False       # GN1 off here: the general would attack the enemy general E1.1
 __import__("twai_skirmevade").SV1_ON = False    # SV1 off here (owner 19.11.: missile cavalry evades); old lure scene
 __import__("twai_genescape").GE1_ON = False    # GE1 off here: old general escape scenes (test_twai_ge1)

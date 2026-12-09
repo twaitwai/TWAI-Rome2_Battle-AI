@@ -72,7 +72,7 @@ PLAYER_ROOT = ["1 Install TWAI.bat", "2 Start TWAI.bat", "3 Uninstall TWAI.bat",
                "README_de.md", "NOTICE.md", "LICENSE", "LICENSE.md", "LICENSE.txt"]
 PUBLIC_EXTRA_ROOT = [".gitignore", ".gitattributes"]
 PUBLIC_DIRS = ["twai_dev/tools/", "twai_dev/tests/", "docs/public/"]   # README pages and docs/public: own package
-EXCLUDE_PREFIXES = ["_to_delete/", "_release/", "twai_dev/archive/", "twai_dev/sitzungen/", "twai_dev/docs/",
+EXCLUDE_PREFIXES = ["_to_delete/", "_release/", "twai_dev/archive/", "twai_dev/sessions/", "twai_dev/docs/",
                     "twai_dev/data/", "twai_mod/pack/", "twai_mod/code/fatigue_probe_out/", "twai_dev/tools/fatigue_probe_out/"]
 EXCLUDE_NAMES = {"prof.out", "desktop.ini", "HANDOFF.md", "CLAUDE.md"}
 EXCLUDE_EXT = (".pyc", ".pyo", ".dmp", ".npz", ".pack")

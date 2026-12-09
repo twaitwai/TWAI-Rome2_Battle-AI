@@ -21,6 +21,7 @@ import twai_tactics as T
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
 QA.QUICKASK_ON = False      # no real quick claude process in a test
+BC.LV6B_ON = False          # LV6b pinned off: this test measures LV6's plain field base and the old start hold exactly
 fails = []
 num = [0]
 

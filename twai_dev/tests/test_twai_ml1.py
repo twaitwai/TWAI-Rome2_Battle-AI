@@ -133,6 +133,8 @@ t, st, gs, o, logs = run(RES, base_groups(slot("A1.10", 0.0, 80.0), reserve=True
 check("2d: off: the nearer line 2 unit A1.8 escorts as before", o.get("A1.8", {}).get("name") == "Escort of A1.10",
       o.get("A1.8"))
 
+import twai_missiletarget as MT  # noqa: E402
+MTP1_WAS, MT.MTP1_ON = MT.MTP1_ON, False   # pinned (MTP1, owner 06.12.): it pulls the uncovered places of 3a (z 90, A1.3 95 m) and 4b (z 80, 80 m) back to 55 m from the foot; ML1 rules 2 and 3 alone here
 print("--- 3. rule 2: at most the throwing range (90 m) ahead of the line before the lines meet")
 DEEP = army([unit("E1.4", SWORD, 30, 400)], z10=20.0, x10=30.0)
 PLAN = {"name": "Plan: A1.10", "units": ["A1.10"], "task": "attack", "target": "E1.4", "run": False}
@@ -173,6 +175,7 @@ t, st, gs, o, logs = run(B2 + [], base_groups(slot("A1.10", 120.0, 0.0)), prep=N
 check("4c: on: free cavalry, but the firing place lies beside the line end (120, 0), not ahead: unchanged",
       o.get("A1.10", {}).get("name") == "Missiles" and not ml(logs), (o.get("A1.10"), logs))
 
+MT.MTP1_ON = MTP1_WAS
 print("--- 5. siege, switch off, errors, hook")
 t1, st1, gs1, o1, l1 = run(B2, base_groups(slot("A1.10", 0.0, 100.0)),
                            prep=lambda t, st: setattr(t, "siege_def", lambda: True))

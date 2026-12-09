@@ -129,7 +129,7 @@ def dump_one(where, path, out, verbose=True):
     if take:
         with open(path, "rb") as f:
             for name, off, size in take:
-                dst = os.path.join(out, base, *name.split("/"))
+                dst = P.long_path(os.path.join(out, base, *name.split("/")))   # PACK2 fix: paths over 240 characters
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 f.seek(off)
                 with open(dst, "wb") as g:
@@ -150,19 +150,19 @@ def dump_packs(items, out):
     recs = []
     for where, path in items:
         base = os.path.basename(path)
-        shutil.rmtree(tmp_root, ignore_errors=True)
+        shutil.rmtree(P.long_path(tmp_root, force=True), ignore_errors=True)   # PACK2 fix: long file paths inside
         rec = dump_one(where, path, tmp_root, verbose=False)
         dst = os.path.join(out, base)
         if not rec.get("error"):
-            shutil.rmtree(old_root, ignore_errors=True)
+            shutil.rmtree(P.long_path(old_root, force=True), ignore_errors=True)
             if os.path.isdir(dst):
                 os.makedirs(old_root, exist_ok=True)
                 os.replace(dst, os.path.join(old_root, base))
             if os.path.isdir(os.path.join(tmp_root, base)):
                 os.replace(os.path.join(tmp_root, base), dst)
         recs.append(rec)
-    shutil.rmtree(old_root, ignore_errors=True)
-    shutil.rmtree(tmp_root, ignore_errors=True)
+    shutil.rmtree(P.long_path(old_root, force=True), ignore_errors=True)
+    shutil.rmtree(P.long_path(tmp_root, force=True), ignore_errors=True)
     rp = os.path.join(out, "_bericht.json")
     try:
         with open(rp, "r", encoding="utf-8") as f:

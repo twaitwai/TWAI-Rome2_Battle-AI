@@ -17,6 +17,8 @@ BRC.BR1_ON = False   # pin (01.12.): BR1 brace timing reacts to the small line s
 WSG.WS1_ON = False
 import twai_brace as WS1BG   # noqa: E402
 WS1BG.WS1B_ON = False   # pin (02.12.): WS1b brace timing reacts to the small line shift of LA1b; this test isolates LA1b
+import twai_blocktarget as BA2CG   # noqa: E402
+BA2CG.BA2C_ON = False   # pin (05.12.): BA2c hooks the WS1b brace and PR1 pairs; this test isolates LA1b
 
 fails = []
 

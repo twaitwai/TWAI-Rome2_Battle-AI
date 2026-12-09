@@ -24,6 +24,8 @@ One hook in twai_general2.Commander.tick right after the NR1 gate, before RP1 (R
 TP1b (switch TP1B_ON, orchestrator 23.11. after A1.10 went 132 -> 54 men): missile foot too (role missile_inf or
 javelin_inf, kind inf or ranged), it cannot outrun cavalry anyway; it also turns from a shooting order (an attack that is
 not melee, on any enemy: its facing is the front). Missile cavalry stays out. TP1B_ON False: TP1 exactly as before.
+LAD2 (twai_ladrules, switch LAD2_ON, only while the twai_ladder post stage runs): no PK1/PK4 pull back or PT1 task
+exemption (F), a WS1b brace attack counts as holding (G), a TP1b turn holds up to 30 m (H).
 Log "TP1: <unit> caught by <E> (<d> m, <E> faster): attacks it" once per latch. Never raises: on an error it logs
 once and returns the orders unchanged. Switch TP1_ON (False: the orders untouched).
 """
@@ -31,6 +33,7 @@ import twai_noretreat as NR
 import twai_plantask as PTX
 import twai_tactics as T
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+import twai_ladrules as LR   # LAD2: owner ladder rules F, G, H (switch LR.LAD2_ON, only while twai_ladder runs)
 
 TP1_ON = True
 TP1B_ON = True            # TP1b (23.11.): missile foot (MISSILE_FOOT roles) turns on a faster pursuer too
@@ -60,6 +63,9 @@ def _alive(u):
 
 
 def _skip(tac, st):
+    lr = LR.tp1_skip(tac, st)   # LAD2 (F): one rule for all, no PK1/PK4 pull back or PT1 task exemption
+    if lr is not None:
+        return lr
     s = set(getattr(tac, "withdrawn", None) or ()) | set(getattr(tac, "hands_off", None) or ())
     s |= set(getattr(tac, "pk1_free", None) or ())
     try:
@@ -132,13 +138,14 @@ def _unit(tac, ex, st, u, o, lat, foes, now, skip, out):
     if uid in skip or not (mf or (u.get("kind") == "inf" and not NR.free_role(tac, u))) or not o:
         return None
     shoot = mf and o[0] == "attack" and (len(o) < 3 or o[2] != "melee")   # TP1b: a shooting missile foot unit
+    hold = o[0] in MOVES or shoot or LR.tp1_braced(tac, st, u, o)   # LAD2 (G): a braced unit's brace attack too
     if lat is not None:
         e = st["by_id"].get(lat)
-        if (o[0] in MOVES or shoot or (o[0] == "attack" and o[1] == lat)) and _alive(e) and NR._alt_ok(u, e) \
-                and NR._d(NR._p(u), NR._p(e)) <= T.CONTACT:
+        if (hold or (o[0] == "attack" and o[1] == lat)) and _alive(e) and NR._alt_ok(u, e) \
+                and NR._d(NR._p(u), NR._p(e)) <= LR.tp1_keep_m(st, mf, T.CONTACT):   # LAD2 (H): 20 to 30 m band
             out[uid] = ("attack", lat, "melee")
             return lat
-    if o[0] not in MOVES and not shoot:
+    if not hold:
         return None
     e, d = pursuer(tac, u, o, foes, now)
     if e is None:

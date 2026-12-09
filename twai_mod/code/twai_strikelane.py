@@ -83,6 +83,11 @@ def _mem(tac):
     return tac.__dict__.setdefault("_gs1", {"jobs": {}, "said": {}, "ctx": {}, "broken": False})
 
 
+def prefer_side(tac, gid, tid, side):
+    """H5 fix 09.12.: the strike of gid on tid rides this side while it is free (not the shortest free one)."""
+    _mem(tac).setdefault("pref", {})[gid] = (tid, side)
+
+
 def _say(tac, key, text):
     now = getattr(tac, "tick", 0) or 0
     said = _mem(tac)["said"]
@@ -278,8 +283,16 @@ def _shape(tac, st, g, t, own, grp):
         j = jobs[gid] = {"tid": tid, "side": None, "phase": "approach", "hold": None}
     free = sorted((s["len"], n) for n, s in ev["sides"].items() if s["free"])
     side = j["side"]
-    if side is None or not ev["sides"][side]["free"] or free[0][0] < ev["sides"][side]["len"] - GS1_SWITCH_M:
-        side = free[0][1]
+    pref = _mem(tac).get("pref", {}).get(gid)
+    want = pref[1] if pref and pref[0] == tid and ev["sides"][pref[1]]["free"] else None
+    if want:
+        keep = side == want
+        side = want
+    else:
+        keep = not (side is None or not ev["sides"][side]["free"]
+                    or free[0][0] < ev["sides"][side]["len"] - GS1_SWITCH_M)
+    if not keep:
+        side = side if want else free[0][1]
         if side != j["side"]:
             b = _blocked(ev)
             _say(tac, ("side", gid, tid, side), "GS1: %s strikes %s from the %s (%s)" % (

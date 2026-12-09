@@ -428,6 +428,8 @@ def _commit(tac, st, groups, foes, m, line, now):
         t = by.get(g.get("target") or "")
         if not _live(tac, t):
             continue
+        t = _mod("twai_linebook").ask(tac, st, groups, g, u, m["book"].get(uid), t, now, ids)   # CMD6d: book binds
+        cur = assign.get(uid)
         if not cur or cur[0] != t["id"]:
             if cur:
                 _say(tac, m, ("book", uid), now, "%s book %s -> %s (%s)" % (uid, cur[0], t["id"], name))

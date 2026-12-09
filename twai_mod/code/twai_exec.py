@@ -63,6 +63,7 @@ import twai_meleecav as MCV   # MCAV1: no executor cycle for own melee cavalry (
 import twai_slotwidth as WSW   # WS1: slots by the DP1 order width, tight wall slots resent (switch WSW.WS1_ON)
 import twai_oneside as OS   # OS1: a flank run-up goes to the side free of own units (switch OS.OS1_ON)
 import twai_shieldside as MSH   # MSH1: shooters run up to an open shield arc, foot to half range (MSH.MSH1_ON)
+import twai_z15row as ZR   # ZR1: Z15b as a ladder row, B5/B7/B8 logged (ZR.ZR1_ON); ZR2: the ladder decides Z15b
 
 # ---------------------------------------------------------------- Settings
 
@@ -96,6 +97,11 @@ NO_EVADE_M = 60.0          # Z15b: an enemy cavalry this close that charges fast
 LINE_DEPTH_GAP = 35.0      # two groups overlap when their slots are closer in depth than this (metres)
 ENGAGE_RELEASE = 20.0      # engage_within: keep the target as long as it is only this much further away
 STUCK_TICKS = 8            # standstill before an order is repeated
+E503R_DRIFT_ON = True      # owner 09.12. (village heap 20261208_111206): a unit that walks away from the target of its unchanged
+#                            move or attack order gets the order again (the game AI planner took the army and nobody noticed)
+EXE_DRIFT_M = 40.0         # chosen: the distance to the target grew by more than this since the order (or the closest point)
+EXE_DRIFT_GAP_S = 5        # chosen: the same unit gets its order again at most this often
+EXE_DRIFT_MELEE_M = 25.0   # chosen: an enemy this close counts as melee: no drift resend
 ATTACK_STUCK = 40.0        # repeat the attack when the unit stands still and is further away (game test 3: 160 m, hastati stood 4 min 76 m from the target)
 RESEND_MOVE = 25.0         # march order only anew when the target moves by more than this
 RESEND_ANGLE = 20.0        # ... or the facing by more degrees
@@ -132,6 +138,9 @@ PATH_SPEAR_DETOUR_M = 55.0  # attack"): a spear / pike blocker blocks within its
 WB1_ON = True              # WB1 (session 20261122_194728, E501 x11 "Line 1 pike wall: slots lay on those of H2 A1.3, shifted
 #                            back by 40 m"): resolve_overlaps takes "Line 1 pike wall" groups first and never shifts them back;
 #                            the overlapping other group moves. False = old order (earlier group wins, any group shifts).
+E503R_ON = True            # E503R (owner game test 07.12., battle C: one orders file was lost with E503 and its orders never
+#                            went out again): Executor.forget drops the lost units from last, so their orders go out next tick.
+#                            False = the lost orders stay lost until they change.
 WB1_WALL = "Line 1 pike wall"  # name prefix of the PKW1 wall groups (twai_pikewall.WALL)
 
 # Angle like bearing of the bridge: 0 = facing +z (north). Whether 90 degrees is east (+x) or west is not
@@ -589,6 +598,9 @@ class Executor:
         self.pj2 = PN.PilaNow()   # PJ2: throw target per unit
         self.sk1 = SK.SkirmCav()   # SK1: skirmishing missile cavalry per battle
         self.mm1 = MM.MeleeMode()   # MM1: riders TWAI put into melee mode per battle
+        self.drift = {}     # id -> [closest distance to the order target since it was sent, tick of the last drift resend, point]
+        self.drift_msgs = []   # one text per resent unit of this tick (the commander logs them as one line)
+        self.walk = {}      # id -> current street knot of a unit that walks the street net (twai_route.lead, RT fix 09.12.)
 
     # --- take over the plan
     def set_plan(self, plan, st):
@@ -732,11 +744,15 @@ class Executor:
         if kr and nearest and not melee_attack:
             dn = dist(here, pos(nearest))
             catcher = self.catcher_near(u, foes) if (dn < kr or m["retreat"]) else None
+            if ZR.ZR2_ON and catcher is not None:   # ZR2: the ladder's Z15b row decides (riders 60 m, foot 30/20 m, H)
+                catcher = ZR.verdict(self, st, u, catcher, "fight")   # None: a foot missile runs (B5, m["retreat"])
             if catcher is not None:
                 # Z15b (G15): javelin cavalry turned away from shock cavalry 1 s before contact and was hit in the back.
                 # Who cannot outrun the charge turns and fights it (cavalry in melee, missiles shoot it).
                 m["retreat"] = False
                 self.status[uid] = "turns to fight %s (it charges faster than we run)" % catcher["id"]
+                if ZR.ZR1_ON:   # ZR1: the Z15b row (60 m) to the ladder, log only
+                    ZR.rec(self, st, uid, "Z15b", "fight", catcher["id"], NO_EVADE_M)
                 return ("attack", catcher["id"], "melee" if u["kind"] == "cav" and CAV_MELEE else None)
             if dn < kr or (m["retreat"] and dn < kr + KEEP_RANGE_EXTRA - 5):
                 close = [e for e in foes if dist(here, pos(e)) < kr + KEEP_RANGE_EXTRA]
@@ -764,6 +780,8 @@ class Executor:
                     m["retreat"] = True
                     if not self.status.get(uid, "").startswith("lures"):
                         self.status[uid] = "evades %s" % nearest["id"]
+                    if ZR.ZR1_ON:   # ZR1: B5 evade logged (A6), log only
+                        ZR.rec(self, st, uid, "B5", "evade", nearest["id"])
                     return ("move", u["x"] + d[0] * step, u["z"] + d[1] * step, "run",
                             bearing_of(-d[0], -d[1]))   # backwards, facing the enemy
             m["retreat"] = False
@@ -775,12 +793,16 @@ class Executor:
             cur = st["by_id"].get(m["engaged"] or "")
             if cur and alive(cur) and cur["visible"] is not False and dist(home, pos(cur)) < ew + ENGAGE_RELEASE and PA.may_engage(u, cur, st):
                 self.status[uid] = "defends slot against %s" % cur["id"]
+                if ZR.ZR1_ON:   # ZR1: B7 own slot defence logged (A6), log only
+                    ZR.rec(self, st, uid, "B7", "defend", cur["id"])
                 return ("attack", cur["id"], self.attack_mode(u, g))
             close = [e for e in foes if dist(home, pos(e)) < ew and PA.may_engage(u, e, st)]
             if close:
                 t = min(close, key=lambda e: dist(home, pos(e)))
                 m["engaged"] = t["id"]
                 self.status[uid] = "defends slot against %s" % t["id"]
+                if ZR.ZR1_ON:   # ZR1: B7 own slot defence logged (A6), log only
+                    ZR.rec(self, st, uid, "B7", "defend", t["id"])
                 return ("attack", t["id"], self.attack_mode(u, g))
             m["engaged"] = None
 
@@ -884,8 +906,12 @@ class Executor:
                 m["target"] = t["id"]
                 m["phase"] = None
                 m["since"] = st["tick"]
+                if ZR.ZR1_ON:   # ZR1: B8 retarget logged (A6), log only
+                    ZR.rec(self, st, uid, "B8", "retarget", t["id"])
             else:
                 self.status[uid] = "target lost, holds"
+                if ZR.ZR1_ON:   # ZR1: B8 hold logged (A6), log only
+                    ZR.rec(self, st, uid, "B8", "hold")
                 return ("halt", u["x"], u["z"], self.face_foe(pos(u), foes))
         direct = GUARD_DIRECT and str(g.get("name") or "").startswith("Guard general")   # helps the general: straight in
         fl = None if direct else FL.gate(self, u, m, t, foes, st, g)   # FL1: free target or phalanx mover: frontal or wait
@@ -982,8 +1008,12 @@ class Executor:
         run-up path, ride in again. Until the target flees or Claude orders something else. None = attack."""
         here, tp, now = pos(u), pos(t), st["tick"]
         catcher = self.catcher_near(u, visible_foes(st), NO_EVADE_M + 20)
+        if ZR.ZR2_ON and catcher is not None:   # ZR2: the ladder's Z15b row decides (riders keep 80 m, H)
+            catcher = ZR.verdict(self, st, u, catcher, "stay")   # m["cyc"] below follows the verdict
         if m.get("cyc") == "out" and catcher is not None:
             m["cyc"], m["contact"], m["runup"] = None, None, here   # Z15b: do not show the back to faster cavalry
+            if ZR.ZR1_ON:   # ZR1: the Z15b row (80 m cycle) to the ladder, log only
+                ZR.rec(self, st, u["id"], "Z15b", "stay", catcher["id"], NO_EVADE_M + 20)
         if m.get("cyc") == "out":
             out = m["out"]
             if dist(here, out) < WAYPOINT_REACHED or now - m["out_since"] > CYCLE_OUT_MAX:
@@ -1000,6 +1030,8 @@ class Executor:
                 m["contact"] = now
             elif now - m["contact"] >= lim and catcher is not None:
                 self.status[u["id"]] = "stays in melee with %s (%s would catch it on the way out)" % (t["id"], catcher["id"])
+                if ZR.ZR1_ON:   # ZR1: the Z15b row (80 m cycle) to the ladder, log only
+                    ZR.rec(self, st, u["id"], "Z15b", "stay", catcher["id"], NO_EVADE_M + 20)
                 return None
             elif now - m["contact"] >= lim:
                 ref = m.get("runup")
@@ -1065,6 +1097,8 @@ class Executor:
             return o[0] != "release"
         if prev[0] != o[0]:
             return True
+        if E503R_DRIFT_ON and u and self.drifting(uid, o, u, tick):
+            return True
         if u and not u["moving"] and tick - self.sent.get(uid, tick) >= STUCK_TICKS:
             if o[0] == "move" and math.hypot(u["x"] - o[1], u["z"] - o[2]) > 15:
                 return True
@@ -1105,6 +1139,56 @@ class Executor:
                         and math.hypot(u["x"] - bp[0], u["z"] - bp[1]) > ASSAULT_RESEND_M)
         return False
 
+    def drifting(self, uid, o, u, tick):
+        """E503R drift fix 09.12.: the order is unchanged but the unit walks away from its target (the distance grew by
+        more than EXE_DRIFT_M over the closest one since the order), not in melee, not routing, not a ship: True once per
+        EXE_DRIFT_GAP_S. The game AI took units over without a word (village heap): the order goes out again."""
+        if o[0] not in ("move", "attack") or u.get("kind") == "ship" or u.get("routing"):
+            return False
+        tp = (o[1], o[2]) if o[0] == "move" else self._foe_pos.get(o[1])
+        tp = self.walk.get(uid, tp)   # RT fix 09.12.: a street walk is measured against its current knot, not the end
+        if tp is None:
+            return False
+        d = dist(pos(u), tp)
+        dr = self.drift.get(uid)
+        if dr is None or (uid in self.walk and dist(dr[2], tp) > 1.0):   # RT fix 09.12.: the next knot, a new record
+            self.drift[uid] = [d, tick, tp]
+            return False
+        dr[0] = min(dr[0], d)
+        if d - dr[0] <= EXE_DRIFT_M or tick - dr[1] < EXE_DRIFT_GAP_S:
+            return False
+        if any(dist(pos(u), p) < EXE_DRIFT_MELEE_M for p in self._foe_pos.values()):
+            return False
+        self.drift[uid] = [d, tick, tp]
+        self.drift_msgs.append("%s %.0f m from (%.0f, %.0f) after %.0f m" % (uid, d, tp[0], tp[1], d - dr[0]))
+        return True
+
+    def resend_all(self, tac, st, orders):
+        """E503R drift fix 09.12.: the tick after a ship hand-over or release line every own land unit with an order gets
+        it again once (units the game AI took over). Returns the number of units."""
+        t = getattr(tac, "resend_at", None)
+        if not E503R_DRIFT_ON or t is None or st["tick"] < t:
+            return 0
+        tac.resend_at = None
+        n = 0
+        for uid, o in orders.items():
+            if o[0] not in ("keep", "release") and self.last.pop(uid, None) is not None:
+                n += 1
+        return n
+
+    def forget(self, lines):
+        """E503R: the orders file with these lines was not written: forget them as sent, so the same orders go out
+        again next tick. Returns the number of units forgotten."""
+        keys = {str(k): k for k in self.last}
+        n = 0
+        for line in lines or ():
+            if not line.startswith("o="):
+                continue
+            k = keys.get(line[2:].split(",", 1)[0])
+            if k is not None and self.last.pop(k, None) is not None:
+                n += 1
+        return n
+
     def order_lines(self, st, orders):
         """Order lines for twai_orders.txt, only for changed orders. Remembers what was sent."""
         self._foe_pos = {u["id"]: pos(u) for u in st["units"] if u["side"] == "E"}
@@ -1116,6 +1200,7 @@ class Executor:
             if self.changed(uid, o, st["by_id"].get(uid), st["tick"]):
                 lines.append(fmt(uid, o))
                 self.sent[uid] = st["tick"]
+                self.drift.pop(uid, None)
                 if o[0] == "release":
                     self.last.pop(uid, None)
                 else:

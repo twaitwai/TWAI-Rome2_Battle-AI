@@ -32,6 +32,7 @@ import sys
 
 import twai_groundfx as GX
 import twai_mapfiles as M
+import twai_planside as HSD   # HSD1: attack anchor sideways cap (HSD.HSD1_ON)
 import twai_terrainmap as TM
 import twai_terrhints as TH   # HINT1: game AI hint lines of the battle tiles (TH.HINT1_ON)
 
@@ -175,6 +176,14 @@ def _pike_side(tac, units, lat):
 
 # ---------------------------------------------------------------- 1. default anchor
 
+def take_cache(tac):
+    """MX4 fix 08.12.: hands out the cached default anchor choice and drops it, so the next default_anchor call
+    chooses again with the battle map (this module stays the only writer of tac._tr1_anchor)."""
+    c = tac.__dict__.get("_tr1_anchor")
+    tac.__dict__["_tr1_anchor"] = None
+    return c
+
+
 def default_anchor(tac, st, anchor, fwd, posture, roles):
     """The engine's default anchor, moved to high ground, a flank anchored, the line out of forest (module text)."""
     try:
@@ -210,6 +219,7 @@ def _choose(tac, st, bt, anchor, fwd, posture, roles):
     fc = _cent(_p(e) for e in foes) if foes else None
     p = anchor
     h0 = _line_height(bt, anchor, lat, hw)
+    cap, box = HSD.lat_cap(posture, hw), {}   # HSD1: attack: the anchor stays in front of the army
     # 1. high ground
     if h0 is not None and fc is not None and oc is not None:
         way = max(1.0, (fc[0] - anchor[0]) * fwd[0] + (fc[1] - anchor[1]) * fwd[1])
@@ -234,6 +244,8 @@ def _choose(tac, st, bt, anchor, fwd, posture, roles):
                 hf = bt.height(*_add(q, fwd, HG_FRONT_M))
                 drop = max(0.0, h - hf) if hf is not None else 0.0
                 score = (h - h0) + HG_SLOPE_W * drop - HG_DIST_W * dq / 100.0
+                if HSD.cut(box, cap, anchor, lat, q, score):
+                    continue   # HSD1: too far sideways of the line from our centre to his
                 if score > 0 and (best is None or score > best[0]):
                     best = (score, q, h - h0)
         if best is not None:
@@ -253,7 +265,7 @@ def _choose(tac, st, bt, anchor, fwd, posture, roles):
                     for gap in (FLANK_GAP_M, FLANK_GAP_M + 5, FLANK_GAP_M + 10, FLANK_GAP_M + 15):   # grid edges
                         shift = s * (dd - gap - hw)
                         q = _add(p, lat, shift)
-                        if abs(shift) > FLANK_SHIFT_MAX or not _line_clear(bt, q, lat, hw, fav):
+                        if abs(shift) > FLANK_SHIFT_MAX or HSD.beyond(cap, anchor, lat, q) or not _line_clear(bt, q, lat, hw, fav):
                             continue
                         hq = _line_height(bt, q, lat, hw)
                         if hp is None or hq is None or hq >= hp - FLANK_DROP_M:
@@ -278,6 +290,7 @@ def _choose(tac, st, bt, anchor, fwd, posture, roles):
         else:
             res["why"].append("no clear line place found nearby (stays)")
     res["anchor"] = (round(p[0], 1), round(p[1], 1)) if p != anchor else anchor
+    HSD.cut_log(tac, box, anchor, cap, res["anchor"], lat)   # HSD1: one line when the cap changed the choice
     return res
 
 

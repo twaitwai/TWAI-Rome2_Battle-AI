@@ -43,6 +43,10 @@ def _T():
     return sys.modules.get("twai_tactics") or __import__("twai_tactics")
 
 
+def _mod5b():
+    return sys.modules.get("twai_arb5b") or __import__("twai_arb5b")
+
+
 def _p(u):
     return (float(u["x"]), float(u["z"]))
 
@@ -164,7 +168,8 @@ def gen_ok(tac, st, g, foe, foes):
     if not PT1_ON:
         return True
     FC = sys.modules.get("twai_forecast") or __import__("twai_forecast")
-    return FC.escape_ok(tac, st, g, foe, foes, tac.own(st))
+    span = (sys.modules.get("twai_reply") or __import__("twai_reply")).help_span(tac, st, g, foe, foes)   # REPLY1b
+    return FC.escape_ok(tac, st, g, foe, foes, tac.own(st), span=span)
 
 
 def keeps_target(tac, uid, eid):
@@ -412,6 +417,7 @@ def _groups(tac, st, foes, used, s):
         if g is not False:
             out.append(g or _group(tac, st, u, x, t, foes))
             used.add(uid)
+            _mod5b().note(tac, uid, "PT1", out[-1], now)   # ARB5b: the plan task's job group for the resolver
         t["status"], t["emit"] = (AH.STATUS if g is not None else "running" if t["part"] == 1 else "then"), now
         t.setdefault("m0", u["men"])
     return out

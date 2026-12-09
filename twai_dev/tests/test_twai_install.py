@@ -60,8 +60,44 @@ with tempfile.TemporaryDirectory() as tmp:
           open(os.path.join(game, "data", TI.PACK), "rb").read() == b"new")
     with open(os.path.join(game, "data", TI.PACK), "wb") as f:
         f.write(b"mine")
-    check("an existing pack is never overwritten", TI.copy_pack(game, srcs) == "present" and
-          open(os.path.join(game, "data", TI.PACK), "rb").read() == b"mine")
+    # INST1 fix 09.12.: a differing pack is replaced (backup first, one backup only), an equal one stays
+    dpack = os.path.join(game, "data", TI.PACK)
+    inf = {}
+    check("INST1 fix: a different pack is replaced under the same name",
+          TI.copy_pack(game, srcs, inf, stamp="20261201") == "replaced" and open(dpack, "rb").read() == b"new")
+    check("INST1 fix: the old pack is kept as .bak_<stamp>",
+          inf.get("backup") == dpack + ".bak_20261201" and open(inf["backup"], "rb").read() == b"mine")
+    check("INST1 fix: an equal pack is 'current', no new backup",
+          TI.copy_pack(game, srcs, stamp="20261202") == "current" and not os.path.exists(dpack + ".bak_20261202"))
+    with open(dpack, "wb") as f:
+        f.write(b"mine2")
+    check("INST1 fix: second replace keeps one backup only",
+          TI.copy_pack(game, srcs, stamp="20261203") == "replaced" and
+          sorted(os.path.basename(p) for p in os.listdir(os.path.join(game, "data")) if ".bak_" in p) ==
+          [TI.PACK + ".bak_20261203"])
+    check("INST1 fix: same size but other content counts as different",
+          (open(dpack, "wb").write(b"neX") and TI.copy_pack(game, srcs, stamp="20261204") == "replaced"
+           and open(dpack, "rb").read() == b"new"))
+    with open(dpack, "wb") as f:
+        f.write(b"busy")
+    real_replace = TI.os.replace
+
+    def locked(a, b):
+        raise PermissionError("in use")
+    TI.os.replace = locked
+    try:
+        res = TI.copy_pack(game, srcs, stamp="20261205")
+    except Exception as e:   # noqa: BLE001
+        res = "raised %r" % e
+    finally:
+        TI.os.replace = real_replace
+    check("INST1 fix: a locked pack gives 'locked', no exception", res == "locked", res)
+    check("INST1 fix: locked leaves the old pack and no temp file",
+          open(dpack, "rb").read() == b"busy" and not os.path.exists(dpack + ".new"))
+    check("INST1 fix: no source copy, nothing replaced",
+          TI.copy_pack(game, []) == "no source" and open(dpack, "rb").read() == b"busy")
+    with open(dpack, "wb") as f:
+        f.write(b"mine")
     check("no game folder, no copy", TI.copy_pack(None, srcs) == "no game" and TI.copy_pack(game + "x", srcs) == "no game")
     os.makedirs(os.path.join(tmp, "Rome2b", "data"))
     check("game without pack and no source copy", TI.copy_pack(os.path.join(tmp, "Rome2b"), []) == "no source")

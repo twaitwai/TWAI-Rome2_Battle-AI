@@ -433,3 +433,210 @@ def _apply(tac, st, groups, m, now):
             LK.put(groups, uid, new, at)
     for uid in [k for k in m["u"] if k not in seen]:
         m["u"].pop(uid, None)
+
+
+# ---------------------------------------------------------------- SPV1 (PLR3 item 2, owner 07.12.: "evade")
+# A shock or melee rider (candidate above, not the general; missile riders: SV3) that is not in melee, not on a
+# committed charge (an attack on a target within SPV1_COMMIT_M), not in a CH1-exempt, Claude, F5, SP2, BK1 or
+# withdraw group and not BK1-locked, with free enemy spear, pike or hoplite foot (SP1 spear_db / pike_db, not bound
+# in melee) within SPV1_NEAR_M closing on it (SV1 approach >= SPV1_CLOSE_MPS, heading within SPV1_CONE_DEG of the
+# bearing to it) evades: sideways to the SP1 side point of that block on the rider's own side, at the rider's depth
+# (never across its front), if no other enemy spear or pike is near that point or on the leg; else behind the
+# nearest own spears or foot (twai_cavcycle.spear_point, as F5 and ESC1). From the side point it strikes the flank
+# when SP1 allows it (twai_spearguard.no_charge false: more than 70 deg off a spear front, 90 off a pike front).
+# A decision holds SPV1_HOLD_S. The move groups are "move" runs, so ESC1 (after this hook) still turns a run it
+# cannot win into its counter or face. Hook: Tactician.step after GH2, before WR1 and ESC1. State tac._spv1.
+SPV1_ON = True          # owner 07.12. (PLR3 item 2, "evade"); False = the groups exactly as before
+SPV1_NEAR_M = 60.0      # owner brief: free enemy spears closing within about this distance
+SPV1_CONE_DEG = 45.0    # owner brief: heading within this angle of the bearing to the rider
+SPV1_CLOSE_MPS = 1.0    # closing at least this fast (as SV3_CLOSE_MPS)
+SPV1_COMMIT_M = 50.0    # guessed: an attack on a target this close is a committed charge (no evade)
+SPV1_HOLD_S = 5         # owner brief: a decision holds at least this long
+SPV1_FREE_M = 60.0      # other enemy spears or pikes this near the side point block that side (as SV3_FRONT_M)
+SPV1_CLEAR_M = 35.0     # the leg to the side point passes no other spear or pike this close (as SP1_BLOCK_CLEAR_M)
+SPV1_REACHED_M = 25.0   # the side point counts as reached (as SP1_REACHED_M)
+SPV1_SIDE_S = 15        # guessed: a side move ends after this long at the latest (then a new decision)
+SPV1_STRIKE_S = 30      # guessed: a flank strike without contact ends after this long
+SPV1_SKIP = tuple(CH.EXEMPT) + CLAUDE + ("F5 ", "SP2 ", "BK1", "SU1", "GN1")
+SPV1_NAME = "SPV1 %s %s"
+
+
+def spv1_spear(tac, e):
+    """Enemy spear, pike or hoplite foot (SP1 spear_db, D1 pike_db), never a rider."""
+    if CH.rider(tac, e):
+        return False
+    SPG = _mod("twai_spearguard")
+    return bool(SPG.spear_db(tac, e) or SPG.pike_db(tac, e))
+
+
+def spv1_threat(tac, u, ctx, now):
+    """(enemy, distance) of the nearest free enemy spear, pike or hoplite foot closing on u, else None."""
+    SV = _mod("twai_skirmevade")
+    here, best = _p(u), None
+    for e in ctx.fight:
+        d = _d(here, _p(e))
+        if d > SPV1_NEAR_M or not spv1_spear(tac, e) or CH._touch(e, ctx.own):
+            continue
+        v = SV.approach(tac, e, u, now)
+        if v is None or v < SPV1_CLOSE_MPS or not tac.approaching(e, u, cone=SPV1_CONE_DEG):
+            continue
+        if best is None or d < best[1]:
+            best = (e, d)
+    return best
+
+
+def spv1_side(tac, u, e, ctx):
+    """The SP1 side point of e on the rider's side, moved forward to the rider's depth (a pure side step, never
+    across e's front), or None when another enemy spear or pike is near that point or on the leg."""
+    SPG = _mod("twai_spearguard")
+    f = SPG._face(e)
+    p = SPG._side_point(e, u)
+    if f is not None:
+        depth = max(0.0, (u["x"] - e["x"]) * f[0] + (u["z"] - e["z"]) * f[1])
+        p = (p[0] + f[0] * depth, p[1] + f[1] * depth)
+    here = _p(u)
+    for x in ctx.fight:
+        if x["id"] == e["id"] or not spv1_spear(tac, x):
+            continue
+        if _d(_p(x), p) <= SPV1_FREE_M or _seg(_p(x), here, p) <= 0.5 * float(x.get("width") or 30.0) + SPV1_CLEAR_M:
+            return None
+    return p
+
+
+def spv1_back(tac, st, u, e, foes):
+    """Behind the nearest own spears or foot seen from e (twai_cavcycle.spear_point), else straight away from e."""
+    try:
+        pt, _sid = _mod("twai_cavcycle").spear_point(tac, st, u, e, foes)
+    except Exception:  # noqa
+        pt = None
+    if pt is not None:
+        return (float(pt[0]), float(pt[1]))
+    v = (u["x"] - e["x"], u["z"] - e["z"])
+    n = math.hypot(v[0], v[1]) or 1.0
+    return (u["x"] + v[0] / n * SPV1_NEAR_M, u["z"] + v[1] / n * SPV1_NEAR_M)
+
+
+def spv1_angle(e, u):
+    """Degrees of u off e's front (SP1 geometry)."""
+    SPG = _mod("twai_spearguard")
+    return SPG._angle(SPG._face(e), (u["x"] - e["x"], u["z"] - e["z"]))
+
+
+def spv1_blocked(tac, st, ctx, u, g, now):
+    """Reason text when SPV1 must leave the rider to its group, else None."""
+    name = str(g.get("name") or "")
+    if g.get("task") in CH.NEVER or name.startswith(SPV1_SKIP):
+        return name.split(" ", 1)[0] or "job"
+    if CH.exempt(tac, st, u, g, now):
+        return "exempt"
+    if bk1_locked(tac, u["id"], now):
+        return "BK1"
+    if g.get("task") == "attack":
+        t = ctx.by.get(g.get("target"))
+        if t is not None and _d(_p(u), _p(t)) <= SPV1_COMMIT_M:
+            return "charge"
+    return None
+
+
+def _spv1_group(rec, uid, e):
+    if rec["job"] == "strike":
+        return {"name": SPV1_NAME % (uid, "strike"), "units": [uid], "task": "attack", "target": e["id"], "run": True,
+                "on_target_lost": "halt"}
+    p = rec["to"]
+    return {"name": SPV1_NAME % (uid, rec["job"]), "units": [uid], "task": "move", "to": [p[0], p[1]],
+            "shape": "free", "positions": [{"unit": uid, "x": p[0], "z": p[1]}],
+            "face": [float(e["x"]), float(e["z"])], "run": True}
+
+
+def spv1_decide(tac, st, ctx, u, rec, foes, now):
+    """New record (job side / back / strike) or None (no evade). rec: the running record or None."""
+    uid = u["id"]
+    SPG = _mod("twai_spearguard")
+    if rec is not None:
+        e = ctx.by.get(rec["eid"])
+        if e is not None and not e.get("routing") and (e.get("men") or 0) > 0:
+            ang = spv1_angle(e, u)
+            if rec["job"] == "strike":
+                if CH._touch(u, ctx.fight) or (now - rec["t0"] < SPV1_STRIKE_S and not SPG.no_charge(tac, e, ang)):
+                    return dict(rec, t=now)
+            elif rec["job"] == "side" and not SPG.no_charge(tac, e, ang) and not CH._touch(u, ctx.fight):
+                _say(tac, "SPV1: %s strikes the flank of %s (%d deg off its front)" % (uid, e["id"], ang))
+                return {"job": "strike", "eid": e["id"], "to": None, "t": now, "t0": now}
+            elif rec["job"] == "side" and now - rec["t0"] < SPV1_SIDE_S and _d(_p(u), rec["to"]) > SPV1_REACHED_M:
+                return dict(rec, t=now)
+    th = spv1_threat(tac, u, ctx, now)
+    if th is None:
+        if rec is not None:
+            _say(tac, "SPV1: %s ends (%s gone or no longer closing)" % (uid, rec["eid"]))
+        return None
+    e, d = th
+    p = spv1_side(tac, u, e, ctx)
+    job = "side" if p is not None else "back"
+    if p is None:
+        p = spv1_back(tac, st, u, e, foes)
+    if rec is None or rec["job"] != job or rec["eid"] != e["id"]:
+        _say(tac, "SPV1: %s evades the closing spears of %s (%d m): %s" % (
+            uid, e["id"], d, "sideways round its flank" if job == "side" else "falls back behind own foot"))
+    t0 = rec["t0"] if rec is not None and rec["job"] == job and rec["eid"] == e["id"] else now
+    return {"job": job, "eid": e["id"], "to": (float(p[0]), float(p[1])), "t": now, "t0": t0}
+
+
+def spv1_apply(tac, st, groups, foes=None):
+    """Tactician.step hook (field, after GH2, before WR1 and ESC1): SPV1 evade groups. Never raises."""
+    if not SPV1_ON:
+        return
+    try:
+        now = st.get("tick") or 0
+        m = tac.__dict__.get("_spv1")
+        if m is None or (m.get("tick") is not None and now < m["tick"]):
+            m = tac.__dict__["_spv1"] = {"u": {}, "tick": None}
+        if not CH.field(tac, st):
+            m["u"] = {}
+            m["tick"] = now
+            return
+        _spv1(tac, st, groups, foes or [], m, now)
+        m["tick"] = now
+    except Exception as e:  # noqa: BLE001
+        LK.err(tac, "SPV1", e)
+
+
+def _spv1(tac, st, groups, foes, m, now):
+    ctx = CH.Ctx(tac, st, tac.__dict__.get("_ch1"))
+    seen = set()
+    for u in ctx.own:
+        uid = u["id"]
+        if not candidate(tac, u):
+            continue
+        g = next((x for x in groups if uid in (x.get("units") or ())), None)
+        if g is None:
+            continue
+        seen.add(uid)
+        rec = m["u"].get(uid)
+        why = spv1_blocked(tac, st, ctx, u, g, now)
+        if why is None and rec is None and CH._touch(u, ctx.fight):
+            why = "melee"
+        if why is not None:
+            if rec is not None:
+                _say(tac, "SPV1: %s ends (%s)" % (uid, why))
+                m["u"].pop(uid, None)
+            continue
+        if rec is not None and rec["job"] != "strike" and CH._touch(u, ctx.fight):
+            _say(tac, "SPV1: %s ends (melee)" % uid)
+            m["u"].pop(uid, None)
+            continue
+        e = ctx.by.get(rec["eid"]) if rec is not None else None
+        if rec is not None and e is not None and now - rec["t"] < SPV1_HOLD_S:
+            new = rec
+        else:
+            new = spv1_decide(tac, st, ctx, u, rec, foes, now)
+        if new is None:
+            m["u"].pop(uid, None)
+            continue
+        m["u"][uid] = new
+        e = ctx.by.get(new["eid"])
+        if e is None:
+            continue
+        at = next((i for i, x in enumerate(groups) if x is g), None)
+        LK.put(groups, uid, _spv1_group(new, uid, e), at)
+    for uid in [k for k in m["u"] if k not in seen]:
+        m["u"].pop(uid, None)

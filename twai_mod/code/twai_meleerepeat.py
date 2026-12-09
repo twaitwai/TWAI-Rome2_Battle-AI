@@ -23,7 +23,8 @@ One hook in twai_general2.Commander.tick right after the NR1 gate (and after TP1
    enemy stays in contact and T is not back within T.CONTACT - RP1_BACK_M (no swapping at the contact edge).
    Phalanx (guess, owner to confirm): the attack order alone, no phalanx toggle; PH1 sees the new enemy as a frontal
    melee and keeps the phalanx on. A phalanx under NR1d keep gets no 5 s repeat (NR1d: one attack, then keep).
-Skipped like NR1: withdrawn, hands-off, PK1 pull back (pk1_free), PT1 tasked units, the hopeless battle.
+Skipped like NR1: withdrawn, hands-off, PK1 pull back (pk1_free), PT1 tasked units, the hopeless battle; with
+NRF1 (twai_noretreat.NRF1_ON, field battles) also NR1's EL4, LH1c and ALN1 releases (twai_noretreat.free_set).
 Never raises: on an error it logs once and returns the orders unchanged. Switch RP1_ON (False: the orders untouched).
 """
 import twai_noretreat as NR
@@ -178,6 +179,16 @@ def _skip(tac, st):
         s |= PTX.nr_free(tac, st)
     except Exception:  # noqa
         pass
+    if getattr(NR, "NRF1_ON", False) and st.get("pa1_field"):   # NRF1: NR1's full free set, field battles only
+        try:
+            add = NR.free_set(tac, st) - s
+            m = _mem(tac)
+            for uid in sorted(add - m.get("nrf1", set())):
+                _log(tac, "NRF1: %s released (EL4, LH1c or ALN1), RP1 leaves it alone" % uid)
+            m["nrf1"] = add
+            s |= add
+        except Exception:  # noqa
+            pass
     return s
 
 

@@ -23,6 +23,11 @@ MS3_GAP_S = 2             # guessed: no flank shot for longer than this: the rec
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
 
 
+def _mod(name):
+    import sys
+    return sys.modules.get(name) or __import__(name)
+
+
 def _p(u):
     return (float(u["x"]), float(u["z"]))
 
@@ -113,6 +118,8 @@ def _keep(tac, st, u, t, foes, rng, spot, flank_free):
     old = by.get(rec["tgt"]) if rec is not None else None
     if old is not None and (old.get("routing") or not in_range(u, old, rng, spot, flank_free)):
         old = None
+    if old is not None and _mod("twai_missiletarget").kite(tac, u, old, rng):
+        old = None   # MTP1 fix 06.12.: a missile rider is kept only in range (no walk after a kiting rider)
     hot = threat(tac, m, u, foes, now)
     if old is not None and t is not None and old["id"] != t["id"] and now - rec["t0"] < MS3_KEEP_S and hot is None:
         rec["seen"] = now

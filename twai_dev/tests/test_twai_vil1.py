@@ -4,6 +4,7 @@ gap, fight in the open with a mass advantage (settlement.11, common.10), level e
 battles unchanged, switch off restores today. Synthetic situations (positions in metres, types from twai_units.json).
 Start: python twai_dev\\tests\\test_twai_vil1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): the hold branch scene (power under 1.3); on stats it fights in the open (see the STR1b flip list)
 import json
 import math
 import os
@@ -19,6 +20,7 @@ import twai_village as V
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
+V.VIL4D_ON = False   # VIL4d pinned off: section 4 measures the old mass rule (one unit on every gap); test_twai_vil4d tests VIL4d
 fails = []
 
 
@@ -156,7 +158,7 @@ t.step(scene(10, dict(DEF, **ENEMY_N)))
 hd = holders_of(t)
 g = by_unit(t)
 ranks = {u: V.holder_rank(t, unit(u, 0, 0)) for us in hd.values() for u in us}
-check("hold (power < 1.3): every gap 1 to 2 holders, pikes and hoplites first, the second only pikes or hoplites",
+check("hold (power < 1.5, owner 09.12.: 1.5 on stats ratios): every gap 1 to 2 holders, pikes and hoplites first, the second only pikes or hoplites",
       sorted(hd) == ["East gap", "North gap", "South gap", "West gap"] and all(1 <= len(v) <= 2 for v in hd.values())
       and all(ranks[v[1]] <= 1 for v in hd.values() if len(v) == 2) and set(ranks.values()) <= {0, 1}
       and any(x.startswith("VIL1: village defence, power") for x in lg), (hd, ranks))
@@ -203,7 +205,7 @@ lg = []
 t = tactician(logs=lg)
 t.anchor = (0.0, 0.0)
 t.step(scene(10, dict(DEF, **{"E1.1": (0, 450), "E1.2": (40, 450)})))
-check("power >= 1.3 (common.10 field check): no VIL1 group, the anchor goes in front of the houses to the enemy",
+check("power >= 1.5 (common.10 field check, owner 09.12.: 1.5 on stats ratios): no VIL1 group, the anchor goes in front of the houses to the enemy",
       not vil(t) and V.state(t)["mode"] == "field" and t.anchor[1] > VM.ring_r
       and any("fight in the open in front of the houses" in x for x in lg), (t.anchor, [x for x in lg if "VIL1" in x]))
 
@@ -307,6 +309,20 @@ rec = [json.loads(x) for x in open(cm.plan_log, encoding="utf-8")] if os.path.ex
 check("level easy hook (twai_localplan.step): a village gets the VIL1 start plan, logged and recorded once",
       ok and cm.tac.plan["intent"].startswith("Local plan (village, VIL1)") and len(rec) == 1
       and any(x.startswith("LP1: local village start plan (VIL1)") for x in lg), (ok, lg[-3:]))
+
+# ------------------------------------------------- fix 09.12.: field check threshold pin (owner 09.12.: 1.5 on stats ratios)
+check("VIL1_FIELD_RATIO is 1.5 (owner 09.12.: 1.5 on stats ratios)", V.VIL1_FIELD_RATIO == 1.5, V.VIL1_FIELD_RATIO)
+_pr = V.power_ratio
+try:
+    for r, want in ((1.3, "hold"), (1.4, "hold"), (1.49, "hold"), (1.5, "field"), (1.6, "field")):
+        tt = types.SimpleNamespace()
+        V.power_ratio = lambda tac, st, _r=r: _r
+        s9 = {"mode": None}
+        got = V.defence_mode(tt, {}, s9)
+        check("field check at power %.2f: %s (1.3 to 1.49 no longer fight in the open)" % (r, want),
+              got == want and s9["ratio"] == r, (got, s9))
+finally:
+    V.power_ratio = _pr
 
 print("RESULT: %s" % ("OK" if not fails else "FAILED (%d)" % len(fails)))
 raise SystemExit(len(fails))

@@ -28,10 +28,12 @@ import math
 import os
 
 import twai_streets as STR
+import twai_strength as STR1M   # STR1 fix 09.12.: strength ratios from stats with the global switch
 import twai_route as RT   # RT: routes knot by knot, street net text for Claude
 import twai_ramkeep as RK  # RM1: the ram crew keeps its ram and its gate (switch RAMKEEP_ON)
 import twai_gallery as GAL  # SE2: one unit pushes each gallery to a ladder or tower wall piece (switch GAL.SE2_ON)
 import twai_gatequeue as GQ  # GQ1: one unit after another through an open gate (switch ATT_GATE_QUEUE)
+import twai_siegecav as SCV  # SCV1: the cavalry never rides ahead alone (switch SCV.SCV1_ON)
 import twai_walldoor as WD    # WDR1: a blocked wall door: free units walk along the wall to a free one (ATT_WALL_DOOR)
 
 # ---------------------------------------------------------------- Constants (Z13s)
@@ -1231,6 +1233,7 @@ class SiegeAttack:
         for e in outside_foes:
             near = [u for u in foot + cav if u["id"] not in busy and u["id"] not in self.jobs
                     and u["id"] not in locked and dist(pos(u), pos(e)) <= ATT_SALLY_M]
+            near = SCV.sally(self, st, near, e, foes, cav)     # SCV1: a rider only when the force check allows it
             for u in sorted(near, key=lambda u: dist(pos(u), pos(e)))[:2]:
                 busy.add(u["id"])
                 add({"name": "Sally %s" % u["id"], "units": [u["id"]], "task": "attack", "target": e["id"],
@@ -1493,12 +1496,15 @@ class SiegeAttack:
         # cavalry: flanks of the staging line, into the city only when a gate is open and the foot is inside
         gq = GQ.mounted(self, st, foes, cav, general, entry, add) if (     # GQ1b: riders and the general only through a
             ATT_GATE_QUEUE and self.phase == "city" and entry is not None) else None   # free gate, riders one at a time
+        cq = SCV.ready(self, st, foes, cav, gq, entry, used, add)   # SCV1: admitted riders gather, then ride together
         if ATT_SPREAD and self.phase == "city" and entry is not None and getattr(self, "spread", None) is not None:
-            self.spread.cav_step(self, st, foes, [u for u in cav if gq is None or u["id"] in gq], used, add, entry)  # SN
+            self.spread.cav_step(self, st, foes, [u for u in cav if cq is None or u["id"] in cq], used, add, entry)  # SN
+        if SCV.SCV1_ON and self.phase == "city" and entry is not None:   # SCV1: no run to the square, the rider waits
+            SCV.after(self, st, foes, cav, cq, entry, used, add)
         for i, u in enumerate(cav):
             if u["id"] in used:
                 continue
-            if self.phase == "city" and entry is not None and (gq is None or u["id"] in gq):
+            if self.phase == "city" and entry is not None and (cq is None or u["id"] in cq):
                 way = self.way_in(entry)
                 add({"name": "Cavalry %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(c.plaza),
                      "shape": "free", "positions": [{"unit": u["id"], "x": c.plaza[0], "z": c.plaza[1]}],
@@ -1509,7 +1515,7 @@ class SiegeAttack:
                 p = (stage[0] + lat[0] * side * 140.0 - fwd[0] * 30.0, stage[1] + lat[1] * side * 140.0 - fwd[1] * 30.0)
                 add({"name": "Cavalry %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p), "shape": "free",
                      "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"]),
-                     "engage_within_m": 120}, "guards the flank of the staging line against sallies")
+                     "engage_within_m": SCV.guard_m(self, st, u, p, foes)}, "guards the flank of the staging line against sallies")
         # general: behind the staging line, later behind the foot
         for u in general:
             if u["id"] in used:
@@ -2538,8 +2544,8 @@ class SiegeAttack:
             n = sum(1 for e in fl if dist(pos(e), p) <= ATT_BURN_BUSY_M)
             if n > nb:
                 busy, nb = p, n
-        men_own = sum(u.get("men") or 0 for u in own.values() if u.get("kind") != "ship" and not u.get("routing"))
-        men_foe = sum(e.get("men") or 0 for e in fl)
+        men_own = sum(STR1M.ratio_power(tac, u) for u in own.values() if u.get("kind") != "ship" and not u.get("routing"))
+        men_foe = sum(STR1M.ratio_power(tac, e) for e in fl)
         strong = men_foe > 0 and men_own >= ATT_BURN_RATIO * men_foe
         tied = nb >= 3 and nb >= ATT_BURN_BUSY_K * len(fl)
         if not (strong or tied) or busy is None:

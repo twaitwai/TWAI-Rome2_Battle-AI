@@ -11,6 +11,8 @@ import math
 import os
 
 import twai_tactics as T
+import twai_exitpoint as EP  # noqa: E402
+EP.ARB7C_MODE = "off"   # ARB7c pin: RX1's own escape, F5 and GEN3 points are under test
 import twai_cavcycle as CC
 import twai_cavexit as CX
 import twai_gen4 as G4

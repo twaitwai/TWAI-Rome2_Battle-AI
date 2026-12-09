@@ -6,6 +6,7 @@ import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_d
 import os
 
 import twai_genabil as GA
+GA.GA3_ON = False   # GA3 (07.12.) gives a first 'not supported' refusal one retry after 60 s; this test pins the GA2 immediate drop
 import twai_startplan as SP
 import twai_tactics as T
 

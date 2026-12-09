@@ -61,6 +61,7 @@ SHARED_SWITCHES = {
 SHARED_HEADS = {
     "DD1": "twai_detail2 holds the helpers of twai_detail (same switch DETAIL_ON)",
     "F3": "twai_gangpower is the F3 fix of 17.11. (gang strength), used by twai_gangup",
+    "LND1": "twai_landatt is the LND1 fix 08.12. (6) attack (the attacker's ships), twai_landing the package (LND1_ATT_ON)",
     "PT1": "twai_planbrief is the PT1 fix of 19.11. (briefing row), twai_plantask the engine part",
     "SG1": "package SG1 is built in three modules (twai_citywall2 master switch, twai_cityfire, twai_cityatt)",
     "SV2": "twai_evadeodds is the SV2 fix of 19.11., twai_skirmintent the package",

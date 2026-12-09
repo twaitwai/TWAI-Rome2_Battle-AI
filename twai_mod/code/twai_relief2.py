@@ -27,9 +27,12 @@ import twai_cmdhelp as CMDH   # CMD5a: the loan book refuses lent units, covers,
 import twai_cmdassign as CA   # CMD5b: the commander orders requests, confirms, swaps, denies and re-routes helpers
 import twai_genabil as GA
 import twai_noretreat as NR
+import twai_reliefhold as RH   # H4c: a live relief holds its reliever (switch RH.H4C_ON)
 import twai_reserve as RS
 import twai_tactics as T
+import twai_strength as STR1M   # STR1 fix 09.12.
 import twai_verdict as VD
+import twai_vildef as VDF   # VIL4h (b): village defence lend of a quiet entry holder, very tired trigger
 
 R2_WINDOW_S = 25          # loss rates over this many seconds
 R2_RATE_MIN = 4.0         # own loss rate (percent of its men per minute) below this: not losing
@@ -127,7 +130,7 @@ def wavering(tac, u, now):
 def score(tac, u, near, now):
     """(score 0..1, facts) for own unit u in contact with the enemies near."""
     own_r, foe_r = _rate(tac, [u], now), _rate(tac, near, now)
-    men = u["men"] / float(max(1, sum(e["men"] for e in near)))
+    men = STR1M.ratio_power(tac, u) / float(max(1, sum(STR1M.ratio_power(tac, e) for e in near)))
     tired, flank, waver = _fat(tac, u["id"]), flanked(u, near), wavering(tac, u, now)
     s = (W_LOSS * _clamp((own_r / max(foe_r, R2_RATE_FLOOR) - 1.0) / (R2_LOSS_FULL - 1.0))
          + W_MEN * _clamp((1.0 / max(men, 0.01) - 1.0) / (R2_MEN_FULL - 1.0))
@@ -286,7 +289,7 @@ def _run_jobs(tac, st, foes, mem, used, now, groups):
             why = "the unit is gone"
         elif not v or not _alive(v):
             why = "the reliever is gone"
-        elif job["rel"] in used:
+        elif job["rel"] in used and not RH.same(tac, st, job, uid, near):   # H4c: Claude's attack on its enemy keeps it
             why = "the reliever has another order"
         elif not near:
             why = "no enemy in contact any more"
@@ -298,13 +301,15 @@ def _run_jobs(tac, st, foes, mem, used, now, groups):
             why = "no hand-over in %d s" % (2 * R2_JOB_S)
         elif CA.rerouted(tac, job["rel"], "H4", job["t0"]):   # CMD5b
             why = "re-routed by CMD5"
+        why = why or VDF.recall(tac, st, job, foes)   # VIL4h (b): a lent entry holder's street is no longer quiet
         if why:
             mem["jobs"].pop(uid, None)
             tac.log("H4: relief of %s by %s ended (%s)" % (uid, job["rel"], why))
             continue
-        groups.append(_group(v["id"], e["id"], job["cav"]))
-        used.add(v["id"])
-        tac.notes[v["id"]] = "H4: relieves %s against %s" % (uid, e["id"])
+        if v["id"] not in used:   # H4c: kept for the same relief of another writer: its group stays, no second one
+            groups.append(_group(v["id"], e["id"], job["cav"]))
+            used.add(v["id"])
+            tac.notes[v["id"]] = "H4: relieves %s against %s" % (uid, e["id"])
         if job["cav"]:
             continue
         rel = NR.relievers(mem, own, u, near, now, {}, foes, skip)
@@ -343,6 +348,8 @@ def _groups(tac, st, foes, used):
             mem["over"].pop(uid, None)
             continue
         bad, s, f = losing(tac, u, near, now)
+        word = "clearly losing" if bad else "very tired (VIL4h)"
+        bad = bad or VDF.tired(tac, st, u)   # VIL4h (b): a very tired unit in a village defence rests too
         if not bad:
             mem["over"].pop(uid, None)
             mem["said"].discard((uid, "none"))
@@ -351,10 +358,11 @@ def _groups(tac, st, foes, used):
             continue
         cur = (tac.assign.get(uid) or (None,))[0]
         e = next((x for x in near if x["id"] == cur), None) or max(near, key=lambda x: x["men"])
-        head = "H4: %s clearly losing vs %s (score %.2f: losses %.0f vs %.0f %%/min, men %.1f, tired %.1f%s%s)" % (
-            uid, e["id"], s, f["own"], f["foe"], f["men"], f["tired"], ", flanked" if f["flank"] else "",
+        head = "H4: %s %s vs %s (score %.2f: losses %.0f vs %.0f %%/min, men %.1f, tired %.1f%s%s)" % (
+            uid, word, e["id"], s, f["own"], f["foe"], f["men"], f["tired"], ", flanked" if f["flank"] else "",
             ", wavering" if f["waver"] else "")
         foot = choose_foot(tac, st, foes, mem, used, u, e, now)
+        foot = foot or VDF.lender(tac, st, foes, mem, used, u, e, now)   # VIL4h (b): a holder on a quiet street
         rid, cav = (foot[1], False) if foot else (None, False)
         if rid is None and not f["flank"]:
             rid, cav = choose_cav(tac, st, foes, mem, used, u, e, now), True

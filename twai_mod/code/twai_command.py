@@ -41,6 +41,7 @@ import math
 import sys
 
 import twai_enemyview as VI   # VIS1: known enemies only
+import twai_reply as RP   # REPLY1: a rider in melee counts free when he wins that fight soon
 
 CMD1_ON = True
 CMD1B_ON = True           # CMD1b: own formations for elephants and chariots (off = formations exactly as CMD1)
@@ -60,6 +61,7 @@ EXTENSIONS = ("twai_cmdgoal", "twai_cmdboard", "twai_bindfirst",   # BF1: board[
               "twai_cmdmiss",   # CMD7a: board["missiles"], the missile leader's focus (after the goal, tasks and loans)
               "twai_cmdskirm",   # CMD7b: board["skirm"], skirmish slots before contact (after CMD7a)
               "twai_cmdeleph",   # CMD9a: board["large"]["elephants"], the elephant leader's commit sector
+              "twai_cmdelpre",   # ELP1: board["large"]["elephants_pre"], the elephant leader before contact
               "twai_cmdchar",   # CMD9b: board["large"]["chariots"], the chariot leader's commit sector
               "twai_cmdbig",   # CMD5c: board["big"], large help and lost battle (asks of the last CMD6a snapshot)
               "twai_cmdline")   # CMD6a: board["lines"], the line leaders' focus (after the goal, tasks and loans)
@@ -89,10 +91,10 @@ def _mem(tac):
 
 
 def field(tac):
-    """False in a siege (known or detected) and in a sea battle."""
+    """False in a siege (known or detected) and in a sea battle; a village without walls counts (VIL3)."""
     try:
-        import twai_engineposture as EP
-        if not EP.is_field(tac):
+        import twai_vilcmd as VC   # VIL3: is_field or a village battle (VC.VIL3_ON)
+        if not VC.field(tac):
             return False
         return not (callable(getattr(tac, "siege_def", None)) and (tac.siege_def() or tac.siege_att()))
     except Exception:  # noqa: BLE001
@@ -239,7 +241,8 @@ def build(tac, st, groups=None):
         op, hp = sum(tac.power(u) for u in mine), sum(tac.power(e) for e in foes)
         free = []
         for e in foes:
-            if not _rider(tac, e, T) or any(_d(_p(e), _p(u)) < contact for u in own):
+            if not _rider(tac, e, T) or (any(_d(_p(e), _p(u)) < contact for u in own) and not (
+                    RP.REPLY1_ON and RP.free_at(tac, st, e, own) <= RP.REPLY1_BOARD_S)):   # REPLY1 (a): wins soon
                 continue
             near = min(own, key=lambda u: _d(_p(e), _p(u)), default=None)
             free.append({"id": e["id"], "near": near["id"] if near else None,

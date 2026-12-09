@@ -23,6 +23,11 @@ Rules (all inside twai_cavhold._unit; CH1 is the last field group writer, so ham
    least CH1_LOCAL_R. In contact again: rules 1 and R3 judge. Log "BK1: <unit> no re-charge into <E> for 15 s".
 Switch BK1_ON (False: CH1 exactly as before). State tac._bk1. Never raises ("BK1 error: ..."). No import of
 twai_tactics (twai_noretreat, twai_cavcycle and twai_turnchaser only inside functions).
+BK2 (game test 07.12., battle C, A1.10): rule 3 also after a losing exit. CX1's losing out (twai_cavexit.f5_out) and
+SPG1's losing rider fall back (twai_spearsongen) call note_exit; the lock starts when the exit is over (no F5 losing
+out record and no SPG1 fall back left) and then works as rule 3 (BK1_NO_S, CH1_LOCAL_R, spear wait). Before BK2 the
+hammer's "confronts chaser E1.10" sent the wavering rider straight back in the moment SPG1's 30 s fall back ended.
+Switch BK2_ON (False: only CH1 break offs lock). Log "BK2: <unit> no re-charge into <E> for 15 s after its losing exit".
 """
 import math
 import sys
@@ -37,6 +42,7 @@ BK1_HOPE_MEN = 0.35     # guessed: a rider under this share of its starting men 
 BK1_HOPE_LEVEL = 5      # guessed: H1 combat state 5 "broken" (twai_combatstate.LABELS) or worse holds hopeless
 BK1_NO_S = 15           # guessed (owner brief): no re-charge into the broken off melee this long after the break off
 BK1_FAST_DEF = 1.4      # fallback only when twai_noretreat cannot be loaded (the owner value is NR_FASTER there)
+BK2_ON = True           # game test 07.12.: the rule 3 lock also after a losing exit (CX1, SPG1); False = CH1 only
 
 
 def _mod(name):
@@ -171,6 +177,28 @@ def caught(ctx, u, rec):
         return False
 
 
+def note_exit(tac, uid, es, now):
+    """BK2 hook (CX1 losing out, SPG1 fall back): rider uid leaves its melee with the enemies es (ids) because it
+    loses; the rule 3 lock follows once the exit is over. Never raises."""
+    if not (BK1_ON and BK2_ON):
+        return
+    try:
+        m = _mem(tac, now)
+        b = m["u"].get(uid) or {}
+        ids = set(es) | (set(b.get("es") or ()) if b.get("exit") and b.get("on") else set())
+        m["u"][uid] = {"on": True, "es": sorted(ids), "end": None, "exit": True}
+    except Exception as ex:  # noqa: BLE001
+        LK.err(tac, "BK1", ex)
+
+
+def _exiting(tac, uid):
+    """BK2: the losing exit of uid still runs (F5's losing out record or SPG1's fall back)."""
+    o = ((tac.__dict__.get("_f5") or {}).get("out") or {}).get(uid)
+    if o and o.get("why") == "losing":
+        return True
+    return uid in ((tac.__dict__.get("_spg1") or {}).get("fall") or {})
+
+
 def no_recharge(ctx, u, g, rec, near):
     """Lock hook (after CH1's break off block, before its out of melee branches): a CH1 wait group instead of an
     attack on an enemy rider it broke off from within BK1_NO_S after the break off, else None. Never raises (None)."""
@@ -185,6 +213,8 @@ def no_recharge(ctx, u, g, rec, near):
             LK.note(tac, uid, "BK1: turns on %s (caught on the run)" % b["turn"])
             return {"name": "CH1 %s turns" % uid, "units": [uid], "task": "attack", "target": b["turn"], "run": True,
                     "on_target_lost": "nearest", "cycle": False}
+        if b.get("on") and b.get("exit") and _exiting(tac, uid):
+            return None   # BK2: the losing exit still runs (F5 or SPG1 lead the rider)
         if b.get("on"):
             b.update(on=False, end=now)   # the break off is over this tick
         if now - b["end"] > BK1_NO_S:
@@ -201,8 +231,8 @@ def no_recharge(ctx, u, g, rec, near):
         rec["sp"] = s["id"] if s else None
         new = CH._group(ctx, u, pt, False)
         new.pop("engage_within_m", None)   # no engage reflex: that would be the re-charge
-        _say(tac, m, uid, ("lock", t["id"], b["end"]), "BK1: %s no re-charge into %s for %d s" % (
-            uid, t["id"], BK1_NO_S))
+        _say(tac, m, uid, ("lock", t["id"], b["end"]), "%s: %s no re-charge into %s for %d s%s" % (
+            "BK2" if b.get("exit") else "BK1", uid, t["id"], BK1_NO_S, " after its losing exit" if b.get("exit") else ""))
         LK.note(tac, uid, "BK1: no re-charge into %s (waits behind %s)" % (t["id"], rec["sp"] or "the line"))
         return new
     except Exception as ex:  # noqa: BLE001

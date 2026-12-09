@@ -418,6 +418,25 @@ def plain_field(tac):
     return True, ""
 
 
+def special(tac, st):
+    """The local start plan of a battle that is no plain field battle: (plan, kind, tag) for an ambush (AM1), a village
+    (VIL1), a fort (FORT1) or a river battle with known crossings (RIV1), in this order; (None, None, None) when none
+    fits (sieges, sea battles: the default plan and the siege module lead). Used by step (level easy) and LV6b."""
+    amp = __import__("twai_ambush2").local_plan(tac, st)   # AM1: an ambush battle gets its own start plan
+    if amp:
+        return amp, "ambush", "AM1"
+    vp = __import__("twai_village").local_plan(tac, st)   # VIL1: a village battle, own plan
+    if vp:
+        return vp, "village", "VIL1"
+    fp = __import__("twai_fort").local_plan(tac, st)   # FORT1: a fort battle, own plan
+    if fp:
+        return fp, "fort", "FORT1"
+    rp = __import__("twai_river").local_plan(tac, st)   # RIV1: a river battle with known crossings: own plan
+    if rp:
+        return rp, "river", "RIV1"
+    return None, None, None
+
+
 def step(cmdr, st):
     """Once per battle at level easy: situation, decide, tac.set_plan, log, plan log record. True when a plan was set.
     The gate is the level, not no_claude: level hard after two Claude failures stays as it was."""
@@ -440,32 +459,13 @@ def step(cmdr, st):
         ok, why = plain_field(tac)
         if not ok:
             cmdr.log("LP1: no local start plan (%s), the default plan leads" % why)
-            amp = __import__("twai_ambush2").local_plan(tac, st)   # AM1: an ambush battle gets its own start plan
-            if amp:
-                answer = json.loads(json.dumps(amp))
-                warn = tac.set_plan(amp, st)
+            sp, kind, tag = special(tac, st)   # AM1, VIL1, FORT1, RIV1 (LV6b reuses it at levels normal and hard)
+            if sp:
+                answer = json.loads(json.dumps(sp))
+                warn = tac.set_plan(sp, st)
                 s["n"] += 1
-                cmdr.log("LP1: local ambush start plan (AM1): %s" % answer["intent"])
-                _record(cmdr, st, {"kind": "ambush", "ai": (tac.battle or {}).get("ai")}, answer, warn, s["n"])
-                return True
-            vp, vk = __import__("twai_village").local_plan(tac, st), "village"   # VIL1: a village battle, own plan
-            if not vp:
-                vp, vk = __import__("twai_fort").local_plan(tac, st), "fort"   # FORT1: a fort battle, own plan
-            if vp:
-                answer = json.loads(json.dumps(vp))
-                warn = tac.set_plan(vp, st)
-                s["n"] += 1
-                cmdr.log("LP1: local %s start plan (%s): %s" % (vk, "VIL1" if vk == "village" else "FORT1",
-                                                                answer["intent"]))
-                _record(cmdr, st, {"kind": vk, "ai": (tac.battle or {}).get("ai")}, answer, warn, s["n"])
-                return True
-            rp = __import__("twai_river").local_plan(tac, st)   # RIV1: a river battle with known crossings: own plan
-            if rp:
-                answer = json.loads(json.dumps(rp))
-                warn = tac.set_plan(rp, st)
-                s["n"] += 1
-                cmdr.log("LP1: local river start plan (RIV1): %s" % answer["intent"])
-                _record(cmdr, st, {"kind": "river", "ai": (tac.battle or {}).get("ai")}, answer, warn, s["n"])
+                cmdr.log("LP1: local %s start plan (%s): %s" % (kind, tag, answer["intent"]))
+                _record(cmdr, st, {"kind": kind, "ai": (tac.battle or {}).get("ai")}, answer, warn, s["n"])
                 return True
             return False
         sit = situation(tac, st)

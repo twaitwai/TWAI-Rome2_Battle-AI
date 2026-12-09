@@ -27,9 +27,14 @@ Start (from the TWAI_Rome2 folder):
   python twai_dev\\tools\\twai_packbuild.py --make-all-scripted  write twai_mod\\code\\twai_all_scripted.lua from the
                                                                    game's data_rome2.pack (read-only) plus the TWAI line
   python twai_dev\\tools\\twai_packbuild.py --make-header        write twai_mod\\code\\twai_campaign_header.lua from the
-                                                                   game's data.pack (read-only) plus the TWAI line
+                                                                   first game pack that carries it (read-only) plus the TWAI line
 Switch HEADER_HOOK_ON (default True): False = the header is not packed (and not checked).
 Exit code = number of problems.
+PACK2 fix 08.12.: the game's vanilla Lua files are taken from the first game pack in load order (vanilla_packs: patch
+before release, then by name, so data_rome2.pack before data.pack, DLC packs too). build_local() builds the pack on a
+player's PC from HIS game files (local_sources: his all_scripted.lua and campaign_script_header.lua plus the TWAI line,
+the TWAI Lua from twai_mod\\code); the shipped copies twai_all_scripted.lua / twai_campaign_header.lua are not used there.
+The installer and the start check (twai_mod\\start\\twai_packlocal.py) call it.
 """
 import os
 import re
@@ -55,7 +60,10 @@ FILES = (
     ("twai\\twai_battle4f.lua", "twai_battle4f.lua"),
 )
 FORBIDDEN = ("campaigns\\main_rome\\scripting.lua",)   # DeI's file: never in the pack
-VANILLA_PACKS = ("data_rome2.pack", "data.pack")        # the first one that carries the file is the source
+VANILLA_PACKS = ("data_rome2.pack", "data.pack")        # fallback order when no pack header can be read
+# PACK2 fix 08.12.: game packs that never carry Lua (same as twai_packdump.SKIP_PREFIX): left out before any read
+SKIP_GAME_PREFIX = ("models", "movies", "music", "sound", "terrain", "tiles", "blood", "local_en_shared")
+GAME_PACK_TYPES = (1, 2)   # pack header type: 1 release, 2 patch (the game's own packs; 3 mod, 4 movie)
 VANILLA_INNER = "lua_scripts\\all_scripted.lua"
 BOOT_LINE = b'pcall(require, "data.lua_scripts.twai_boot")'
 HEADER_HOOK_ON = True   # HOOK2 switch: pack lua_scripts\\campaign_script_header.lua (second entry point)
@@ -117,16 +125,47 @@ def read_pack(path):
 
 # ---------------------------------------------------------------------------------------------------------------
 # sources
+def pack_type(path):
+    """Pack type of the PFH header (0 boot, 1 release, 2 patch, 3 mod, 4 movie); -1 when unreadable."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+        return struct.unpack("<I", head[4:8])[0] & 0x0F if head[:3] == b"PFH" else -1
+    except (OSError, struct.error):
+        return -1
+
+
+def vanilla_packs(game):
+    """PACK2 fix 08.12.: names of the game's own packs (release or patch type) that may carry a vanilla Lua file, in
+    the game's load order, highest priority first: patch before release, then by name (data_rome2.pack before
+    data.pack; DLC and campaign packs too). Graphics and sound packs are left out before any read; only the 8 header
+    bytes of the others are read. VANILLA_PACKS (those present) when no header is readable."""
+    d = os.path.join(game or "", "data")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        low = n.lower()
+        if not low.endswith(".pack") or low.startswith(SKIP_GAME_PREFIX):
+            continue
+        t = pack_type(os.path.join(d, n))
+        if t in GAME_PACK_TYPES:
+            out.append((-t, low, n))
+    return [n for _t, _l, n in sorted(out)] or [p for p in VANILLA_PACKS if os.path.isfile(os.path.join(d, p))]
+
+
 def vanilla_file(inner, game=None):
-    """(pack name, bytes) of a game file (first of VANILLA_PACKS that carries it), read-only; (None, None) without
-    the game."""
+    """(pack name, bytes) of a game file (the first game pack in load order that carries it, vanilla_packs),
+    read-only; (None, None) without the game."""
     try:
         import twai_mapfiles as MF
         import twai_paths as P
         game = game or P.game_dir()
         if not game:
             return None, None
-        for pk in VANILLA_PACKS:
+        for pk in vanilla_packs(game):
             data = MF.read_pack_file(os.path.join(game, "data", pk), inner)
             if data:
                 return pk, data
@@ -141,7 +180,7 @@ def vanilla_all_scripted(game=None):
 
 
 def vanilla_header(game=None):
-    """(pack name, bytes) of the game's lua_scripts\\campaign_script_header.lua (only data.pack carries it)."""
+    """(pack name, bytes) of the game's lua_scripts\\campaign_script_header.lua (first game pack that carries it)."""
     return vanilla_file(HEADER_INNER, game)
 
 
@@ -199,6 +238,28 @@ def sources(code=CODE):
     return out
 
 
+def local_sources(game, code=CODE):
+    """PACK2 fix 08.12.: ([(inner path, bytes)], {inner: game pack or None}) for the pack built on the player's PC.
+    all_scripted.lua and campaign_script_header.lua are the files of HIS game (vanilla_file) plus the TWAI line, the
+    TWAI Lua comes from code; the shipped vanilla copies are never used. A game without campaign_script_header.lua:
+    that entry is left out (origin None). Raises OSError when a TWAI source or the game's all_scripted.lua is missing."""
+    out, origin = [], {}
+    for inner, src in files():
+        if inner in (VANILLA_INNER, HEADER_INNER):
+            pk, van = vanilla_file(inner, game)
+            origin[inner] = pk
+            if not van:
+                if inner == HEADER_INNER:
+                    continue
+                raise OSError("no game pack carries %s" % inner)
+            pre, add = (PREFIX, ADDED) if inner == VANILLA_INNER else (PREFIX_HEADER, ADDED_HEADER)
+            out.append((inner, pre + van + add))
+            continue
+        with open(os.path.join(code, src), "rb") as f:
+            out.append((inner, f.read()))
+    return out, origin
+
+
 def personal_hits(data):
     """Personal strings in data: a user folder (not Public), this PC's user name or computer name (read at runtime)."""
     hits = []
@@ -242,10 +303,12 @@ def out_refused(path):
     return None
 
 
-def check_pack(path, code=CODE, game=None):
+def check_pack(path, code=CODE, game=None, want_ents=None, personal=True):
     """Problem rows of a built pack (empty = good): readable, type mod, exact file list, bytes equal to the sources,
     no DeI scripting.lua, all_scripted.lua = vanilla + the TWAI line, HOOK2: campaign_script_header.lua = vanilla + the
-    TWAI line, no personal strings."""
+    TWAI line, no personal strings. PACK2 fix: want_ents = the entries of local_sources (local build); personal=False
+    skips the personal string rows (a pack built on the player's PC never leaves it, and a short user name could
+    match inside the game's own Lua)."""
     rows = []
     try:
         ptype, ents = read_pack(path)
@@ -254,7 +317,7 @@ def check_pack(path, code=CODE, game=None):
     if ptype != PACK_TYPE:
         rows.append("pack type %d, not %d (mod)" % (ptype, PACK_TYPE))
     got = {n.lower(): b for n, b in ents}
-    want = {i.lower(): b for i, b in sources(code)}
+    want = {i.lower(): b for i, b in (want_ents if want_ents is not None else sources(code))}
     if sorted(got) != sorted(want):
         rows.append("file list differs: extra %s, missing %s" % (sorted(set(got) - set(want)), sorted(set(want) - set(got))))
     for inner, data in want.items():
@@ -278,11 +341,11 @@ def check_pack(path, code=CODE, game=None):
             _hpk, hvan = vanilla_header(game)
             if hvan is not None and hvan_part != hvan:
                 rows.append("campaign_script_header.lua: the part above the TWAI line is not the game's vanilla file")
-    for name, data in ents:
+    for name, data in (ents if personal else ()):
         hits = personal_hits(data)
         if hits:
             rows.append("%s: personal strings (%s)" % (name, ", ".join(hits)))
-    if personal_hits(os.path.basename(path).encode("utf-8", "ignore")):
+    if personal and personal_hits(os.path.basename(path).encode("utf-8", "ignore")):
         rows.append("pack file name holds a personal string")
     try:   # every Lua file must load in the game's Lua 5.1 (no interpreter here: twai_luacheck)
         import twai_luacheck as LC
@@ -329,6 +392,22 @@ def build(out=None, code=CODE, game=None):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     write_pack(out, ents)
     return out, check_pack(out, code, game), True
+
+
+def build_local(game, out, code=CODE):
+    """PACK2 fix 08.12.: builds the pack on the player's PC from his own game files (local_sources) into out (never the
+    game data folder: the caller copies it with twai_install.copy_pack). Returns (path, problem rows, written,
+    {inner: game pack or None})."""
+    why = out_refused(out)
+    if why:
+        return out, ["refused %s: %s" % (out, why)], False, {}
+    try:
+        ents, origin = local_sources(game, code)
+    except OSError as e:
+        return out, ["source missing: %s" % e], False, {}
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    write_pack(out, ents)
+    return out, check_pack(out, code, game, want_ents=ents, personal=False), True, origin
 
 
 def main(argv):

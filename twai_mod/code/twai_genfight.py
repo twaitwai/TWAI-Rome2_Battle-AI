@@ -359,6 +359,7 @@ def last_resort(tac, st, g, foes):
         grp, lr = _last_resort(tac, st, g, foes), (tac.__dict__.get("ge1") or {}).get("lr")
         if grp and lr:   # ARB1c: the general's last resort strike is a GE2 job (emergency claim)
             GE.arb(tac, lr, (g["id"],), "%s on %s" % (grp["name"], lr["foe"]), st["tick"], src="GE2")
+            GE._B5B().note(tac, g["id"], "GE2", grp, st["tick"])   # ARB5b: the last resort is GE2's job group
         return grp
     except Exception as ex:  # a running battle must not stop because of one rule
         (tac.__dict__.get("ge1") or {}).pop("lr", None)

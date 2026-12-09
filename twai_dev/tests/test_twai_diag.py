@@ -96,6 +96,15 @@ check("report: bridge executes OK", re.search(r"OK +5\. Bridge", rep), rep[:900]
 check("report: plans OK", re.search(r"OK +7\. Claude delivers", rep), rep[:1200])
 check("report: trigger missing = ERROR", re.search(r"ERROR +3\. Trigger", rep), rep[:600])
 check("report: map found OK", re.search(r"OK +13\.", rep), rep)
+with open(os.path.join(game, "twai_general_log.txt"), "a", encoding="utf-8") as f:   # F10 07.12.: ship hand-overs
+    f.write("01:24:23 Siege: ship A1.17 is in front of the beach: handed to the game AI planner\n"
+            "01:25:10 SEA: transport A1.18 at the coast, to the game AI (it lands the troops)\n")
+check("report: ship hand-overs to the game AI are no Claude failure (check 9 OK)",
+      re.search(r"OK +9\. Claude never failed", td.report(game)), td.report(game)[:1400])
+with open(os.path.join(game, "twai_general_log.txt"), "a", encoding="utf-8") as f:
+    f.write("01:30:00 failed twice: all units to the game AI\n")
+check("report: 'failed twice: all units to the game AI' = ERROR in check 9 (1 battle)",
+      re.search(r"ERROR +9\. Claude never failed.*1 battles to the game AI", td.report(game)), td.report(game)[:1400])
 rep2 = td.report(game2)
 check("report without acknowledgement: error list with E203", "E203" in rep2 and "To do:" in rep2)
 print("\n--- example error report ---\n" + rep2[:1800] + "\n---")

@@ -41,7 +41,8 @@ to 15 m ahead of the braced A1.3". Hook: twai_spearwait._apply (end).
 import math
 import sys
 
-BR1_ON = False   # owner 01.12.2026 after game test 20261201_220837: off (no halt, no Reform the Line on a charge)
+BR1_ON = True    # owner 09.12.2026: on again, halt and turn only (BR1_REFORM_ON False); was off since game test 20261201_220837
+BR1_REFORM_ON = False  # owner 09.12.: halt and turn only, no Reform the Line
 BR1_CHARGE_K = 0.7         # guessed, owner to tune: a charger closes at least this share of its json speed_run
 BR1_FOOT_MS = 2.0          # guessed, owner to tune: charge speed (m/s) for foot without json speed_run
 BR1_CAV_MS = 4.0           # guessed, owner to tune: ... for cavalry, chariots, elephants
@@ -281,7 +282,7 @@ def reform(tac, u, e, rec, m, now):
             return   # still far: later
         rec["ref"] = True   # once per charge, also when too close (halt only)
         uid = u["id"]
-        if eta < BR1_REFORM_MIN_S or not available(tac, u, now):
+        if not BR1_REFORM_ON or eta < BR1_REFORM_MIN_S or not available(tac, u, now):
             return
         tac.__dict__.setdefault("_br1_lines", []).append("o=%s,ability,%s" % (uid, REFORM))
         tac.reform_t[uid] = now

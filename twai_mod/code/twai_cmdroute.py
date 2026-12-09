@@ -10,13 +10,17 @@ Checks in this order, field battle only (twai_arbclaim.field):
      (GE1, GE2, GE3, WF1, ...): "general" for the general's writer, else "unit safety".
   2. CMD5 book (twai_cmdhelp._live, so CMD5 ends count): a live loan of another writer "commander", an MC1 cover
      "cavalry"; a pending CMD5b re-route (tac._cmd5["reroute"], the twai_cmdassign._rr window) "commander".
-  3. twai_cmdhelp._core: CMD4 group in screen, charge or fall, PU2 chase "cavalry"; BF1 binder or flanker "line 1".
+  3. twai_cmdhelp._core: CMD4 group in screen, charge or fall, PU2 chase "cavalry"; BF1 binder or flanker "line 1";
+     a CMD4e stand-off sortie or ride back of a missile rider (twai_cmdharass.held) "cavalry".
   4. CS1 live sweep: mode set, its tick fresh (SPD1 window of CMD8_FRESH_S) and the unit's last CS1 line a hunt, a
      ride ahead, a cover or a strike (a refusal key or none: free) "cavalry".
   5. missile leader, fresh snapshots: CMD7a tier 1 relieve, 2 soften or 6 duel (CMD7b) in board["missiles"]["units"],
-     or a CMD7b skirmish slot in board["skirm"]["slots"] "missiles".
+     or a CMD7c stand-off shot of this tick (twai_cmdshoot.held), or a CMD7b skirmish slot in board["skirm"]["slots"]
+     "missiles".
   6. leader books, never against the leader's own writers (they execute that book): the CMD6b line 1 book
      (twai_cmdlead.held) "line 1"; a member of the formation "elephants" while CMD9a commits a sector "elephants".
+  7. VIL3 (twai_vilcmd.holds, village without walls): a unit in a VIL1 foot group with a live VIL1 claim "village"
+     (not VIL1 riders, not the general, never against PT1).
 Logs: "CMD8: GN1 yields A1.1 to general (GE2 claim, emergency)", "CMD8: EL2 yields A1.4 to cavalry (CS1 sweep)";
 one line per writer and unit per CMD8_SAY_S; "CMD8 summary t=600: GN1 x4, EL2 x2, H2b x1" (logged yields since the
 last summary) once CMD8_SUM_S passed after the first of them; one "CMD8 error" line per battle (then None).
@@ -30,7 +34,9 @@ CMD8_SUM_S = 60            # guessed: the summary line this long after the first
 CMD8_FRESH_S = 2           # the CS1 sweep state may be this old (SPD1 window of the last two steps)
 
 WRITERS = {"GN1": ("general", True), "EL2": ("elephants", True), "H2": ("line 1", False), "H2b": ("line 1", False),
-           "PK1": ("line 1", False), "GEN3": ("general", True)}   # GEN3: the general's rear strike (twai_genrear)
+           "PK1": ("line 1", False), "GEN3": ("general", True),   # GEN3: the general's rear strike (twai_genrear)
+           "PT1": ("plan", False), "SPG1": ("general", False),   # ARB5b: special tasks ask in the resolver (twai_arb5b)
+           "Hunt": ("hammer", False)}   # CMD4f fix: the hammer's missile hunt (Tactician.hammer_groups)
 CLAIMS = ("exit", "emergency")
 CS1_KEYS = ("hunt", "ahead", "cover", "strike")   # twai_cavsweep _say keys of a rider the sweep drives
 TIERS = {1: "CMD7 relieve", 2: "CMD7 soften", 6: "CMD7b duel"}
@@ -114,6 +120,12 @@ def _core(tac, uid, writer, now):
     return None
 
 
+def _cmd4e(tac, uid, now):
+    HX = _mod("twai_cmdharass")   # CMD4e: a stand-off sortie or ride back of a missile rider
+    why = HX.held(tac, uid, now) if _on(HX, "CMD4E_ON") else None
+    return ("cavalry", why) if why else None
+
+
 def _sweep(tac, uid, now):
     m = tac.__dict__.get("_cs1")
     if not _on(_mod("twai_cavsweep"), "CS1_ON") or not isinstance(m, dict) or m.get("mode") is None \
@@ -130,6 +142,10 @@ def _missiles(tac, uid, now):
     rec = ((s[1]["missiles"].get("units") or {}).get(uid)) if s else None
     if rec and rec.get("tier") in TIERS:
         return "missiles", "%s on %s" % (TIERS[rec["tier"]], rec.get("target"))
+    C7C = _mod("twai_cmdshoot")   # CMD7c: a stand-off shot of this tick
+    why = C7C.held(tac, uid, now) if _on(C7C, "CMD7C_ON") else None
+    if why:
+        return "missiles", why
     C7B = _mod("twai_cmdskirm")
     s = C7B._snap(tac, st) if _on(C7B, "CMD7B_ON") else None
     slots = (s[1]["skirm"].get("slots") or {}) if s else {}
@@ -148,18 +164,25 @@ def _books(tac, uid, writer, now):
     return None
 
 
+def _village(tac, uid, writer, now):
+    VC = _mod("twai_vilcmd")   # VIL3: a VIL1 foot group (gap holder, missiles, reserve, gap attack) holds its unit
+    why = VC.holds(tac, uid, writer, now) if _on(VC, "VIL3_ON") else None
+    return ("village", why) if why else None
+
+
 def holder(tac, uid, writer, now):
     """(leader, why) of the first live holding of uid against writer (module text order), or None. May raise."""
     if WRITERS[writer][1]:
         got = _claim(tac, uid, writer, now)
         if got:
             return got
-    return (_loan(tac, uid, writer, now) or _core(tac, uid, writer, now) or _sweep(tac, uid, now)
-            or _missiles(tac, uid, now) or _books(tac, uid, writer, now))
+    return (_loan(tac, uid, writer, now) or _core(tac, uid, writer, now) or _cmd4e(tac, uid, now)
+            or _sweep(tac, uid, now) or _missiles(tac, uid, now) or _books(tac, uid, writer, now)
+            or _village(tac, uid, writer, now))
 
 
 def yields(tac, uid, writer, now):
-    """Hook (GN1 _start/_keep, EL2 helpers, H2/H2b arb_ok, PK1 _arb_ok): the name of the leader that holds uid when
+    """Hook (GN1 _start/_keep, EL2 helpers, H2/H2b arb_ok, PK1 _arb_ok, Hunt: twai_cmdbait.hunt_yields): the name of the leader that holds uid when
     writer must leave it, else None. Off, siege, an unlisted writer or an error: None. Never raises."""
     if not CMD8A_ON or writer not in WRITERS or uid is None:
         return None

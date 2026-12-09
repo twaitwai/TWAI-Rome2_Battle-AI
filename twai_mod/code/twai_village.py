@@ -17,7 +17,7 @@ Parts:
                    leads every other layout by VIL1_PICK_MARGIN (a wrong map is worse than the field step; loader
                    thread, the tick never waits). It lives in tac._vil1, never in tac.city: walled sieges, SO1, the
                    street net and the switch off stay as they were.
-  defence          common.10: field check power ratio own / enemy (tac.power, as F1) >= VIL1_FIELD_RATIO 1.3: fight in
+  defence          common.10: field check power ratio own / enemy (tac.power, as F1) >= VIL1_FIELD_RATIO 1.5: fight in
                    the open in front of the houses (settlement.11): no VIL1 group, an anchor inside the ring is moved
                    VIL1_FIELD_OUT_M in front of the outermost gap towards the enemy. Else stay and block
                    (settlement.10): the gaps ranked by threat (his power by distance), one holder each in the order
@@ -43,7 +43,8 @@ Parts:
   local_plan       level easy (twai_localplan.step hook): the start plan in Claude's answer format from the same rules.
 Arbiter (twai_arbclaim): a unit is taken only when may_take allows "VIL1" (class task, twai_arbiter.OWNERS row
 "VIL1 "); the claims are rewritten each tick and released when VIL1 lets the unit go.
-Not built (owner questions): fall back street by street (settlement.5). Fort battles (settlement.9) are twai_fort
+Not built (owner questions): fall back street by street (settlement.5); VIL4e (twai_vilsquare) holds the square's
+street entries when there are too few holders for the gaps. Fort battles (settlement.9) are twai_fort
 (FORT1): it reuses the holder plan, the gap attack and the claims here with its own state (src FORT1).
 Switch VIL1_ON: off, nothing changes (no group, no
 claim, no log, no loader). Never raises ("VIL1 error: ..."). No import of twai_tactics. Numbers marked guessed are
@@ -54,24 +55,92 @@ cities); the deployment must agree. A sure pick (region map the deployment agree
 leads every other layout by VIL1B_SURE_MARGIN) is settlement evidence for SO1 (so1_evidence, twai_battlefield.check,
 also at level easy); a weak pick is not. prompt_kind: a village (siege, settlement_unfortified) gets the settlement
 prompt (twai_startplan.build_system_prompt).
+VIL2 (switch VIL2_ON, session 20261130_231709): when the AI attacks, the defenders are the player's units; before he
+deploys them the game puts them as one block on the capture point (there: 11 garrison units, block centre 19 m from
+it). Ring, zones and the binary centre point (any defender within 120 m) cannot tell two layouts apart whose centres
+lie 40 m apart (lead 0.19, no map, SO1 made it a field battle). block_centre: all defenders within VIL2_BLOCK_R of
+their centre. tie_break (fix 06.12., only a plus: the block on the capture point is one sample): only when the two
+best layouts both have their centre near the block and every farther layout is already behind by VIL1B_SURE_MARGIN,
+each map gets up to VIL2_PZ_W points for the block on its capture point (0 at VIL2_PZ_R); the best stays the best
+and its lead only grows. Else, spread defenders, an AI defender and the region map: the pick as before.
+VIL2d (switch VIL2D_ON, session 20261206_185149, Consentia): the garrison block stood 88 m and 98 m from the capture
+points of two different layouts (3.51 against 3.50), VIL2 could not act, no map, and SO1 played a field battle in a
+village. Copies of one village already count as one (layout(); house overlap and gap match of all 28 maps agree), so
+such a tie is between different villages and stays "no map". New SO1 evidence, only a plus (so1_evidence): the
+game's own battle setup (AUTO_GENERATOR_INPUT of the resume save, read as TERR2 does, once per battle in a thread)
+says a settlement type (VIL2D_TYPES) and the save belongs to this battle (newer than twai_prebattle.txt in the game
+folder, both at most twai_battlemap.FRESH_MAX_S old). Without such a save: the AI attacks in the campaign and the best
+and the next other layout both pass the pick rules with zones (two villages fit, VIL2D_FIT2). A save that says a land
+type gives no evidence. The village then stays a village (role as the campaign said) even without a sure map.
+VIL2e (switch VIL2E_ON, Consentia 06.12.): the settlement map follows the culture of the settlement's main building
+(owner; it changes when a new owner converts the main building), not the owner faction. The battle setup VIL2d reads
+holds it as level<N>_<culture> (Consentia: level1_rom_Roman, Roman houses on the map). The loader waits for that read
+(at most VIL2E_WAIT_S) and, when the culture has a map family (VIL2E_FAMILY) whose best map passes the pick rules
+within VIL1B_SURE_MARGIN of the best map, picks among that family's maps only (lead over the family's next other
+layout); a region map of another family is not recalled. Else the pick as before.
+VIL4a (switch VIL4A_ON, game test 20261207_011840 battle B): the attack's one-unit stage, through and to-the-centre
+groups are sent as single free points (shape "free", one position each, the same point as "to"). The executor's
+resolve_overlaps never shifts a free group, so the points sent are the points VIL1 computed: the "ready" test of the
+go measures against the real orders (before: stage points 15 m apart lay within LINE_DEPTH_GAP 35 m of each other,
+the executor pushed them 25 to 200 m back, "all ready" never came and the 60 s timeout fired).
+VIL4c (switch VIL4C_ON, same battle): VIL1 acts while it knows an enemy (twai_enemyview known view: visible units,
+hidden shooters and ghosts at their last seen spot), not only while one is visible. Before, a tick with every
+defender out of sight in the streets built no group, and _release_old freed every VIL1 claim for that tick (owner
+changes, units looked every which way). Attack and fight targets still come from the visible enemies only.
+
+VIL4b (switch VIL4B_ON, same battle B): the attack missiles of a village (not FORT1) follow the lead foot of their gap
+group (behind the stage column before the go, VIL4B_BACK_M behind the lead after it, inside the street once the lead is
+through) and shoot the nearest visible enemy within VIL4B_SHOOT_K x the range of the unit itself (kept while within its
+full range). Before, they stood 65 m outside the main gap and shot only enemies within range of that spot: A1.13 kept
+792 arrows all battle, and A1.4 waited behind it in the street. Every "VIL1 missiles" group (attack and defence) stays
+VIL1's: MS1 and ML1 (twai_mcover) skip it, so ML1 no longer clamps it to the field line (VIL1's claim outranks MS1:
+ARB1 refused MS1 22 times in battles B and C).
+
+VIL4d (switch VIL4D_ON, same battle B, owner decision 07.12. through the orchestrator): the village attack mode by
+settlement.6. Quality (one gap, step by step) with fewer men than his whole garrison (every living defender unit of
+the deployment, hidden ones too: the pre-battle screen shows them; their positions are never used), whatever the cost
+per man; mass with as many men or more (fix 07.12., critic M3, owner decision through the orchestrator: fewer men
+never split; before, fewer men with cpm under QUAL_HIGH gave mass). It is decided anew every tick until the go (a change needs a VIL4D_HYST margin), then fixed. Mass splits the foot over 2 to 3 gaps (VIL4D_GAPS_MAX,
+at least VIL4D_PER_GAP melee units each) whose ways (SB2's street net search, twai_chokepick) lead to where his known
+foot stands, from several sides (bearings VIL4D_SIDE_DEG apart); the heaviest (pikes, hoplites, then unit value) take
+the main gap, the next heavy ones the side gaps (dealt round robin). A gap with a shorter way in stages farther out
+(at most VIL4D_STAGE_ADD_MAX_M) so the groups arrive together, and the go waits for the side groups (march time, at most
+VIL4D_WAIT_MAX_S). Before, mass put one unit on every gap and quality won even with more men (battle B: 10 foot
+through one gap). FORT1 (src FORT1, also FORT2's in/out decision) keeps the old rule.
+VIL4g (switch VIL4G_ON, owner 07.12., game test 20261207_114542 battle B: "the nearest way did not attack"): a gap
+attack unit within VIL1_READY_M of its inner point counts as through (the East gap's inner point lies outside the ring
+and 57 m from the gap point: A1.3 stood on it for minutes with a "through" move to where it stood, never the attack
+branch). The attacking general and the lurking riders get free single points (VIL4a's _pt, no MX3 shift): the general
+VIL1_REAR_M behind the last slot of the main gap's stage column (its VIL4d staging distance), the riders VIL1_LURK_M
+out beside the gap axis (VIL4G_RIDER_GAP_M right and left, off the stage column); before, the general sat on A1.2's
+stage point and MX3 shifted him 65 m, the riders 35-70 m (switch VIL4G_FREE_ON). ALN1c's own-lead measure lives in twai_alone (switch VIL4G_ALN_ON).
+Logs "VIL4g:".
 """
+import itertools
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
+import twai_strength as STR1M   # STR1 fix 09.12.
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 
 VIL1_ON = True
 VIL1_BATTLE_TYPES = ("settlement_unfortified",)   # campaign battle types of a settlement without walls
-VIL1_FIELD_RATIO = 1.3      # common.10 field check (owner): power own / enemy at or over this: fight in the open
+VIL1_FIELD_RATIO = 1.5      # common.10 field check (owner): power own / enemy at or over this: fight in the open; owner 09.12.: 1.5 on stats ratios
 VIL1_MERGE_M = 30.0         # guessed: entries closer than this are one gap
 VIL1_DEFAULT_GAP_M = 20.0   # guessed: width of a gap without kerbs and outline
 VIL1_ONE_UNIT_M = 30.0      # guessed: a gap wider than this gets a second holder (settlement.10: 1 to 2 per gap)
 VIL1_HOLD_IN_M = 4.0        # guessed: holders stand this far inside the gap
 VIL1_FIGHT_M = 30.0         # guessed: a holder fights only enemies this close to its gap (no chase out)
 VIL1_MISSILE_BACK_M = 20.0  # guessed: missiles stand this far behind the holders
+VIL1_LEASH_ON = True        # critic L1 fix 07.12.: missile leash with hysteresis (no shoot / walk flip at one distance)
+VIL1_MSL_CONTACT_ON = True  # fix 08.12. (test vil4e_fix M1a): a missile unit in contact (enemy within 1.4 x CONTACT) gets no
+#                             walk back to its spot; it fights the enemy in contact (never out of melee, critic M1)
+VIL1_LEASH_IN_M = 20.0      # guessed (orchestrator example): a walking missile unit starts to shoot this close to its spot
+VIL1_LEASH_OUT_M = 35.0     # guessed (orchestrator example): a shooting missile unit walks back only beyond this
 VIL1_RESERVE_SHARE = 0.4    # guessed: the reserve waits this share of the way from the centre to the main gap
 VIL1_FIELD_OUT_M = 60.0     # guessed: settlement.11, the line forms this far in front of the outermost gap
 VIL1_STAGE_M = 40.0         # guessed: attack, the staging point this far outside the gap
@@ -96,6 +165,56 @@ VIL1B_FILE = "_villages.json"   # in twai_karten: campaign region -> village map
 VIL1B_SURE_MARGIN = 0.6     # guessed: a deployment pick that leads every other layout by this many points is sure
 VIL1B_WAIT_S = 20.0         # guessed: SO1 waits at most this long for the village map pick
 PENDING = "pending"         # so1_evidence: the pick is still to come, SO1 looks again later
+VIL2_ON = True              # VIL2: the player's undeployed defender block on the capture point tells layouts apart
+VIL2_BLOCK_R = 80.0         # guessed: all defenders within this of their centre stand as one block (231709: 43 m)
+VIL2_BLOCK_MIN = 4          # guessed: at least this many defender units make a block
+VIL2_PZ_R = 45.0            # guessed: block centre to the capture point: points fall to 0 here
+VIL2_PZ_W = 1.0             # guessed: points for a block right on the capture point
+VIL2_NEAR_M = 60.0          # guessed: the block decides only between two layouts whose centres both lie this close
+VIL2D_ON = True             # VIL2d: the game's battle setup (or two fitting villages) keeps a village for SO1
+VIL2D_TYPES = ("settlement_",)   # battle setup types fought on a settlement map (resume save, AUTO_GENERATOR_INPUT)
+VIL2D_FIT2 = True           # VIL2d fallback without a usable save: AI attacker, best and next layout pass the rules
+VIL2D_RESUME = None         # path of the resume save; None: twai_battlemap.default_resume() (tests set a file)
+VIL2E_ON = True             # VIL2e: the main building culture of the battle setup picks the map family on a near tie
+VIL2E_FAMILY = {            # game culture key (data.pack db cultures_tables) -> minor map family (<family>_minor_*)
+    "rom_Roman": "roman",   # owner 06.12. (Consentia: level1_rom_Roman, Roman houses, roman_minor_city_a)
+    "rom_Hellenistic": "greek|egyptian",   # owner 06.12.: greek maps; its subcultures include Egypt, so both (a|b)
+    "rom_Barbarian": "barbarian",          # owner 06.12.
+    "rom_Eastern": "persian",              # owner 06.12.
+}
+VIL2E_WAIT_S = 3.0          # guessed: the loader waits at most this long for the battle setup read (about 0.4 s)
+
+VIL4A_ON = True             # VIL4a: attack stage, through and centre points as free single points (never shifted)
+VIL4C_ON = True             # VIL4c: the groups gate counts known enemies (ghosts too), claims survive a hidden tick
+VIL4B_ON = True             # VIL4b: attack missiles follow the lead foot of their gap and shoot in their own range
+VIL4B_BACK_M = 40.0         # guessed: a missile unit follows this far behind the lead foot of its gap (the next +15 m)
+VIL4B_SHOOT_K = 0.95        # a visible enemy within this share of the unit's own range is shot
+VIL4A_WP_ON = True          # round 2 H4 fix 07.12.: a through unit gets no gap waypoint within VIL4A_WP_M of the gap
+VIL4A_WP_M = 40.0           # point or inside the ring (the executor re-adds a passed waypoint on every new plan: the
+#                             unit swung between gap point and inner point); inside the ring it counts as through
+VIL4B_KEEP_K = 1.0          # hysteresis: the target of the last tick is kept while within this share of the range
+VIL4D_ON = True             # VIL4d: mass (at least his garrison's men) on 2 to 3 gaps from several sides, decided at the go
+VIL4F_ON = True             # VIL4f (critic 07.12., H1): field pike wall, BO1 and the H2 veto leave VIL1/FORT1 units alone
+VIL4D_GAPS_MAX = 3          # owner decision 07.12. (orchestrator): mass splits over 2 to 3 gaps
+VIL4D_PER_GAP = 2           # owner decision 07.12. (orchestrator): at least this many melee units per gap
+VIL4D_SIDE_DEG = 60.0       # guessed: side gaps lie at least this far apart in bearing from his centre
+VIL4D_APPROACH_K = 0.5      # guessed: gap score = way to his centre + this x our walk to its staging point
+VIL4D_WAY_K = 2.0           # guessed: a side gap's way to his centre at most this times the main gap's ...
+VIL4D_WAY_ADD_M = 150.0     # guessed: ... or the main gap's plus this, whichever is longer
+VIL4D_STAGE_ADD_MAX_M = 80.0   # guessed: a gap with a shorter way in stages at most this much farther out
+VIL4D_WALK_MPS = 5.0        # guessed: march speed for the go wait of the side groups
+VIL4D_WAIT_MAX_S = 180.0    # guessed: the go waits at most this long for every gap group (mass on several gaps)
+VIL4D_HYST = 1.1            # guessed: before the go the mode changes only when men and cpm pass the line by 10 %
+VIL4G_ON = True             # VIL4g (owner 07.12.): a gap attack unit at its inner point counts as through
+VIL4G_FREE_ON = False       # VIL4g: the attack's general and lurking riders as free single points (no MX3 shift); off:
+#                             the Consentia proxy (vil4a_fix) got worse, own lost 175 -> 305, his 748 -> 645 (owner to test)
+VIL4G_ALN_ON = False        # VIL4g: ALN1c measures a gap unit's own lead, not its target's (twai_alone._gap_free); off:
+#                             the Consentia proxy got worse, own lost 175 -> 316, his 748 -> 541 (owner to test)
+VIL4G_DEAL_ON = True        # owner 07.12. ("fewer men lost is a success, turn it on"); VIL4g fix: VIL4d deals each round of units to the gaps by their walk from where they stand;
+#                             off: battle B proxy (vil4f) own lost 566 -> 418 but his lost 764 -> 654, beyond the noise band
+VIL4G_DEAL_K = 1.5          # coordinator 07.12. ("about 1.5"): a walk over this x the unit's best only when the round needs it
+VIL4G_SPEED_ON = True       # VIL4g fix: the go wait takes each unit's json speed_run (else speed_walk), not VIL4D_WALK_MPS
+VIL4G_RIDER_GAP_M = 30.0    # chosen by us: lurking riders stand this far sideways of the gap axis (the stage column)
 
 SRC = "VIL1"
 MISSILE_FOOT = ("missile_inf", "javelin_inf")
@@ -113,6 +232,85 @@ def _S():
 
 def _acl():
     return sys.modules.get("twai_arbclaim") or __import__("twai_arbclaim")
+
+
+def _vc():
+    """VIL3 (twai_vilcmd): the rider force check before a VIL1 rider strike (VIL3_ON off: always True)."""
+    return sys.modules.get("twai_vilcmd") or __import__("twai_vilcmd")
+
+
+def _vm():
+    """VIL2f (twai_vilmove): the map proof by movement through houses (VIL2F_ON off: no effect)."""
+    return sys.modules.get("twai_vilmove") or __import__("twai_vilmove")
+
+
+def _vh():
+    """VIL2g (twai_vilheight): the map tie-break by live heights (VIL2G_ON off: no effect)."""
+    return sys.modules.get("twai_vilheight") or __import__("twai_vilheight")
+
+
+def _vr():
+    """VIL2i (twai_vilrecheck): a second map check on the positions of the battle start (VIL2I_ON off: no effect)."""
+    return sys.modules.get("twai_vilrecheck") or __import__("twai_vilrecheck")
+
+
+def plan_owned(g):
+    """VIL4f: True when group g belongs to the village or fort plan (owner VIL1 or FORT1 by the ARB OWNERS row: gap
+    holders, gap attack, VIL4d gap groups, VIL4e square holders). The field rules PKW1/PHX1 (and BO1 inside it) and H2
+    leave such a unit alone until the plan releases it. A village without a map has no VIL1 group: the field rules
+    stay. Switch VIL4F_ON. Never raises."""
+    try:
+        return bool(VIL4F_ON and g and (sys.modules.get("twai_arbiter") or __import__("twai_arbiter")).owner_of(
+            g.get("name"))[0] in ("VIL1", "FORT1"))
+    except Exception:  # noqa
+        return False
+
+
+def _vdf():
+    """VIL4h (twai_vildef): village defence follow-ups (street walk, lend, general side step and hammer)."""
+    return sys.modules.get("twai_vildef") or __import__("twai_vildef")
+
+
+def _vs():
+    """SN fix 09.12. (twai_streets, twai_siegecav): the street net in a village attack (SN_VIL_ON, SCV1_VIL_ON, HV1_VIL_ON)."""
+    return sys.modules.get("twai_streets") or __import__("twai_streets")
+
+
+def _vsc():
+    return sys.modules.get("twai_siegecav") or __import__("twai_siegecav")
+
+
+def _vwalk(tac, st, s, m, foes, used, out, now, want, free):
+    """SN fix 09.12.: the units that took the gaps walk the village's street net like a walled city's attackers (the foot
+    inside the ring: twai_streets fronts, width, ways round knot by knot, HV1; the riders: SCV1, with the gaps as entries).
+    Returns the ids that got an order here; the old VIL1 orders skip them. Never raises (an error: the old orders)."""
+    got = set()
+
+    def add(g, why):
+        g = dict(g)
+        nm, uid = g.pop("name"), g.pop("units")[0]
+        _group(tac, s, out, used, uid, nm, now, **g)
+        tac.notes[uid] = why
+        got.add(uid)      # also on an error below: a unit that has its group here must not get a second one
+    try:
+        S = _vs()
+        if S.SN_VIL_ON:
+            inside = [u for us in want.values() for u in us if s["through"].get(u["id"]) or m.is_inside(*_pos(u))]
+            for u in inside:
+                s["through"][u["id"]] = True
+            S.vil_foot(tac, m, st, foes, inside, used, add)
+        C = _vsc()
+        if C.SCV1_VIL_ON:
+            riders = [u for u in free if u["id"] not in used and _role(tac, u) in RIDERS and _is_cav(tac, u)]
+            C.vil_riders(tac, m, st, foes, riders, used, add)
+    except Exception as ex:  # noqa
+        tac.log("VIL1 attack: street net error %s: %s (the old orders go on)" % (type(ex).__name__, ex))
+    return got
+
+
+def _vsq():
+    """VIL4e (twai_vilsquare): too few holders for the gaps: hold the square's street entries (VIL4E_ON off: None)."""
+    return sys.modules.get("twai_vilsquare") or __import__("twai_vilsquare")
 
 
 def _contact():
@@ -233,9 +431,9 @@ def _alive(u):
     return u.get("men", 0) > 0 and not u.get("routing") and u.get("kind") != "ship"
 
 
-def _his(st):
-    """All his living units, also those out of sight (their last position)."""
-    return [u for u in VI.units(None, st) if u.get("side") == "E" and _alive(u)]
+def _his(st, tac=None):
+    """All his living units, also those out of sight (their last position). tac (VIL4c): updates the VIS1 cache."""
+    return [u for u in VI.units(tac, st) if u.get("side") == "E" and _alive(u)]
 
 
 # ---------------------------------------------------------------- village model (old D1)
@@ -418,6 +616,21 @@ def layout(m):
     return (round(m.plaza[0] / 5.0), round(m.plaza[1] / 5.0), len(m.gaps))
 
 
+def block_centre(defenders):
+    """VIL2: centre of the defenders when they stand as one block (at least VIL2_BLOCK_MIN units, all within
+    VIL2_BLOCK_R of their centre), else None (also with the switch off)."""
+    if not VIL2_ON or len(defenders) < VIL2_BLOCK_MIN:
+        return None
+    c = _mean(defenders)
+    return c if max(_d(p, c) for p in defenders) <= VIL2_BLOCK_R else None
+
+
+def defender_block(tac, defenders):
+    """VIL2: the block centre only when the AI attacks (the defenders are the player's units, the game's default block
+    on the capture point until he deploys them); an AI defender may stand anywhere before its own deployment."""
+    return block_centre(defenders) if (getattr(tac, "battle", None) or {}).get("ai") == "attacker" else None
+
+
 def fit(m, defenders, attackers):
     """(score, defenders in the ring, attackers outside, units in houses, units in their deployment zone or None,
     a defender at the centre 1 or 0)."""
@@ -433,6 +646,37 @@ def fit(m, defenders, attackers):
     return (din + 0.5 * aout + 2.0 * (din if zs is None else zs) + VIL1_PZ_W * pz - 2.0 * hs, din, aout, hs, zs, pz)
 
 
+def block_points(m, block):
+    """VIL2: points for the defender block on the capture point of m (VIL2_PZ_W right on it, 0 at VIL2_PZ_R)."""
+    return VIL2_PZ_W * max(0.0, 1.0 - _d(block, m.plaza) / VIL2_PZ_R)
+
+
+def tie_break(rows, block):
+    """VIL2 (fix 06.12.: only a plus): the block decides only between the two best layouts when both capture points
+    lie near it (best within VIL2_PZ_R, the next within VIL2_NEAR_M) and every layout whose centre lies farther is
+    already behind by VIL1B_SURE_MARGIN; the best stays the best and its lead only grows. rows: sorted (fit, model).
+    (new lead, text) or None: the old pick stands unchanged."""
+    f, best = rows[0]
+    rival = next((r for r in rows[1:] if layout(r[1]) != layout(best)), None)
+    if block is None or rival is None or not rules_ok(f):
+        return None
+    d0, dr = _d(block, best.plaza), _d(block, rival[1].plaza)
+    if d0 > VIL2_PZ_R or dr > VIL2_NEAR_M:
+        return None
+    far = [r[0][0] for r in rows if layout(r[1]) != layout(best) and _d(block, r[1].plaza) > VIL2_NEAR_M]
+    if far and f[0] - max(far) < VIL1B_SURE_MARGIN:
+        return None
+    new = sorted(((r[0][0] + block_points(r[1], block), r[1]) for r in rows), key=lambda r: -r[0])
+    nb = new[0][1]
+    nr = next((r for r in new[1:] if layout(r[1]) != layout(nb)), None)
+    lead = (new[0][0] - nr[0]) if nr else 9.0
+    old = f[0] - rival[0][0]
+    if layout(nb) != layout(best) or lead <= old:
+        return None
+    return lead, ", VIL2 defender block %.0f m from its centre, %.0f m from the next: lead %.2f -> %.2f" % (
+        d0, dr, old, lead)
+
+
 def rules_ok(f, need_zone=False):
     """The pick rules on a fit() tuple: defenders in the ring, few units in houses, units in their deployment zone."""
     if need_zone and f[4] is None:
@@ -440,10 +684,47 @@ def rules_ok(f, need_zone=False):
     return not (f[1] < VIL1_FIT_MIN or f[3] > VIL1_HOUSE_MAX or (f[4] is not None and f[4] < VIL1_ZONE_MIN))
 
 
-def pick(models, defenders, attackers, full=False):
+def family(m):
+    """VIL2e: map family of a minor map (roman_minor_city_a -> roman), a model or a tile path; None for another name."""
+    name = str(getattr(m, "tile", m) or "").replace("\\", "/").split("/")[-1]
+    return name.split("_minor")[0] if "_minor" in name else None
+
+
+def main_culture(main):
+    """VIL2e: culture key of the battle setup's main building string level<N>_<culture> (level1_rom_Roman ->
+    rom_Roman), None for anything else."""
+    mo = re.match(r"^level\d+_(rom_\w+)$", main) if isinstance(main, str) else None
+    return mo.group(1) if mo else None
+
+
+def fam_in(f, fam):
+    """VIL2e: True when map family f belongs to fam (one family or several joined by |)."""
+    return bool(f) and bool(fam) and f in fam.split("|")
+
+
+def family_rows(rows, fam):
+    """VIL2e: (rows, text). Only the rows of map family fam when its best map passes the pick rules and lies within
+    VIL1B_SURE_MARGIN of the best map (a pick that unsure follows the main building); else the rows unchanged."""
+    fr = [r for r in rows if fam_in(family(r[1]), fam)]
+    if not fam or not fr:
+        return rows, "VIL2e: main building %s, no such map, pick unchanged" % fam
+    gap = rows[0][0][0] - fr[0][0][0]
+    if not rules_ok(fr[0][0]) or gap >= VIL1B_SURE_MARGIN:
+        return rows, "VIL2e: main building %s, its best map %s %.2f %s, pick unchanged" % (
+            fam, _short(fr[0][1]), fr[0][0][0], "breaks the pick rules" if not rules_ok(fr[0][0])
+            else "is %.2f behind" % gap)
+    return fr, "VIL2e: main building %s, only %s maps (best other map %s %.2f)" % (
+        fam, fam, _short(rows[0][1]) if rows[0][1] is not fr[0][1] else "-", rows[0][0][0])
+
+
+def pick(models, defenders, attackers, full=False, block=None, fam=None):
     """(best model or None, text for the log). None when the best map breaks a rule or another layout is as good.
-    full (VIL1b): (model, text, lead over the next other layout, 9.0 without one)."""
+    full (VIL1b): (model, text, lead over the next other layout, 9.0 without one). block (VIL2): centre of the
+    player's defender block; it can only raise the lead of the best map (tie_break), never take a map away.
+    fam (VIL2e): map family of the main building; family_rows may keep only its maps."""
     rows = sorted(((fit(m, defenders, attackers), m) for m in models), key=lambda r: -r[0][0])
+    if rows and fam:
+        rows = family_rows(rows, fam)[0]
     if not rows:
         return (None, "no minor map in the map dump", 0.0) if full else (None, "no minor map in the map dump")
     f, best = rows[0]
@@ -454,6 +735,9 @@ def pick(models, defenders, attackers, full=False):
               best.tile.split("/")[-1], best.size, f[0], 100 * f[1], 100 * f[2],
               "?" if f[4] is None else "%.0f %%" % (100 * f[4]), 100 * f[3],
               (" (next %s %.2f)" % (rival[1].tile.split("/")[-1], rival[0][0])) if rival else "")
+    tb = tie_break(rows, block) if block is not None else None
+    if tb is not None:
+        lead, txt = tb[0], txt + tb[1]
     if not rules_ok(f):
         best = None
     elif lead < VIL1_PICK_MARGIN:
@@ -502,42 +786,76 @@ def remember(path, region, m):
         return False
 
 
-def choose(models, defenders, attackers, region=None, mem=None):
+def choose(models, defenders, attackers, region=None, mem=None, block=None, fam=None):
     """The loader result {"model", "text", "n", "sure", "lead"}. VIL1b: the map remembered for the region is taken when
     the deployment agrees with it (pick rules on that map, zones needed; sure "region"); else the pick over all maps,
-    sure "deployment" when it leads every other layout by VIL1B_SURE_MARGIN (then remembered for the region)."""
+    sure "deployment" when it leads every other layout by VIL1B_SURE_MARGIN (then remembered for the region).
+    block (VIL2): centre of the player's defender block for the pick over all maps. fam (VIL2e): map family of the
+    main building (a region map of another family is not taken; the pick prefers the family)."""
     n, note = len(models), ""
     hit = recall(mem, region) if VIL1B_ON else None
+    v2e = family_rows(sorted(((fit(m, defenders, attackers), m) for m in models), key=lambda r: -r[0][0]),
+                      fam)[1] if fam and models else None
+    vf = _vm().info(models, defenders, attackers, fam, region, mem)   # VIL2f: candidate layouts (None: switch off)
+    if hit and fam and not fam_in(family(hit["tile"]), fam):   # VIL2e: the main building was converted since
+        note, hit = ", VIL2e: the map %s remembered for the region %s is no %s map, not taken" % (
+            hit["tile"].split("/")[-1], region, fam), None
     if hit:
         rm = next((m for m in models if (m.tile, m.size) == (hit["tile"], hit["size"])), None)
         f = fit(rm, defenders, attackers) if rm is not None else None
         if f is not None and rules_ok(f, need_zone=True):
-            return {"model": rm, "n": n, "sure": "region", "lead": None,
+            return {"model": rm, "n": n, "sure": "region", "lead": None, "vil2e": v2e, "vil2f": vf,
                     "text": "%s from the region %s, the deployment agrees (defenders in the ring %.0f %%, units in "
                             "their zone %.0f %%, units in houses %.0f %%)" % (
                                 _short(rm), region, 100 * f[1], 100 * f[4], 100 * f[3])}
         note = ", the map %s %s remembered for the region %s %s" % (
             hit["tile"].split("/")[-1], hit["size"], region,
             "does not fit the deployment" if rm is not None else "is not in the map dump")
-    m, txt, lead = pick(models, defenders, attackers, full=True)
+    m, txt, lead = pick(models, defenders, attackers, full=True, block=block, fam=fam)
     sure = "deployment" if VIL1B_ON and m is not None and lead >= VIL1B_SURE_MARGIN else None
     if sure:
         txt += ", sure (lead %.2f)" % lead
         if region and remember(mem, region, m):
             txt += ", remembered for the region %s" % region
-    return {"model": m, "text": txt + note, "n": n, "sure": sure, "lead": lead}
+    return {"model": m, "text": txt + note, "n": n, "sure": sure, "lead": lead, "vil2e": v2e, "vil2f": vf,
+            "fit2": two_fit(models, defenders, attackers) if VIL2D_ON else None}
 
 
-def _loader(s, karten, defenders, attackers, region=None):
-    """Thread body: load every minor map, pick the one that fits the deployment (VIL1b: the region map first)."""
+def two_fit(models, defenders, attackers):
+    """VIL2d: (best, next other layout) short names when both pass the pick rules with their deployment zones (two
+    villages fit the deployment, a near tie the pick cannot break), else None."""
+    rows = sorted(((fit(m, defenders, attackers), m) for m in models), key=lambda r: -r[0][0])
+    if not rows or not rules_ok(rows[0][0], need_zone=True):
+        return None
+    rival = next((r for r in rows[1:] if layout(r[1]) != layout(rows[0][1])), None)
+    if rival is None or not rules_ok(rival[0], need_zone=True):
+        return None
+    return _short(rows[0][1]), _short(rival[1])
+
+
+def _loader(s, karten, defenders, attackers, region=None, block=None):
+    """Thread body: load every minor map, pick the one that fits the deployment (VIL1b: the region map first; VIL2:
+    block = centre of the player's defender block or None; VIL2e: the main building's map family of the battle setup,
+    waited for at most VIL2E_WAIT_S)."""
     try:
+        t0 = time.time()
+        while VIL2E_ON and s.get("vil2d") == "running" and time.time() - t0 < VIL2E_WAIT_S:
+            time.sleep(0.05)
+        fam = setup_family(s.get("vil2d"))
         models = []
         for tile, size in minor_maps(karten):
             try:
                 models.append(load(karten, tile, size))
             except Exception:  # noqa
                 continue
-        s["load"] = choose(models, defenders, attackers, region, os.path.join(karten, VIL1B_FILE))
+        ld = choose(models, defenders, attackers, region, os.path.join(karten, VIL1B_FILE), block, fam)
+        lv, gd = s.get("vil2g_live") or (None, None)   # VIL2g: live heights break a tie (x, z, alt; game folder)
+        _vh().refine(ld, models, lv, s.get("vil2d"), gd, fam, defenders, attackers, region,
+                     os.path.join(karten, VIL1B_FILE))
+        s["load"] = ld
+        cu = main_culture(s["vil2d"].get("main")) if VIL2E_ON and isinstance(s.get("vil2d"), dict) else None
+        if cu and not fam:
+            s["load"]["vil2e"] = "VIL2e: main building culture %s has no map family, pick unchanged" % cu
     except Exception as ex:  # noqa
         s["load"] = {"model": None, "text": "loader failed: %s: %s" % (type(ex).__name__, ex), "n": 0}
 
@@ -554,6 +872,10 @@ def model(tac, st, s=None):
             s["loaded_said"] = True
             tac.log("VIL1: village map %s (%d minor maps checked)" % (
                 ("picked " + ld["text"]) if ld.get("model") else ("not found: " + ld["text"]), ld.get("n", 0)))
+            if ld.get("vil2e"):
+                tac.log(ld["vil2e"])
+            if ld.get("vil2g"):
+                tac.log(ld["vil2g"])   # VIL2g: the heights line of the loader
         s["model"] = ld.get("model")
         return s["model"]
     if ld == "running" or s["tries"]:
@@ -574,8 +896,14 @@ def model(tac, st, s=None):
         return None    # placeholder before the deployment
     import twai_paths as P
     region = _region(gd) if VIL1B_ON else None   # VIL1b: campaign region of twai_prebattle.txt
+    block = defender_block(tac, d)               # VIL2: the player's defender block (None: switch off, AI defends)
+    if VIL2E_ON:
+        game_setup(tac, s)                       # VIL2e: the main building of the battle setup (one read, VIL2d)
     s["tries"], s["load"] = 1, "running"
-    threading.Thread(target=_loader, args=(s, P.data_path(gd, "twai_karten"), d, a, region), daemon=True).start()
+    s["vil2g_live"] = ([(u["x"], u["z"], u["alt"]) for u in st["units"] if _alive(u) and u.get("alt") is not None
+                        and u.get("kind") != "ship"], gd)   # VIL2g: live unit heights at deployment
+    threading.Thread(target=_loader, args=(s, P.data_path(gd, "twai_karten"), d, a, region, block),
+                     daemon=True).start()
     return None
 
 
@@ -592,10 +920,13 @@ def so1_evidence(tac, st, now):
     """VIL1b, SO1 hook (twai_battlefield.check): text of a sure village map pick (the region map the deployment agrees
     with, or a deployment pick far ahead of every other layout); PENDING while the pick is still to come (placeholder
     positions or loader running, at most VIL1B_WAIT_S); else None (a weak pick or none: SO1 decides as before).
-    Starts the pick already in the deployment (model), so the level easy start plan finds the map."""
+    Starts the pick already in the deployment (model), so the level easy start plan finds the map.
+    VIL2d (VIL2D_ON): without a sure pick, the game's battle setup saying a settlement (at once, the pick need not
+    finish) or, without a usable save, two fitting villages while the AI attacks are evidence too (vil2d_evidence)."""
     if not (VIL1_ON and VIL1B_ON) or not st or not st.get("units") or not village(tac):
         return None
     s = state(tac)
+    gs = game_setup(tac, s) if VIL2D_ON else None   # VIL2d: the save is read once per battle in a thread
     try:
         m = model(tac, st, s)
     except Exception as ex:  # noqa
@@ -605,15 +936,101 @@ def so1_evidence(tac, st, now):
     if m is not None or isinstance(ld, dict):
         sure = ld.get("sure") if isinstance(ld, dict) and ld.get("model") is m else None
         if m is None or not sure:
-            return None
+            return vil2d_evidence(tac, s, gs, ld, now)
         return "VIL1 village map %s %s" % (_short(m), "from the region" if sure == "region" else "sure from the deployment")
+    if setup_text(gs):
+        return setup_text(gs)                     # VIL2d: the game says settlement, the pick need not finish
     if ld != "running" and not s.get("placeholder"):
-        return None
+        return vil2d_evidence(tac, s, gs, ld, now)
     t0 = s.setdefault("so1_t0", now)
     if now - t0 <= VIL1B_WAIT_S:
         return PENDING
     _say(tac, s, "so1wait", "VIL1: village map pick not ready after %.0f s, the sally check decides without it"
          % VIL1B_WAIT_S)
+    return None
+
+
+def battle_setup_type(gd, resume=None, now=None):
+    """VIL2d: {"type", "why"}: the battle type of the game's own battle setup (AUTO_GENERATOR_INPUT of the resume save,
+    twai_battlemap.battle_setup as TERR2 reads it) when the save belongs to this battle: newer than twai_prebattle.txt
+    in the game folder gd, which is at most twai_battlemap.FRESH_MAX_S old. Else type None and why not."""
+    BM = sys.modules.get("twai_battlemap") or __import__("twai_battlemap")
+    now = time.time() if now is None else now
+    rp = resume or VIL2D_RESUME or BM.default_resume()
+    try:
+        pmt = os.path.getmtime(os.path.join(gd, BM.PREBATTLE))
+    except (OSError, TypeError):
+        return {"type": None, "why": "no twai_prebattle.txt"}
+    try:
+        rmt = os.path.getmtime(rp)
+    except (OSError, TypeError):
+        return {"type": None, "why": "no resume save"}
+    if now - pmt > BM.FRESH_MAX_S:
+        return {"type": None, "why": "twai_prebattle.txt older than %.0f min" % (BM.FRESH_MAX_S / 60)}
+    if rmt <= pmt:
+        return {"type": None, "why": "resume save older than twai_prebattle.txt"}
+    b = BM.battle_setup(rp)
+    return {"type": (b or {}).get("type") or None, "why": "" if b else "no battle setup in the resume save",
+            "main": (b or {}).get("main"), "share": (b or {}).get("share"), "folder": (b or {}).get("folder")}
+
+
+def setup_family(gs):
+    """VIL2e: map family of the main building in the battle setup gs (VIL2E_FAMILY of main_culture), else None."""
+    if not VIL2E_ON or not isinstance(gs, dict):
+        return None
+    return VIL2E_FAMILY.get(main_culture(gs.get("main")))
+
+
+def _setup_loader(s, gd):
+    try:
+        s["vil2d"] = battle_setup_type(gd)
+    except Exception as ex:  # noqa
+        s["vil2d"] = {"type": None, "why": "resume save unreadable (%s: %s)" % (type(ex).__name__, ex)}
+
+
+def game_setup(tac, s):
+    """VIL2d: the game's battle setup of this battle: "running" while a thread reads the save (once per battle, about
+    0.4 s, the tick never waits), else {"type", "why"}."""
+    gs = s.get("vil2d")
+    if gs is None:
+        gd = getattr(tac, "game_dir", None)
+        if not gd:
+            s["vil2d"] = gs = {"type": None, "why": "no game folder"}
+        else:
+            s["vil2d"] = gs = "running"
+            threading.Thread(target=_setup_loader, args=(s, gd), daemon=True).start()
+    return gs
+
+
+def setup_text(gs):
+    """VIL2d: SO1 evidence text when the game's battle setup says a settlement type (VIL2D_TYPES), else None."""
+    t = gs.get("type") if isinstance(gs, dict) else None
+    if VIL2D_ON and t and any(t.startswith(k) for k in VIL2D_TYPES):
+        return "VIL2d: the game's battle setup says %s (resume save of this battle)" % t
+    return None
+
+
+def vil2d_evidence(tac, s, gs, ld, now):
+    """VIL2d, the pick gave no sure map: the setup text; PENDING while the save is read (on the VIL1B_WAIT_S clock);
+    a save of this battle with another type (a land battle): None; no usable save: "two villages fit" when the AI
+    attacks in the campaign and the best and the next other layout both pass the pick rules (VIL2D_FIT2); else None."""
+    if not VIL2D_ON:
+        return None
+    txt = setup_text(gs)
+    if txt:
+        return txt
+    if gs == "running":
+        if now - s.setdefault("so1_t0", now) <= VIL1B_WAIT_S:
+            return PENDING
+        _say(tac, s, "vil2dwait", "VIL2d: battle setup not read after %.0f s, no evidence from it" % VIL1B_WAIT_S)
+        return None
+    if isinstance(gs, dict) and gs.get("type"):
+        _say(tac, s, "vil2d", "VIL2d: the game's battle setup says %s: no village evidence from it" % gs["type"])
+        return None
+    two = ld.get("fit2") if isinstance(ld, dict) else None
+    if VIL2D_FIT2 and two and (getattr(tac, "battle", None) or {}).get("ai") == "attacker":
+        return "VIL2d: two villages fit the deployment (%s, %s; no battle setup of this battle: %s)" % (
+            two[0], two[1], gs.get("why") if isinstance(gs, dict) else "-")
     return None
 
 
@@ -659,11 +1076,15 @@ def hold_check(tac, st, gaps, holders):
     if not foot or not gaps:
         return True, "no enemy foot"
     top = max(foot, key=lambda e: _power(tac, e))
-    try:
-        SP = sys.modules.get("twai_startplan") or __import__("twai_startplan")
-        good = sum(1 for u in holders if SP.verdict(tac, u, top)[0] in ("wins", "even"))
-    except Exception:  # noqa
-        good = 0
+    SP = sys.modules.get("twai_startplan") or __import__("twai_startplan")
+    good = 0
+    for u in holders:   # fix 07.12. (critic L3): an error no longer counts every holder as lost, silently
+        try:
+            good += SP.verdict(tac, u, top)[0] in ("wins", "even")
+        except Exception as ex:  # noqa
+            good += 1   # unknown match-up: counted as even, so an error never switches VIL4e on by itself
+            _say(tac, state(tac), "hcerr", "VIL1: hold check error %s: %s (%s against %s counted as even)" % (
+                type(ex).__name__, ex, u.get("id"), top.get("id")))
     return good >= len(gaps), "%d of %d gaps with a holder at least even against %s" % (
         min(good, len(gaps)), len(gaps), top["id"])
 
@@ -677,12 +1098,21 @@ def defence_mode(tac, st, s=None):
     return s["mode"]
 
 
+def _garrison(st):
+    """VIL4d: his whole garrison, every living defender unit of the deployment (hidden ones too: the pre-battle screen
+    shows them). Only men and value are used, never a hidden position."""
+    return [u for u in st["units"] if u.get("side") == "E" and _alive(u)]
+
+
 def attack_mode(tac, st, s=None):
-    """"mass" (all gaps at once) or "quality" (through one gap); decided once."""
+    """"mass" (all gaps at once) or "quality" (through one gap); decided once. VIL4d (VIL1 only): mass with at least
+    the men of his whole garrison, else quality (one gap, step by step) whatever the cost per man (fix 07.12., critic
+    M3: fewer men never split); decided anew each tick until the go, a change needs the VIL4D_HYST margin."""
     s = s or state(tac)
-    if s["amode"] is None:
+    v4 = VIL4D_ON and _src(s) == SRC
+    if s["amode"] is None or (v4 and not s.get("go")):
         own = [u for u in st["units"] if u.get("side") == "A" and _alive(u)]
-        his = _his(st)
+        his = _garrison(st) if v4 else _his(st)
         mo, mh = sum(u.get("men", 0) for u in own), sum(u.get("men", 0) for u in his)
         po, ph = sum(_power(tac, u) for u in own), sum(_power(tac, u) for u in his)
         cpm = ((po / mo) / (ph / mh)) if mo and mh and ph else 1.0
@@ -690,7 +1120,18 @@ def attack_mode(tac, st, s=None):
             qh = float(__import__("twai_sitprofile").QUAL_HIGH)
         except Exception:  # noqa
             qh = 1.25
-        s["amode"] = "quality" if (cpm >= qh or mo < mh) else "mass"
+        if v4:   # VIL4d: quality with fewer men (any cpm, fix M3), mass with as many or more; a change needs a margin
+            k = {None: 1.0, "mass": VIL4D_HYST, "quality": 1.0 / VIL4D_HYST}[s["amode"]]
+            mode = "quality" if mo * k < mh else "mass"
+        else:
+            mode = "quality" if (cpm >= qh or mo < mh) else "mass"
+        if v4 and s["amode"] is not None and mode != s["amode"]:   # VIL4d: a new mode before the go: plan anew
+            s["aplan"], s["t0"] = None, None
+            s.pop("stage_m", None)
+            s.pop("wait_s", None)
+            s["said"].discard("amode")
+            tac.log("VIL4d: attack mode now %s (men %d vs %d of his garrison, cost per man %.2f)" % (mode, mo, mh, cpm))
+        s["amode"] = mode
         s["cpm"], s["men"] = cpm, (mo, mh)
     return s["amode"]
 
@@ -759,14 +1200,78 @@ def _range(tac, u):
     return float(r or 120.0)
 
 
-def _shoot_or_stand(tac, s, out, used, u, spot, face, foes, name, now):
-    e = _nearest(u, foes, near=spot, within=_range(tac, u) * 0.95)
-    if e is not None and _d(_pos(u), spot) < 25.0:
+def _shoot_or_stand(tac, s, out, used, u, spot, face, foes, name, now, place=None, keep=False):
+    """A missile unit shoots the nearest enemy in range of its spot, else walks to its spot. Fix 07.12. (critic L1,
+    the executor's keep_range retreat carried it past the old 25 m leash and the next tick walked it back: 10 changes
+    in 10 s): hysteresis, a shooting unit walks back only beyond VIL1_LEASH_OUT_M of its spot, a walking unit starts
+    to shoot only within VIL1_LEASH_IN_M (switch VIL1_LEASH_ON; off: the old 25 m both ways).
+    Round 2 (VIL4e square missiles only): place = the move's shape (H1, a free single point; default line); keep (L0)
+    keeps last tick's target while it stands within VIL4B_KEEP_K x range of the unit or of its spot."""
+    rng = _range(tac, u)
+    km = s.setdefault("sqkeep", {})
+    e = next((x for x in foes if x["id"] == km.get(u["id"]) and min(_d(_pos(x), _pos(u)), _d(_pos(x), spot))
+              <= rng * VIL4B_KEEP_K), None) if keep else None
+    e = e or _nearest(u, foes, near=spot, within=rng * 0.95)
+    sh = s.setdefault("leash", set())
+    lim = (VIL1_LEASH_OUT_M if u["id"] in sh else VIL1_LEASH_IN_M) if VIL1_LEASH_ON else 25.0
+    if e is None or _d(_pos(u), spot) >= lim:
+        sh.discard(u["id"])
+    else:
+        sh.add(u["id"])
+    if e is not None and _d(_pos(u), spot) < lim:
+        km[u["id"]] = e["id"]
         _group(tac, s, out, used, u["id"], name + " shoot", now, task="attack", target=e["id"],
                keep_range_m=_range(tac, u) * 0.8, on_target_lost="halt")
+    elif VIL1_MSL_CONTACT_ON and _nearest(u, foes, within=_contact() * 1.4) is not None:
+        c = _nearest(u, foes, within=_contact() * 1.4)   # in contact: no walk out of melee, fight the enemy at hand
+        km[u["id"]] = c["id"]
+        _group(tac, s, out, used, u["id"], name + " contact", now, task="attack", target=c["id"], on_target_lost="halt")
     else:
-        _group(tac, s, out, used, u["id"], name, now, task="move", to=list(spot), face=list(face), shape="line",
-               run=_d(_pos(u), spot) > 60.0)
+        km.pop(u["id"], None)
+        _group(tac, s, out, used, u["id"], name, now, task="move", to=list(spot), face=list(face),
+               run=_d(_pos(u), spot) > 60.0, **(place or {"shape": "line"}))
+
+
+def _lead(s, g, us, m):
+    """VIL4b: (lead foot unit of a gap group, through): the one through the gap nearest the centre, else the one
+    nearest the gap point; (None, False) without foot."""
+    th = [u for u in us if s["through"].get(u["id"])]
+    if th:
+        return min(th, key=lambda u: _d(_pos(u), m.plaza)), True
+    if us:
+        return min(us, key=lambda u: _d(_pos(u), g["pt"])), False
+    return None, False
+
+
+def _follow_shoot(tac, s, out, used, u, g, us, m, foes, k, now):
+    """VIL4b: missile unit u of the gap g (foot us, k-th missile there) shoots the nearest visible enemy in its own
+    range, else follows the lead foot of its gap (a free single point, never shifted)."""
+    uid, rng = u["id"], _range(tac, u)
+    mem = s.setdefault("vil4b", {})
+    e = next((x for x in foes if x["id"] == mem.get(uid) and _d(_pos(x), _pos(u)) <= rng * VIL4B_KEEP_K), None)
+    e = e or _nearest(u, foes, within=rng * VIL4B_SHOOT_K)
+    if e is not None:
+        if mem.get(uid) != e["id"]:
+            tac.log("VIL4b: %s shoots %s (%d m, range %d m)" % (uid, e["id"], round(_d(_pos(e), _pos(u))), round(rng)))
+        mem[uid] = e["id"]
+        _group(tac, s, out, used, uid, "missiles %s shoot" % uid, now, task="attack", target=e["id"],
+               keep_range_m=rng * 0.8, on_target_lost="halt")
+        return
+    mem.pop(uid, None)
+    lead, through = _lead(s, g, us, m)
+    back = VIL4B_BACK_M + k * VIL1_STAGE_STEP_M
+    if not s["go"] or lead is None:      # behind the stage column of its gap
+        spot = _add(g["pt"], g["out"], _stage_m(s, g["name"]) + (len(us) + k) * VIL1_STAGE_STEP_M)
+    elif through and _d(_pos(lead), g["pt"]) > back:   # inside the street, behind the lead on its way in
+        lp = _pos(lead)
+        spot = _add(lp, _norm(g["pt"][0] - lp[0], g["pt"][1] - lp[1]), back)
+    elif through:                        # the lead just passed the gap: behind the gap point
+        spot = _add(g["pt"], g["out"], back - _d(_pos(lead), g["pt"]))
+    else:
+        spot = _add(_pos(lead), g["out"], back)
+    face = _pos(lead) if lead is not None else g["pt"]
+    _group(tac, s, out, used, uid, "missiles %s" % uid, now, task="move", to=list(spot), face=list(face),
+           run=_d(_pos(u), spot) > 60.0, **_pt(uid, spot))
 
 
 # ---------------------------------------------------------------- defence (old D2, settlement.10 and .11)
@@ -809,9 +1314,21 @@ def assign_holders(tac, st, gaps, units):
     return ranked, plan, spare + hold
 
 
-def _holder_plan(tac, st, s, m, free):
+def gap_fight(u, g, foes):
+    """VIL1's gap fight: the enemy within 1.4 x CONTACT of the holder u and within VIL1_FIGHT_M of the gap g, or None."""
+    cm = _contact()
+    return next((e for e in foes if _d(_pos(e), _pos(u)) < cm * 1.4 and _d(_pos(e), g["pt"]) <= VIL1_FIGHT_M), None)
+
+
+def inside_foes(m, foes):
+    """VIL1's enemies inside: inside the village ring and farther than VIL1_FIGHT_M from every gap point."""
+    return [e for e in foes if m.is_inside(*_pos(e)) and min(_d(_pos(e), g["pt"]) for g in m.gaps) > VIL1_FIGHT_M]
+
+
+def _holder_plan(tac, st, s, m, free, foes=()):
     """The gap holders, fixed once (no back and forth when he moves): (ranked gaps, {gap: [free holders]}, the free
-    holder units left over). A gap whose holders all fell or ran gets the best free holder of the rest (the spare)."""
+    holder units left over). A gap whose holders all fell or ran gets the best free holder of the rest (the spare).
+    Fix 07.12. (critic M1): never a spare in contact (an enemy of foes within 1.4 x CONTACT): the gap waits."""
     rank = lambda u: (holder_rank(tac, u), -_power(tac, u), u["id"])
     hp = s.get("hplan")
     if hp is None:
@@ -826,9 +1343,14 @@ def _holder_plan(tac, st, s, m, free):
             if had and not hp["plan"][k]:
                 hp["lost"].add(k)
         planned = {x for v in hp["plan"].values() for x in v}
-        spare = sorted([u for u in free if u["id"] not in planned and holder_rank(tac, u) is not None], key=rank)
+        spare = sorted([u for u in free if u["id"] not in planned and holder_rank(tac, u) is not None
+                        and _nearest(u, foes, within=_contact() * 1.4) is None], key=rank)   # M1: not out of melee
+        done = _vsq().passed_gaps(tac, s, m, foes)   # round 2 H3: no refill of a gap his foot already passed
         for k in [k for k in hp["ranked"] if k in hp["lost"]]:
-            if spare:
+            if spare and k in done:
+                _say(tac, s, "passed " + k, "%s: the %s is passed (his foot is inside), the spare stays in the "
+                     "reserve" % (_src(s), k))
+            elif spare:
                 u = spare.pop(0)
                 hp["plan"][k].append(u["id"])
                 hp["lost"].discard(k)
@@ -850,7 +1372,10 @@ def _defend(tac, st, s, m, foes, used, now):
         return []
     out = []
     free = _free(tac, st, used, now)
-    ranked, plan, rest = _holder_plan(tac, st, s, m, free)
+    sq = _vsq().groups(tac, st, s, m, foes, used, now, free)   # VIL4e: too few holders: the square's street entries
+    if sq is not None:
+        return sq
+    ranked, plan, rest = _holder_plan(tac, st, s, m, free, foes)
     if "hold" not in s["said"]:
         ok, why = hold_check(tac, st, m.gaps, [u for v in plan.values() for u in v])
         _say(tac, s, "hold", "VIL1: village defence, power %.2f < %.1f (common.10): stay and block the gaps; hold "
@@ -871,8 +1396,7 @@ def _defend(tac, st, s, m, foes, used, now):
         for k, u in enumerate(us):
             off = 0.0 if len(us) == 1 else (-1 if k == 0 else 1) * min(g["width"] / 4.0, 20.0)
             spot = _add(spot0, lat, off)
-            e = next((e for e in foes if _d(_pos(e), _pos(u)) < cm * 1.4 and _d(_pos(e), g["pt"]) <= VIL1_FIGHT_M),
-                     None)
+            e = gap_fight(u, g, foes)
             if e is not None:
                 fighting.setdefault(name, []).append(e)
                 _group(tac, s, out, used, u["id"], "hold %s %s fight" % (name, u["id"]), now, task="attack",
@@ -884,7 +1408,7 @@ def _defend(tac, st, s, m, foes, used, now):
         return out
     centre = m.plaza
     rpt = _add(centre, (top["pt"][0] - centre[0], top["pt"][1] - centre[1]), VIL1_RESERVE_SHARE)
-    inside = [e for e in foes if m.is_inside(*_pos(e)) and min(_d(_pos(e), g["pt"]) for g in m.gaps) > VIL1_FIGHT_M]
+    inside = inside_foes(m, foes)
     helped = set()
     left = []
     for u in rest + [u for u in free if u["id"] not in used and holder_rank(tac, u) is None]:
@@ -913,14 +1437,20 @@ def _defend(tac, st, s, m, foes, used, now):
         e = _nearest(u, inside)
         if e is None and kind == "f":
             for name, es in fighting.items():
-                hm = sum(x["men"] for x in plan[name])
-                em = sum(x["men"] for x in es)
+                hm = sum(STR1M.ratio_power(tac, x) for x in plan[name])
+                em = sum(STR1M.ratio_power(tac, x) for x in es)
                 if name not in helped and em > hm:
                     helped.add(name)
                     e = min(es, key=lambda x: _d(_pos(x), _pos(u)))
                     break
+        if e is not None and kind == "c" and not _vc().rider_go(tac, st, u, e, foes):   # VIL3: force check, else waits
+            e = None
+        how, v5 = ("rear" if kind == "c" else None), sys.modules.get("twai_vil5") or __import__("twai_vil5")
+        if v5.keep_on():   # VIL5 fix 08.12.: OS1 judges the target here once, the pick is kept (no attack/hold flips)
+            e, how = v5.reserve_pick(tac, st, s, u, e, inside, foes, how, lambda x, u=u, k=kind: k != "c" or
+                                     _vc().rider_go(tac, st, u, x, foes), now)
         if e is not None:
-            extra = {"attack_from": "rear"} if kind == "c" else {}
+            extra = dict({"attack_from": how} if how else {}, **({"vil5_kept": True} if v5.keep_on() else {}))
             _group(tac, s, out, used, u["id"], "%s %s on %s" % ("riders" if kind == "c" else "reserve", u["id"],
                                                                  e["id"]), now, task="attack", target=e["id"],
                    on_target_lost="halt", **extra)
@@ -936,24 +1466,29 @@ def _attack_plan(tac, st, s, m, his, foot):
     """Which foot goes through which gap, fixed once (no swing when he moves): (gaps, {gap: [free foot]}, all gaps by
     distance). Mass: every gap one unit, the nearest gaps first, the rest round robin. Quality: all through the gap
     with the fewest of his men. A foot unit not in the plan (freed later) joins the main gap."""
+    attack_mode(tac, st, s)   # VIL4d: a new mode before the go drops the old plan first
     ap = s.get("aplan")
     if ap is None:
         mc = _mean(_pos(u) for u in foot)
         near = sorted(m.gaps, key=lambda g: _d(_add(g["pt"], g["out"], VIL1_STAGE_M), mc))
+        want = None
         if attack_mode(tac, st, s) == "quality":
             gs = [min(near, key=lambda g: (sum(e["men"] for e in his if _d(_pos(e), g["pt"]) <= VIL1_QUIET_M),
                                            _d(g["pt"], mc)))]
+        elif VIL4D_ON and _src(s) == SRC:   # VIL4d: 2 to 3 gaps towards his men, the heaviest on the main gap
+            gs, want = _mass_plan(tac, s, m, his, foot, mc)
         else:
             gs = near[:len(foot)]
-        want = {g["name"]: [] for g in gs}
-        pool = list(foot)
-        for g in gs:            # every gap one unit, the nearest
-            if pool:
-                u = min(pool, key=lambda u: _d(_pos(u), g["pt"]))
-                pool.remove(u)
-                want[g["name"]].append(u["id"])
-        for k, u in enumerate(pool):          # the rest round robin, nearest gaps first
-            want[gs[k % len(gs)]["name"]].append(u["id"])
+        if want is None:
+            want = {g["name"]: [] for g in gs}
+            pool = list(foot)
+            for g in gs:            # every gap one unit, the nearest
+                if pool:
+                    u = min(pool, key=lambda u: _d(_pos(u), g["pt"]))
+                    pool.remove(u)
+                    want[g["name"]].append(u["id"])
+            for k, u in enumerate(pool):          # the rest round robin, nearest gaps first
+                want[gs[k % len(gs)]["name"]].append(u["id"])
         ap = s["aplan"] = {"gaps": [g["name"] for g in gs], "near": [g["name"] for g in near], "want": want}
     planned = {x for v in ap["want"].values() for x in v}
     for u in foot:
@@ -966,9 +1501,151 @@ def _attack_plan(tac, st, s, m, his, foot):
     return gs, want, [gl[k] for k in ap["near"]]
 
 
+def _way_m(m, hc):
+    """VIL4d: {gap name: metres from the gap to his centre hc} over the street net (SB2's search, twai_chokepick),
+    straight line for a gap the net does not reach."""
+    lb = {}
+    try:
+        CP = sys.modules.get("twai_chokepick") or __import__("twai_chokepick")
+        n = m.node_at(hc[0], hc[1], near_m=80.0)
+        lb = CP._to_target(CP._adj(m), n) if n is not None else {}
+    except Exception:  # noqa
+        lb = {}
+    out = {}
+    for g in m.gaps:
+        ds = [lb[i] for i in g["nodes"] if i in lb]
+        out[g["name"]] = min(ds) if ds else _d(g["pt"], hc)
+    return out
+
+
+def _mass_plan(tac, s, m, his, foot, mc):
+    """VIL4d: (gaps, {gap: [uid]}) of a mass attack: 2 to 3 gaps whose ways lead to his known foot, from several
+    sides, at least VIL4D_PER_GAP units each, the heaviest dealt first (main gap first). Sets s["stage_m"] (arrival
+    match) and s["wait_s"] (the go waits for the side groups)."""
+    hf = [e for e in his if not _is_cav(tac, e)] or his
+    hc = _mean(_pos(e) for e in hf) or m.plaza
+    wm = _way_m(m, hc)
+    app = {g["name"]: _d(_add(g["pt"], g["out"], VIL1_STAGE_M), mc) for g in m.gaps}
+    ranked = sorted(m.gaps, key=lambda g: (wm[g["name"]] + VIL4D_APPROACH_K * app[g["name"]] + _vs().vil_hold_m(
+        hf, g, lambda e: _power(tac, e), VIL1_QUIET_M), g["name"]))   # SN fix 09.12.: his holders by stats count
+    n = max(1, min(VIL4D_GAPS_MAX, len(foot) // VIL4D_PER_GAP, len(ranked)))
+    gs = [ranked[0]]
+    lim = max(wm[gs[0]["name"]] * VIL4D_WAY_K, wm[gs[0]["name"]] + VIL4D_WAY_ADD_M)
+    bear = lambda g: math.degrees(math.atan2(g["pt"][0] - hc[0], g["pt"][1] - hc[1]))
+    for sep in (VIL4D_SIDE_DEG, 0.0):   # other sides first, then any gap with a short way
+        for g in ranked[1:]:
+            if len(gs) < n and g not in gs and wm[g["name"]] <= lim and all(
+                    abs((bear(g) - bear(x) + 180.0) % 360.0 - 180.0) >= sep for x in gs):
+                gs.append(g)
+    heavy = sorted(foot, key=lambda u: (0 if holder_rank(tac, u) <= 1 else 1, -_power(tac, u), u["id"]))
+    dmax = max(wm[g["name"]] for g in gs)
+    s["stage_m"] = {g["name"]: VIL1_STAGE_M + min(VIL4D_STAGE_ADD_MAX_M, dmax - wm[g["name"]]) for g in gs}
+    want = _deal(tac, s, m, gs, heavy) if VIL4G_DEAL_ON else None   # VIL4g fix: by the walk from where each stands
+    if want is None:
+        want = {g["name"]: [] for g in gs}
+        for i, u in enumerate(heavy):
+            want[gs[i % len(gs)]["name"]].append(u["id"])
+    by = {u["id"]: u for u in foot}
+    sp = (lambda u: _speed(tac, u)) if VIL4G_SPEED_ON else (lambda u: VIL4D_WALK_MPS)   # VIL4g fix: its own speed
+    far = max([_d(_pos(by[x]), _add(g["pt"], g["out"], s["stage_m"][g["name"]])) / sp(by[x])
+               for g in gs for x in want[g["name"]]] or [0.0])
+    s["wait_s"] = min(VIL4D_WAIT_MAX_S, max(VIL1_STAGE_WAIT_S, far + 15.0))
+    tac.log("VIL4d: mass on %d gap%s towards his foot at (%d, %d), men %d vs %d of his garrison: %s; go wait %d s" % (
+        len(gs), "s" if len(gs) > 1 else "", round(hc[0]), round(hc[1]), s["men"][0], s["men"][1], "; ".join(
+            "%s%s (way %d m, stage %d m): %s" % (g["name"], " main" if k == 0 else "", round(wm[g["name"]]),
+                                                 round(s["stage_m"][g["name"]]), ", ".join(
+                "%s (%s)" % (x, HOLDER_WORD[holder_rank(tac, by[x])]) for x in want[g["name"]]))
+            for k, g in enumerate(gs)), round(s["wait_s"])))
+    return gs, want
+
+
+def _speed(tac, u):
+    """VIL4g fix: march speed m/s of u for the go wait: json speed_run (stage moves over 80 m run), else speed_walk,
+    else VIL4D_WALK_MPS."""
+    try:
+        r = tac.db.get(u.get("type")) or {}
+        v = float(r.get("speed_run") or r.get("speed_walk") or 0.0)
+    except Exception:  # noqa
+        v = 0.0
+    return v if v > 0.3 else VIL4D_WALK_MPS
+
+
+def _clear(m, a, b, step=10.0):
+    """VIL4g fix: the straight line a-b stays outside the village ring (checked every step metres)."""
+    n = max(1, int(_d(a, b) / step))
+    return not any(m.is_inside(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n))
+
+
+def _walk_way(m, p, g, sm):
+    """VIL4g fix: metres from p to gap g's staging point (sm out), walked outside the village (the street net covers
+    only the inside): straight when the line stays outside the ring, else straight to the best clear staging point of
+    another gap and round the ring from there (arc about the square)."""
+    to = _add(g["pt"], g["out"], sm)
+    if _clear(m, p, to):
+        return _d(p, to)
+    best = None
+    for e in m.gaps:
+        se = _add(e["pt"], e["out"], sm)
+        if e is g or not _clear(m, p, se):
+            continue
+        c = m.plaza
+        ang = abs((math.atan2(se[1] - c[1], se[0] - c[0]) - math.atan2(to[1] - c[1], to[0] - c[0]) + math.pi)
+                  % (2 * math.pi) - math.pi)
+        w = _d(p, se) + ang * (_d(se, c) + _d(to, c)) / 2.0
+        best = w if best is None else min(best, w)
+    return best if best is not None else _d(p, to)
+
+
+def _deal(tac, s, m, gs, heavy):
+    """VIL4g fix: {gap: [uid]} dealt round by round like VIL4d's round robin (one unit per gap and round, heaviest
+    first, the very heaviest on the main gap), but inside a round each unit goes where the round's walk (_walk_way) is
+    shortest; a walk over VIL4G_DEAL_K x the unit's best gap only when the round needs it."""
+    names = [g["name"] for g in gs]
+    way = {u["id"]: {g["name"]: _walk_way(m, _pos(u), g, _stage_m(s, g["name"])) for g in gs} for u in heavy}
+
+    def cost(u, k):
+        w = way[u["id"]]
+        return (1 if w[k] > VIL4G_DEAL_K * max(1.0, min(w.values())) else 0, w[k])
+    want = {k: [] for k in names}
+    for r in range(0, len(heavy), len(names)):
+        rnd, best = heavy[r:r + len(names)], None
+        for perm in itertools.permutations(names, len(rnd)):
+            if r == 0 and perm[0] != names[0]:
+                continue   # the very heaviest stays on the main gap (VIL4d)
+            c = [cost(u, k) for u, k in zip(rnd, perm)]
+            key = (sum(x[0] for x in c), sum(x[1] for x in c), perm)
+            best = key if best is None or key < best else best
+        for u, k in zip(rnd, best[2]):
+            want[k].append(u["id"])
+    rr = sum(way[u["id"]][names[i % len(names)]] for i, u in enumerate(heavy))
+    now = sum(way[x][k] for k in names for x in want[k])
+    tac.log("VIL4g: gaps dealt by the walk from where each unit stands: %d m in all (round robin by weight %d m)"
+            % (round(now), round(rr)))
+    return want
+
+
 def _stage_m(s, name):
     """Staging distance of a gap: FORT2 (twai_fort2.attack_prep) puts it out of tower range, else VIL1_STAGE_M."""
     return (s.get("stage_m") or {}).get(name, VIL1_STAGE_M)
+
+
+def _pt(uid, p):
+    """VIL4a: the shape of a one-unit attack move to p: a free single point (resolve_overlaps skips it), else column."""
+    if VIL4A_ON:
+        return {"shape": "free", "positions": [{"unit": uid, "x": float(p[0]), "z": float(p[1])}]}
+    return {"shape": "column"}
+
+
+def _free_pt(uid, p):
+    """VIL4g: a free single point for the attack's general and lurking riders (VIL4a's shape), else the old line."""
+    return _pt(uid, p) if VIL4G_FREE_ON and VIL4A_ON else {"shape": "line"}
+
+
+def _lurk(g, k):
+    """VIL4g: the k-th lurking rider's point: VIL1_LURK_M outside gap g as before, VIL4G_RIDER_GAP_M x (k // 2 + 1)
+    beside the gap axis, right and left in turn (the stage column stands on the axis)."""
+    lat = (g["out"][1], -g["out"][0])
+    return _add(_add(g["pt"], g["out"], VIL1_LURK_M), lat, (k // 2 + 1) * (1 if k % 2 == 0 else -1) * VIL4G_RIDER_GAP_M)
 
 
 def _attack(tac, st, s, m, foes, used, now):
@@ -1002,14 +1679,18 @@ def _attack(tac, st, s, m, foes, used, now):
         ready = all(_d(_pos(u), _add(by[n]["pt"], by[n]["out"], _stage_m(s, n) + i * VIL1_STAGE_STEP_M)) <= VIL1_READY_M
                     for n, us in want.items() for i, u in enumerate(us))
         hit = any(_nearest(u, foes, within=cm * 2.0) for u in foot)
-        if ready or hit or now - s["t0"] >= VIL1_STAGE_WAIT_S:
+        wait = s.get("wait_s") or VIL1_STAGE_WAIT_S   # VIL4d: longer for side groups (mass on several gaps)
+        if ready or hit or now - s["t0"] >= wait:
             s["go"] = True
             tac.log("%s: all gap groups go at once (%s)" % (w, "all ready" if ready else (
-                "contact" if hit else "%d s waited" % VIL1_STAGE_WAIT_S)))
+                "contact" if hit else "%d s waited" % wait)))
+    walk = _vwalk(tac, st, s, m, foes, used, out, now, want, free) if s["go"] and w == SRC else set()   # SN fix 09.12.
     for n, us in want.items():
         g = by[n]
         for i, u in enumerate(us):
             uid = u["id"]
+            if uid in walk:
+                continue
             stage = _add(g["pt"], g["out"], _stage_m(s, n) + i * VIL1_STAGE_STEP_M)
             e = _nearest(u, foes, within=cm * 1.4)
             if e is not None:
@@ -1018,13 +1699,22 @@ def _attack(tac, st, s, m, foes, used, now):
                 continue
             if not s["go"]:
                 _group(tac, s, out, used, uid, "%s %s stage" % (n, uid), now, task="move",
-                       to=list(stage), face=list(g["pt"]), shape="column", run=_d(_pos(u), stage) > 80.0)
+                       to=list(stage), face=list(g["pt"]), run=_d(_pos(u), stage) > 80.0, **_pt(uid, stage))
                 continue
-            if s["through"].get(uid) or _d(_pos(u), g["pt"]) <= VIL1_THROUGH_M:
+            ins = VIL4A_WP_ON and m.is_inside(*_pos(u))   # round 2 H4: inside the ring = through the gap
+            if VIL4G_ON and not ins and not s["through"].get(uid) and _d(_pos(u), g["inner"]) <= VIL1_READY_M:
+                ins = True   # VIL4g: at its inner point = through (an inner point may lie outside the ring)
+                tac.log("VIL4g: %s at the inner point of the %s: through" % (uid, n))
+            if s["through"].get(uid) or _d(_pos(u), g["pt"]) <= VIL1_THROUGH_M or ins:
                 s["through"][uid] = True
             if not s["through"].get(uid):
+                nowp = s.setdefault("nowp", set())   # H4: latched, so PA1's detours round own units never bring it back
+                if VIL4A_WP_ON and _d(_pos(u), g["pt"]) <= VIL4A_WP_M:
+                    nowp.add(uid)
+                wp = [] if VIL4A_WP_ON and uid in nowp else [list(g["pt"])]
                 _group(tac, s, out, used, uid, "%s %s through" % (n, uid), now, task="move",
-                       to=list(g["inner"]), waypoints=[list(g["pt"])], face=list(m.plaza), shape="column", run=True)
+                       to=list(g["inner"]), waypoints=wp, face=list(m.plaza), run=True,
+                       **_pt(uid, g["inner"]))
                 continue
             e = _nearest(u, foes, within=VIL1_NEAR_FOE_M)
             if e is not None:
@@ -1032,17 +1722,23 @@ def _attack(tac, st, s, m, foes, used, now):
                        target=e["id"], on_target_lost="nearest", run=True)
             else:
                 _group(tac, s, out, used, uid, "%s %s to the centre" % (n, uid), now,
-                       task="move", to=list(m.plaza), face=list(m.plaza), shape="column", run=True)
+                       task="move", to=list(m.plaza), face=list(m.plaza), run=True, **_pt(uid, m.plaza))
     main = gs[0]
     others = [g for g in near if g is not main] or [main]
     engaged = [e for e in foes if any(_d(_pos(e), _pos(u)) < cm * 1.4 for u in foot)]
-    mi = 0
+    mi = ri = 0
     for u in [u for u in free if u["id"] not in used]:
         r = _role(tac, u)
         if _is_general(tac, u):
-            rear = _add(main["pt"], main["out"], VIL1_STAGE_M + VIL1_REAR_M)
+            back = VIL1_STAGE_M if not VIL4G_FREE_ON else (   # VIL4g: behind the main gap's whole stage column
+                _stage_m(s, main["name"]) + max(0, len(want.get(main["name"]) or ()) - 1) * VIL1_STAGE_STEP_M)
+            rear = _add(main["pt"], main["out"], back + VIL1_REAR_M)
             _group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(rear),
-                   face=list(main["pt"]), shape="line", run=_d(_pos(u), rear) > 80.0)
+                   face=list(main["pt"]), run=_d(_pos(u), rear) > 80.0, **_free_pt(u["id"], rear))   # VIL4g
+        elif r in MISSILE_FOOT and VIL4B_ON and w == SRC:   # VIL4b: follow the lead foot of its gap, shoot in range
+            g = gs[mi % len(gs)]
+            _follow_shoot(tac, s, out, used, u, g, want[g["name"]], m, foes, mi // len(gs), now)
+            mi += 1
         elif r in MISSILE_FOOT:
             lat = (main["out"][1], -main["out"][0])
             spot = _add(_add(main["pt"], main["out"], VIL1_STAGE_M + 25.0), lat, (mi - 0.5) * 20.0)
@@ -1050,14 +1746,21 @@ def _attack(tac, st, s, m, foes, used, now):
             _shoot_or_stand(tac, s, out, used, u, spot, main["pt"], foes, "missiles %s" % u["id"], now)
         elif r in RIDERS and _is_cav(tac, u):
             e = _nearest(u, engaged, within=300.0)
+            if e is not None and not _vc().rider_go(tac, st, u, e, foes):   # VIL3: force check, else it lurks
+                e = None
+            if e is not None and w == SRC and _vsc().SCV1_VIL_ON and m.is_inside(*_pos(e)):
+                e = None   # SCV1 fix 09.12.: a target inside the ring is reached by the street net once a gap is open
             if e is not None:
                 _group(tac, s, out, used, u["id"], "riders %s on %s" % (u["id"], e["id"]), now, task="attack",
                        target=e["id"], attack_from="rear", on_target_lost="halt", run=True)
             else:
                 g = others[0]
                 lurk = _add(g["pt"], g["out"], VIL1_LURK_M)
+                if VIL4G_FREE_ON:   # VIL4g: beside the stage column of its gap, free points
+                    lurk = _lurk(g, ri)
+                    ri += 1
                 _group(tac, s, out, used, u["id"], "riders %s lurk" % u["id"], now, task="move", to=list(lurk),
-                       face=list(g["pt"]), shape="line", run=_d(_pos(u), lurk) > 80.0)
+                       face=list(g["pt"]), run=_d(_pos(u), lurk) > 80.0, **_free_pt(u["id"], lurk))
     return out
 
 
@@ -1073,11 +1776,17 @@ def groups(tac, st, foes, used):
     used0 = set(used)
     try:
         if st.get("phase") != "deploy":
+            _vr().step(tac, st, s)   # VIL2i: undecided at the battle start: the pick once more on the final positions
+            _vm().step(tac, st, s)   # VIL2f: clear house walks drop wrong layouts of a tie (switch in twai_vilmove)
             m = model(tac, st, s)
-            if m is not None and m.gaps and foes:
+            ghosts = not foes and VIL4C_ON and m is not None and bool(_his(st, tac))   # VIL4c: known, not seen
+            if ghosts:
+                _say(tac, s, "vil4c", "VIL4c: no enemy in sight, VIL1 keeps its groups on his known units (last seen)")
+            if m is not None and m.gaps and (foes or ghosts):
                 now = st.get("tick") or 0
                 if (tac.battle or {}).get("ai") == "defender":
                     out = _defend(tac, st, s, m, foes, used, now)
+                    _vdf().through(tac, st, out)   # VIL4h (a): its units pass own units in PA1 (street walk)
                 else:
                     out = _attack(tac, st, s, m, foes, used, now)
             elif m is not None and not m.gaps:
@@ -1116,8 +1825,10 @@ def local_plan(tac, st):
             plan = {"intent": intent, "keep_plan": False, "posture": "defend", "anchor": [fp[0], fp[1]],
                     "face": [hc[0], hc[1]], "min_reserve": 0}
         else:
-            intent = ("Local plan (village, VIL1): stay and block every gap between the houses with 1 to 2 pikes or "
-                      "hoplites (settlement.10), missiles and a reserve inside, the general behind; no withdraw.")
+            intent = ("Local plan (village, VIL1): stay; holders (pikes, hoplites, spears, swords) on the gaps between "
+                      "the houses (settlement.10), or on the street entries of the square when there are too few "
+                      "holders for the gaps (VIL4e, settlement.5); missiles and a reserve inside, the general behind; "
+                      "no withdraw.")
             plan = {"intent": intent, "keep_plan": False, "posture": "defend", "anchor": [centre[0], centre[1]],
                     "face": [hc[0], hc[1]], "min_reserve": 1}
     else:
@@ -1126,7 +1837,8 @@ def local_plan(tac, st):
         ap = _add(centre, v, rr + VIL1_STAGE_M + 40.0)
         mode = attack_mode(tac, st, s)
         intent = ("Local plan (village, VIL1): attack by %s (settlement.10): %s, then fight through to the centre."
-                  % (mode, "mass on all gaps at once" if mode == "mass" else "quality through one gap"))
+                  % (mode, ("mass on 2 to 3 gaps from several sides at once" if VIL4D_ON else "mass on all gaps at once")
+                         if mode == "mass" else "quality through one gap"))
         plan = {"intent": intent, "keep_plan": False, "posture": "attack", "anchor": [ap[0], ap[1]],
                 "face": [centre[0], centre[1]], "min_reserve": 0}
     return plan

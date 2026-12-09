@@ -213,7 +213,7 @@ def _drops(tac, st, u, g, foes, pkw_mem):
     off = abs(_lat_of(tac)(e) - sl)
     if off <= LK.width(u) / 2.0 + BO1_FRONT_M:
         return False
-    what = "the Claude directive" if cls == "directive" else "the PT1 task"
+    what = "the Claude directive" if cls == "directive" else "the %s task" % LK.owner(g)[0]   # critic L2: real owner
     if cls == "directive":
         (getattr(tac, "directives", None) or {}).pop(u["id"], None)
     m = _mem(tac, _now(st))

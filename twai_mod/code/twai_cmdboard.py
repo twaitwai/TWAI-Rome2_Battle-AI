@@ -58,7 +58,7 @@ def _contact():
 def _role_owners():
     try:
         import twai_arbiter as ARB
-        return {own for _pre, own, cls in ARB.OWNERS if cls == "role"}
+        return {own for _pre, own, cls, *_lv in ARB.OWNERS if cls == "role"}
     except Exception:  # noqa: BLE001
         return set()
 
@@ -150,8 +150,8 @@ def build(tac, st, board, mem):
         anc = tuple(tac.anchor)
         line = [by[uid] for uid in ((board.get("formations") or {}).get("line1") or {}).get("members", [])
                 if uid in by]
-        lt = sorted(((_p(u)[0] - anc[0]) * lat[0] + (_p(u)[1] - anc[1]) * lat[1], u) for u in line
-                    if not u.get("routing"))
+        lt = sorted((((_p(u)[0] - anc[0]) * lat[0] + (_p(u)[1] - anc[1]) * lat[1], u) for u in line
+                     if not u.get("routing")), key=lambda q: (q[0], q[1]["id"]))   # VIL3 fix: a tie compared dicts
         for (sa, a), (sb, b) in zip(lt, lt[1:]):
             g = (sb - sa) - 0.5 * ((a.get("width") or CMD3_WIDTH) + (b.get("width") or CMD3_WIDTH))
             if g > CMD3_GAP_M:

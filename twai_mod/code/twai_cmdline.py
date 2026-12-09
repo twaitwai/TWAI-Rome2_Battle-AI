@@ -152,6 +152,8 @@ def _decide(tac, st, board, m, now):
     raw2 = weak[0] if weak else (eff if eff and (secs.get(eff) or {}).get("contact") else None)
     rt = str((goal.get("formations") or {}).get("reserve") or "")
     com = rt[7:] if rt.startswith("commit ") and has_line1(rt[7:]) else None
+    if _mod("twai_grpcheck").GRP1_ON and (goal.get("formations") or {}).get("line2") == "hold":
+        raw2 = None   # GRP1: line 2's relieve failed the check (where it goes, what it leaves): no weak-sector focus
     CB = _mod("twai_cmdbig")   # CMD5c: a committed reserve and a lent line 2 set the focus (lazy import)
     com, raw2 = CB.commit(tac) or com, CB.line2(tac) or raw2
     rawr = com or eff

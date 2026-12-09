@@ -42,10 +42,12 @@ AUTOBUILD_ON = True   # AB1 switch: False = unit data only by hand (twai_packdum
 
 STATE = "twai_autobuild_state.json"
 BUILD_LOG = "twai_autobuild_log.txt"
-BASE_PACKS = ("data.pack", "local_en.pack")   # same as twai_units_build.BASE_PACKS (the game itself)
+BASE_PACKS = ("data.pack", "local_en.pack")   # same as twai_units_build.BASE_PACKS: fallback when <game>\data is unreadable
+TEXT_PACK = "local_en.pack"   # PACK2 fix: the texts, always the last game pack
+GAME_PACK_TYPES = (1, 2)      # PACK2 fix: pack header type 1 release, 2 patch (the game's own packs)
 BUILD_TIMEOUT_S = 1800
 SHRINK_MIN = 0.5   # DB1: a rebuilt table with fewer entries than this share of the old file keeps the old set
-VANILLA_SET = "vanilla"   # Z30: name of the set built without battle mods (data.pack, local_en.pack)
+VANILLA_SET = "vanilla"   # Z30: name of the set built without battle mods (the game packs of base_packs)
 CODE =os.path.dirname(os.path.abspath(__file__))
 
 _LOCK = threading.Lock()
@@ -69,9 +71,54 @@ def config(game, here=None, cfg=None):
                                     os.path.join(twai, "twai_dev", "data", "schema_rom2.ron")) if os.path.isfile(p)),
                        None)
     c.update(cfg or {})
+    if "base" not in c:   # PACK2 fix: the game packs in the game's priority order (data_rome2.pack first)
+        c["base"] = base_packs(game)
     c.setdefault("state", os.path.join(c["out"], STATE))
     c.setdefault("log", os.path.join(c["out"], BUILD_LOG))
     return c
+
+
+def _pack_type(path):
+    """Pack header type (1 release, 2 patch, 3 mod, 4 movie); -1 unreadable. Reads 8 bytes."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+        return int.from_bytes(head[4:8], "little") & 0x0F if head[:3] == b"PFH" and len(head) == 8 else -1
+    except OSError:
+        return -1
+
+
+def base_packs(game):
+    """PACK2 fix 08.12.: the game's own packs for the unit data, highest priority first: every data*.pack of
+    <game>\\data whose header says patch or release, patch before release, then by name (data_rome2.pack before
+    data.pack: on the beta update data.pack holds no db tables; DLC data_*.pack too), then local_en.pack for the texts.
+    Only 8 header bytes per pack are read. BASE_PACKS when the data folder holds no such pack."""
+    d = os.path.join(P.game_root(game) or "", "data")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return list(BASE_PACKS)
+    out = []
+    for n in names:
+        low = n.lower()
+        if low.startswith("data") and low.endswith(".pack"):
+            t = _pack_type(os.path.join(d, n))
+            if t in GAME_PACK_TYPES:
+                out.append((-t, low, n))
+    if not out:
+        return list(BASE_PACKS)
+    return [n for _t, _l, n in sorted(out)] + [TEXT_PACK]
+
+
+def is_game_pack(name, base=()):
+    """PACK2 fix: a pack of the game itself (in base, i.e. release or patch type in <game>\\data, in BASE_PACKS or
+    data_rome2.pack), never a battle mod (mod packs have type 3 and are never in base)."""
+    return (name or "").lower() in {b.lower() for b in tuple(base) + BASE_PACKS + ("data_rome2.pack",)}
+
+
+def with_base(packs, base):
+    """PACK2 fix: a stored pack list (set or template) with its game packs replaced by the current base list."""
+    return [p for p in packs if not is_game_pack(p, base)] + list(base)
 
 
 def _read_json(path):
@@ -120,7 +167,7 @@ def fingerprint(game, mods, c):
     """[[name, size, mtime]] in load order (size/mtime None for a pack not found) and {name: (where, path)}."""
     wdirs = working_dirs(c["used_mods"])
     fp, locs = [], {}
-    for m in list(mods) + list(BASE_PACKS):
+    for m in list(mods) + list(c.get("base") or BASE_PACKS):   # PACK2 fix: all game packs (data_rome2.pack too)
         loc = resolve(game, m, wdirs, c["workshop"])
         if loc:
             locs[m] = loc
@@ -288,7 +335,10 @@ def _check(game, here, ch, log, diag, cfg, dry):
         if low in lost or (old is not None and old != [s, t]):
             changed.append(low)   # DB1: a lost dump or a changed pack, the game packs too (game update)
             to_dump.append(n)
-        elif n in BASE_PACKS:
+        elif is_game_pack(n, c.get("base") or ()):
+            if st and st.get("fp") and old is None:   # PACK2 fix: a game pack new to the last build (data_rome2.pack,
+                changed.append(low)                    # a DLC): dump it and rebuild every set once
+                to_dump.append(n)
             continue   # the game packs otherwise only when a build needs them (_job)
         elif low not in known and old is None:
             to_dump.append(n)   # new to this PC
@@ -358,7 +408,7 @@ def ref_name(man, tmpl=None):
     return man.get("ref") or (tmpl or {}).get("ref") or "dei"
 
 
-def plan_builds(man, mods, dirty, used_mods, out, tmpl=None):
+def plan_builds(man, mods, dirty, used_mods, out, tmpl=None, base=None):
     """[(set name, extra argv, note)] after the dump: the active set (or a new auto set) and every set whose battle
     packs changed, the reference set first. REL2: tmpl = the data-free template (its sets count for the name of the
     active set; its reference set is built first when it is missing and its battle packs are all in mods)."""
@@ -371,23 +421,24 @@ def plan_builds(man, mods, dirty, used_mods, out, tmpl=None):
     exact = next((n for n, s in sorted(sets.items())
                   if sorted(x.lower() for x in s.get("battle_packs", [])) == al), None)
     dl = {d.lower() for d in dirty}
-    base = any(b.lower() in dl for b in BASE_PACKS)   # DB1: a new game pack (update or lost dump) touches every set
+    base = list(base or BASE_PACKS)   # PACK2 fix: the game packs of this PC, highest priority first
+    game_dirty = any(is_game_pack(d, base) for d in dl)   # DB1: a new game pack (update or lost dump) touches every set
     ref = ref_name(man, tmpl)
     rdef, ml = sets.get(ref) or {}, {m.lower() for m in mods}
     ref_new = bool(tmpl and not has_units(man, ref, out) and rdef.get("packs") and rdef.get("battle_packs")
                    and all(p.lower() in ml for p in rdef["battle_packs"]))   # REL2: reference set first on this PC
     builds = []
     for n, s in sorted(built_sets.items()):
-        if n != exact and (base or any(p.lower() in dl for p in s.get("battle_packs", []))) and s.get("packs"):
-            builds.append((n, ["--packs"] + list(s["packs"]), s.get("note", "")))
+        if n != exact and (game_dirty or any(p.lower() in dl for p in s.get("battle_packs", []))) and s.get("packs"):
+            builds.append((n, ["--packs"] + with_base(s["packs"], base), s.get("note", "")))
     if ref_new and ref != exact:
-        builds.append((ref, ["--packs"] + list(rdef["packs"]), rdef.get("note", "")))
+        builds.append((ref, ["--packs"] + with_base(rdef["packs"], base), rdef.get("note", "")))
     if exact is None:
-        builds.append((auto_name(active), ["--used-mods", used_mods],
+        builds.append((auto_name(active), ["--used-mods", used_mods, "--base-packs"] + base,
                        "auto build %s: %s" % (time.strftime("%Y-%m-%d"), ", ".join(active) or "no battle mods, vanilla Rome 2")))
-    elif (base or any(p.lower() in dl for p in sets[exact].get("battle_packs", [])) or not has_units(man, exact, out)
-          or ref_new):   # REL2: a set built before the reference set gets its scale maps now
-        builds.append((exact, ["--used-mods", used_mods], sets[exact].get("note", "")))
+    elif (game_dirty or any(p.lower() in dl for p in sets[exact].get("battle_packs", []))
+          or not has_units(man, exact, out) or ref_new):   # REL2: a set built before the reference set gets its scale maps now
+        builds.append((exact, ["--used-mods", used_mods, "--base-packs"] + base, sets[exact].get("note", "")))
     builds = list({b[0]: b for b in builds}.values())   # one build per set name (the last plan of a name wins)
     builds.sort(key=lambda b: b[0] != ref)
     return builds, active
@@ -468,10 +519,11 @@ def _job(c, game, mods, fp, key, locs, to_dump, dirty, st, log, diag):
         tmpl = D.load_template(c["code"]) if D.REL2_ON else None   # REL2: set names and the reference set
         done = list(to_dump)
         _universe(c, man, done)
-        builds, active = plan_builds(man, mods, dirty, c["used_mods"], c["out"], tmpl)
+        builds, active = plan_builds(man, mods, dirty, c["used_mods"], c["out"], tmpl, c.get("base"))
         if builds:   # packs the builds read but this PC has not dumped yet (the game packs, a fresh PC)
             have = dumped_in_folder(c["dump"])
-            need = list(mods) + list(BASE_PACKS) + [p for _n, x, _t in builds if x[0] == "--packs" for p in x[1:]]
+            need = list(mods) + list(c.get("base") or BASE_PACKS) + [p for _n, x, _t in builds if x[0] == "--packs"
+                                                                      for p in x[1:]]
             wdirs = working_dirs(c["used_mods"])
             miss = []
             for n in dict.fromkeys(need):
@@ -482,14 +534,14 @@ def _job(c, game, mods, fp, key, locs, to_dump, dirty, st, log, diag):
                 _dump(c, miss, fp, dumps, log)
                 done += [n for n, _l in miss]
                 _universe(c, man, done)
-                builds, active = plan_builds(man, mods, dirty, c["used_mods"], c["out"], tmpl)
+                builds, active = plan_builds(man, mods, dirty, c["used_mods"], c["out"], tmpl, c.get("base"))
         if man.get("sets") and done:
             _write_json(man_path, man)
         ref = ref_name(man, tmpl)
         have = dumped_in_folder(c["dump"]) if builds else set()
         built, kept = [], []
         for name, extra, note in builds:
-            need = extra[1:] if extra[0] == "--packs" else [m for m in mods if m in locs] + list(BASE_PACKS)
+            need = extra[1:] if extra[0] == "--packs" else [m for m in mods if m in locs] + list(c.get("base") or BASE_PACKS)
             absent = [p for p in need if p.lower() not in have]
             if absent:   # DB1: the build would lack the tables of these packs
                 kept.append(name)

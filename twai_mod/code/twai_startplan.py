@@ -290,7 +290,7 @@ def start_text(tac, st):
     pm = sum(tac.power(u) for u in own if arm(tac, u) in ("cavalry", "generals"))
     ph = sum(tac.power(e) for e in alle if arm(tac, e) in ("cavalry", "generals"))
     fl.append("cavalry with generals: your power %.1f times his" % (pm / ph) if ph else "cavalry with generals: he has none")
-    out.append("FORCES by arm (power = recruitment cost times the share of men left): " + "; ".join(fl) + ".")
+    out.append("FORCES by arm (power = %s): " % __import__("twai_strength").words() + "; ".join(fl) + ".")   # STR1b
     out += __import__("twai_fort").start_lines(tac, st)   # FORT1: palisade, gaps and the engine's fort play
     out += __import__("twai_deployables").start_lines(tac, st)   # DPL2: kinds and counts of deployables of both sides
 
@@ -471,7 +471,7 @@ def focus_bonus(tac, u, e, foes):
             v += HUNT_HAMMER
     elif hunt == "missiles" and _enemy_general(tac, e) and tac.db.role_of(u) == "missile_cav":
         v += HUNT_HAMMER
-    return v
+    return v + __import__("twai_missiletarget").general_v(tac, u, e, hunt)   # MTP1: missile riders, his general a little
 
 
 def missile_focus_m(tac, u, e, foes=None):
@@ -480,6 +480,7 @@ def missile_focus_m(tac, u, e, foes=None):
     sp = state(tac)
     m = _rank(sp, e["id"], FOCUS_MISSILE_M)
     m -= __import__("twai_shieldside").pick_pen(tac, u, e)   # MSH1: a shield facing the shooter counts as metres more
+    m += __import__("twai_missiletype").type_m(tac, u, e)   # MTY1: javelin, sling, bow prefer their classes
     if foes:
         import twai_elstrength as ES   # EL6 (switch ES.EL6_ON inside fire_m)
         m += ES.fire_m(tac, u, e, foes)
@@ -489,7 +490,7 @@ def missile_focus_m(tac, u, e, foes=None):
         rng = (tac.db.get(u["type"]).get("missile") or {}).get("range") or u.get("range") or 120
         if _dist(_pos(u), _pos(e)) <= rng + 40:
             m += HUNT_MISSILE_M
-    return m
+    return m + __import__("twai_missiletarget").general_m(tac, u, e, sp["hunt"])   # MTP1: his general in range a little
 
 
 def _escort(tac, st, foes):

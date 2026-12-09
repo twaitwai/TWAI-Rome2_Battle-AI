@@ -17,6 +17,8 @@ import twai_rearguard as RG
 import twai_stadt as S
 import twai_tactics as T
 
+RG.RG_NO_GENERAL_ON = False   # A3/A4/A7 measure the old rule "the general last" (only free spear); L4 (critic 07.12.):
+#                               the general never blocks, tested in test_twai_rg1_fix
 GAME = P.game_dir()
 KARTEN = P.data_path(GAME, "twai_karten")
 UNITS = P.data_path(GAME, "twai_units.json")

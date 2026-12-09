@@ -21,6 +21,8 @@ Rule (gate after NR1 in twai_general2.Commander.tick, switch MK1_ON):
   MK1_HOLD_S seconds while it is in melee, even when the ratio dips, unless it loses more than that or wavers.
 Log once per melee episode: "MK1: A1.8 stays in the melee with E1.7 (not losing: 0 men in 6 s, ratio 1.40)".
 Never raises (the orders unchanged). No import of twai_tactics.
+ARB7a (twai_mayleave.ARB7A_ON, field only): MK1 is folded into may_leave, which the NR1 gate runs; then this gate
+returns the orders unchanged. Sieges, NR1 off or ARB7A_ON False: the old MK1 path below.
 """
 import sys
 
@@ -103,6 +105,8 @@ def gate(tac, ex, st, orders):
     if not MK1_ON or not orders:
         return orders
     try:
+        if _mod("twai_mayleave").folded(tac, st):   # ARB7a: may_leave judged this tick in the NR1 gate
+            return orders
         return _gate(tac, ex, st, orders)
     except Exception as e:  # noqa: BLE001
         try:

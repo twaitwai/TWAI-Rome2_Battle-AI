@@ -12,6 +12,8 @@ import twai_genclaude as GC
 import twai_genstay as GW
 import twai_retreat as RW
 import twai_tactics as T
+import twai_retreat as _RT_PIN   # noqa: E402
+_RT_PIN.CLAUDE_WD_BAL, _RT_PIN.CLAUDE_WD_LOSS = 100.0, 0.0   # owner 08.12.: Claude's withdraw plausibility check pinned open here
 import twai_whiteflag as WD   # WD3: a move away in a critical battle not lost stays a move (test_twai_wd3)
 WDS = WD.WD3_ON   # restored after the sections that pin the old RW1 path
 

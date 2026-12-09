@@ -17,8 +17,13 @@ TWAI does what it can.
     ADV3_HELD_S steps, twai_gamespeed.window). Such a unit is left out of the "idle" ask and the "free nearby" list
     of the outnumbered ask. Its unit line keeps an "IDLE for" part (a stuck LH1 attack, spieltest3 check 9) and gets
     HELD_TEXT next to it; a held unit that is not idle gets no extra text.
+(c) CLT1 frame kind (twai_framer, switch twai_framer.FRAME_MODE, independent of ADV3_ON): frame_note(tac, text)
+    keeps ONE army frame line in tac._clt["tell"] (newest text wins; None drops a line no briefing showed yet).
+    brief_lines puts "ENGINE CHANGES SINCE YOUR PLAN: <text>." first, inside the same ADV3_MAX_LINES budget (the
+    refusals get the rest). Shown, it stays pending until Claude's valid answer (after_plan), as the refusals do.
 Hooks: twai_tactics (observe_idle, handle_idle, unit_line, briefing), twai_general2.Commander.collect (after_plan),
-twai_lhdirect, twai_cavhold, twai_genclaude (note). State tac._adv3. Switch ADV3_ON (off: the old texts). Never raises.
+twai_lhdirect, twai_cavhold, twai_genclaude (note), twai_framer.detect (frame_note). State tac._adv3 (CLT1: content of
+tac._clt, owned by twai_framer). Switch ADV3_ON (off: the old texts). Never raises.
 """
 import sys
 
@@ -30,6 +35,7 @@ ADV3_HELD_S = 2         # LH1 memory of the last this many steps still counts (S
 WARN_HEADS = ("Directive refused", "Directive rejected")
 TAIL = ". Do not repeat it; the engine handles it."
 HELD_TEXT = "held in the closed line (LH1), not free for directives"
+FRAME_HEAD = "ENGINE CHANGES SINCE YOUR PLAN: "   # CLT1: the army frame line (twai_framer)
 
 
 def _now(tac):
@@ -64,8 +70,43 @@ def note(tac, uid, kind, target, text):
         _err(tac, e)
 
 
+def frame_note(tac, text):
+    """CLT1 (twai_framer.detect): the army frame line, newest text wins; None drops a line no briefing showed yet."""
+    try:
+        c = tac.__dict__.get("_clt")
+        if c is None:
+            return
+        t = c.get("tell")
+        if text:
+            c["tell"] = {"text": str(text), "shown": bool(t and t.get("shown"))}
+        elif t and not t.get("shown"):
+            c["tell"] = None
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+
+
+def _frame_lines(tac):
+    """CLT1: the pending frame line (marked shown: it stays until Claude's valid answer)."""
+    try:
+        c = tac.__dict__.get("_clt")
+        t = c.get("tell") if c else None
+        if not t:
+            return []
+        t["shown"] = True
+        return [FRAME_HEAD + t["text"].rstrip(".") + "."]
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+        return []
+
+
 def after_plan(tac, plan, warn):
     """Commander hook after Tactician.set_plan: re-arm the units the plan names, take the directive refusals."""
+    try:   # CLT1: a shown frame line is answered (twai_framer.baseline then takes Claude's new frame)
+        c = tac.__dict__.get("_clt")
+        if c and c.get("tell") and c["tell"].get("shown"):
+            c["tell"] = None
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
     if not ADV3_ON:
         return
     try:
@@ -87,18 +128,19 @@ def after_plan(tac, plan, warn):
 
 
 def brief_lines(tac, st):
-    """Briefing lines "ENGINE REFUSED: ..." of the refusals not told yet (cleared by the answer, after_plan)."""
+    """Briefing lines: the CLT1 frame line first, then "ENGINE REFUSED: ..." of the refusals not told yet (cleared by
+    the answer, after_plan), together at most ADV3_MAX_LINES."""
+    out = _frame_lines(tac)
     if not ADV3_ON:
-        return []
+        return out
     try:
         m = _mem(tac)
-        keys = sorted(m["pending"], key=lambda k: tuple(str(x) for x in k))[:ADV3_MAX_LINES]
-        out = []
+        keys = sorted(m["pending"], key=lambda k: tuple(str(x) for x in k))[:max(0, ADV3_MAX_LINES - len(out))]
         m["shown"] = set(keys)
-        return ["ENGINE REFUSED: " + m["pending"][k].rstrip(".") + TAIL for k in keys]
+        return out + ["ENGINE REFUSED: " + m["pending"][k].rstrip(".") + TAIL for k in keys]
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
-        return []
+        return out
 
 
 def held(tac, uid, now=None):

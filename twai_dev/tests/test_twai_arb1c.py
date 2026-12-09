@@ -222,7 +222,8 @@ _mt = ARB.may_take
 
 
 def spy(tac, uid, src, now, log=False):
-    callers.extend(os.path.basename(f.filename) for f in inspect.stack()[1:4])
+    # GRP1 07.12.: the forecast helper genescape.joiner (via huntchain.held) is no GE1 decision: left out
+    callers.extend(os.path.basename(f.filename) for f in inspect.stack()[1:4] if f.function != "joiner")
     return _mt(tac, uid, src, now, log)
 
 

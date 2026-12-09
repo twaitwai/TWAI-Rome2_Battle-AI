@@ -149,3 +149,22 @@ def game_of(path):
                 return g
         d = os.path.dirname(parent)                # <game>\\twai\\data\\twai_maps\\x.png (not with TWAI_DATA: pass the game folder)
     return d
+
+
+LONG_PATH_MIN = 240   # PACK2 fix 08.12.: from this length a Windows path gets the long-path prefix
+BACKSLASH = chr(92)
+LONG_PREFIX = 2 * BACKSLASH + "?" + BACKSLASH   # the Windows long-path prefix (two backslashes, '?', one backslash)
+
+
+def long_path(path, force=False):
+    """PACK2 fix 08.12.: a Windows path over LONG_PATH_MIN characters (or any with force) as an absolute path with the
+    long-path prefix, so it can pass the 260-character limit (some db table names in the dump are that long). Other
+    systems and short paths are returned unchanged. Never use the result as a glob pattern (the prefix holds a '?')."""
+    if os.name != "nt" or not path or str(path).startswith(LONG_PREFIX):
+        return path
+    p = os.path.abspath(path)
+    if not force and len(p) <= LONG_PATH_MIN:
+        return path
+    if p.startswith(2 * BACKSLASH):   # network share \\server\share
+        return LONG_PREFIX + "UNC" + BACKSLASH + p[2:]
+    return LONG_PREFIX + p

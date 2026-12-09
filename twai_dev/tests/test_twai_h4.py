@@ -91,8 +91,9 @@ st = scene(100)
 hurt(t, st)
 bad, s, f = R2.losing(t, st["by_id"]["A1.3"], [st["by_id"]["E1.4"]], 100)
 check("L1 20 vs 2 men lost, 80 vs 140 men, tired 3: clearly losing", bad and s >= R2.R2_SCORE, (s, f))
-check("L1 facts: losses 48 vs 3 %/min, men 0.6", round(f["own"]) == 48 and round(f["foe"]) == 3
-      and abs(f["men"] - 80 / 140.0) < 0.01, f)
+# STR1b 09.12.: stats measure (owner): men is the ratio_power ratio (tired hastati against principes 0.39; head count 0.57)
+check("L1 facts: losses 48 vs 3 %/min, men ratio from ratio_power", round(f["own"]) == 48 and round(f["foe"]) == 3
+      and abs(f["men"] - R2.STR1M.ratio_power(t, st["by_id"]["A1.3"]) / R2.STR1M.ratio_power(t, st["by_id"]["E1.4"])) < 0.01, f)
 hurt(t, st, own_lost=20, foe_lost=20)
 bad, s, f = R2.losing(t, st["by_id"]["A1.3"], [st["by_id"]["E1.4"]], 100)
 check("L2 even trade (20 vs 20 men lost): not clearly losing", not bad, (s, f))

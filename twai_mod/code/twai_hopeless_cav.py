@@ -67,6 +67,7 @@ class HopelessCav:
                     "keep_range_m": round(rng * HC_KEEP_K), "on_target_lost": "nearest"}
         d = tac.exit_dir(u, foes)
         to = (u["x"] + HC_LEG_M * d[0], u["z"] + HC_LEG_M * d[1])
+        to = __import__("twai_exitpoint").path_st(tac, st, u, to, "R2")   # ARB7c: the shared way to the edge
         if r["mode"] != "ride":
             r.update(mode="ride", chk=now, p=_p(u))
         tac.notes[uid] = "battle hopeless: rides to the map edge, then flees"

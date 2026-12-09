@@ -32,6 +32,10 @@ import twai_brace as WS1BG   # noqa: E402
 # WS1b 02.12.: a wall member braced against the closing bait keeps its order until melee (no slot move), so the scene 6
 # fault does not show with LA1c off either: pinned off the same way
 WS1BG.WS1B_ON = False
+import twai_blocktarget as BA2CG   # noqa: E402
+# BA2c 05.12.: a block member drops a PR1 pair that walks it off the block's front and holds its slot, so the scene 6
+# fault does not show with LA1c off either: pinned off the same way
+BA2CG.BA2C_ON = False
 
 fails = []
 

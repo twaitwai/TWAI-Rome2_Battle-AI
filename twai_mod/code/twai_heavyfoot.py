@@ -25,6 +25,7 @@ No import of twai_tactics, twai_siege or twai_streets at the top (twai_streets i
 import math
 
 HEAVYFOOT_ON = True       # switch HV1 (off until the owner's game test G-HV1)
+HV1_VIL_ON = True         # HV1 fix 09.12.: the same rule when TWAI attacks a village (twai_streets.VilAttack); off: no HV1 there
 HV_RUN_MAX = 3.0          # foot with a run speed below this is heavy and slow (owner 16.11.: DeI 2.0-2.8 heavy; 3.2 Hastati keep the ways)
 HV_ROUTE_MAX_M = 150.0    # a way round longer than this ...
 HV_DETOUR_K = 2.0         # ... and longer than this times the straight distance to the nearest enemy is refused
@@ -55,6 +56,11 @@ def _d(a, b):
 
 def _p(u):
     return (float(u["x"]), float(u["z"]))
+
+
+def on(sa):
+    """HV1 fix 09.12.: is HV1 active for this street net? HEAVYFOOT_ON; in a village attack (sa.village) also HV1_VIL_ON."""
+    return HEAVYFOOT_ON and (HV1_VIL_ON or not getattr(sa, "village", False))
 
 
 def is_heavy_slow(tac, u, sa=None):

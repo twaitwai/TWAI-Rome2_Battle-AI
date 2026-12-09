@@ -1,4 +1,4 @@
-"""test_twai_z15b.py - Z15b: fixes from the field baseline G15 (session sitzungen/20261106_131030, Rome vs Epirus).
+"""test_twai_z15b.py - Z15b: fixes from the field baseline G15 (session sessions/20261106_131030, Rome vs Epirus).
 Situations replayed from twai_plans_log.txt of that session (positions from the briefings, types from twai_state.txt).
 Needs twai_units.json (and optionally twai_abilities.json) in the same folder. Start: python test_twai_z15b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)

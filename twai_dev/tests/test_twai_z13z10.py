@@ -1,4 +1,4 @@
-"""Z13z10 (G13w8, session sitzungen\\20261109_154950): tests for the fixes of this package.
+"""Z13z10 (G13w8, session sessions\\20261109_154950): tests for the fixes of this package.
 1. Field, hopeless: a withdrawn unit that does not move (G13w8: general and elephants stood 2 min after an accepted withdraw)
    runs an escape leg away from the enemies and gets withdraw again; the commander lets exactly these lines through.
 2. Field: the general in melee runs 30 m away from the attacker towards his own troops (owner rule); the second line, the

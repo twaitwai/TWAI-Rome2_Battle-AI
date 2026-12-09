@@ -32,6 +32,7 @@ import twai_artillery as ART   # Z24: refused shot types from twai_log.txt
 import twai_paths as P
 import twai_tactics as T
 import twai_siege as SG        # Z18d: ammunition table of the mod set
+import twai_landing as LND     # LND1 fix 08.12. (5): the planner pull guard reads the E503R drift resends
 import twai_unitset as US      # Z18d: unit data by mod set (used_mods.txt)
 import twai_autobuild as AB    # AB1: unit data for a new or updated battle mod (switch AB.AUTOBUILD_ON)
 import twai_unitload as UL     # Z30: unit values from the active load order at every start (switch UL.Z30_ON)
@@ -50,6 +51,7 @@ import twai_alone as AL        # ALN1: no foot unit advances alone (late pass be
 import twai_brace as BRC       # WS1b: a braced pike or hoplite keeps its spot and front foe
 import twai_meleekeep as MK    # GT2 MK1: no leave from a melee that is not lost (MK.MK1_ON)
 import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, route auto)
+import twai_route as RTW   # RT fix 09.12.: defenders walk the street net knot by knot (switch RTW.RT_DEF_ON)
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
 import twai_sallyfix as SF     # SO2: a city map PB1 only guessed is no settlement evidence for SO1
 import twai_reviewtrig as RT   # C0r: extra review triggers (switch RT.C0R_ON)
@@ -57,17 +59,23 @@ import twai_disengage as DG   # DG1: withdraw from melee, repeats until really f
 import twai_pilanow as PN   # PJ2: throw at any enemy in range (switch PN.PJ2_ON)
 import twai_gamespeed as SPD   # SPD1: battle speed (per-step distances, a long pause keeps the commander)
 import twai_plancheck as PTC   # PT2: ask gap from the answer tick (switch twai_plantask.PT1_ON)
+import twai_campaign as CMP    # PACK2 fix 08.12.: campaign name from twai_campaign.txt (twai_boot.lua)
 import twai_phalsync as PHS    # PHS1: phalanx ability lines are kept in the start hold
 import twai_quickask as QA     # RQ1: quick answer first, full plan right after (switch QA.QUICKASK_ON)
 import twai_turnchaser as TC   # TP1: a unit caught from behind turns on the pursuer (switch TC.TP1_ON)
 import twai_meleerepeat as MR  # RP1: attack orders in melee repeated, target that left the contact (switch MR.RP1_ON)
 import twai_arbiter as ARB     # ARB0b: sent-order churn meter after the order gates (switch ARB.ARB0B_ON)
+import twai_ladder as LAD      # LAD1: the gate chain ALN1 to RP1 as one gate-major ladder (switch LAD.LAD1_ON)
+import twai_z15row as ZR       # ZR1: the executor's Z15b row to the ladder, B5/B7/B8 logged (switch ZR.ZR1_ON); ZR2
+import twai_propose as PRO     # ARB5: proposal registry and shadow job resolver, log only (PRO.ARB5_MODE)
 import twai_localplan as LP    # LV1: local start plan at level easy (switch LP.LP1_ON)
 import twai_basecall as BC     # LV6: Python base plan at levels normal/hard, Claude improves it (switch BC.LV6_ON)
 import twai_naval2 as NV       # SEA: TWAI leads the own ships in a sea battle (switch NV.SEA_ON)
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_advtell as AV      # ADV3: engine refusals told to Claude once (switch AV.ADV3_ON)
+import twai_framer as FRM      # CLT1: engine frame changes told to Claude (switch FRM.FRAME_MODE)
 import twai_planwarn as PW      # MX3: E501 only for notes on Claude's groups (switch PW.MX3_ON)
+import twai_vilreplan as VRP     # VIL2h: a village map found late: the start plan again (VRP.VIL2H_ON)
 
 try:
     from twai_diag import Diag, NullDiag, find_claude, plain_os_error
@@ -306,6 +314,8 @@ class Commander:
         self.ex = X.Executor()
         self.dir = game_dir
         self.log = log
+        if FRM.FRAME_MODE != "off":   # CLT1: frame writer wrappers, once per process (pass through without a plan)
+            FRM.attach(log)
         self.diag = diag
         self.terrain = terrain
         self.terrain_sent = False
@@ -464,6 +474,8 @@ class Commander:
         is running or waits for the map, at most SP.WAIT_S seconds after the battle start."""
         if self.no_claude or self.plans or not SP.is_field(self.tac):
             return False
+        if BC.LV6B_ON and BC.leads(self):   # LV6b: the base (or the default plan) leads at once, no hold for Claude
+            return False
         if self.sp_t0 is None:
             self.sp_t0 = time.time()
         waiting = self.pending is not None or self.map_gate == "wait" or self.tac.last_ask is None
@@ -511,6 +523,8 @@ class Commander:
         self.fort1(st)   # FORT1: fort battle check until decided
         if RT.C0R_ON:   # C0r: flank, enemy break swing, heavy losses ask early (levels normal/hard)
             RT.observe(self, st)
+        if VRP.VIL2H_ON:   # VIL2h: a village map found after the start plan: Claude or LP1 makes it again
+            VRP.step(self, st)
         if not self.no_claude and self.pending is None and self.map_gate != "wait":
             want, why = self.tac.want_claude(st["tick"], st)
             if want and RT.C0R_ON:   # C0r: a trigger review already replaced this timed review
@@ -519,7 +533,13 @@ class Commander:
                 self.request(st, why)
         if LP.LP1_ON:   # LV1: level easy, plain field battle: a local start plan in Claude's answer format, once
             LP.step(self, st)
+        if BC.LV6B_ON:   # LV6b: levels normal/hard: the base start plan once, without waiting for the ask
+            BC.early(self, st)
+        tw = [time.perf_counter()]   # ARB0c: step timer stamps per stage (measure only, ARB.clock below)
         plan, abil = self.tac.step(st, self.ex.status)
+        tw.append(time.perf_counter())   # ARB0c: tac.step
+        if FRM.FRAME_MODE != "off":   # CLT1: frame changes since Claude's plan (log, line for the next ask)
+            FRM.detect(self, st)
         if T.STARTPLAN_ON and self.hold_s(st):
             plan, abil = SP.hold_plan(self.tac, st), PHS.hold_abil(self.tac, abil)   # PHS1: phalanx lines go out
             self.tac.last_groups_sig = None   # the tactician's plan goes out as soon as the wait ends
@@ -531,34 +551,55 @@ class Commander:
                 self.diag.warn("E501", " | ".join(warn)[:300])
         if PN.PJ2_ON:   # PJ2: DG1 withdraws, PK1 runs back, withdrawn units never throw; range fallback; log
             PN.mark(self, st)
+        tw.append(time.perf_counter())   # ARB0c: plan (hold, set_plan, PJ2)
         orders = self.ex.step(st)
+        tw.append(time.perf_counter())   # ARB0c: ex.step
+        PRO.exec_mark(self.tac, self.ex, st, orders)   # ARB5: executor rows B5/B7/B8/Z15b and orders (before ZR1)
+        if ZR.ZR1_ON or ZR.ZR2_ON:   # ZR1: Z15b to the ladder (tac._rx), B5/B7/B8 logged; ZR2: its "ZR2:" lines (field)
+            ZR.flush(self.tac, self.ex, st)
         ARB.mark(self.tac, "exec", orders)   # ARB0b: snapshot of the executor's orders (measure only)
-        if AL.ALN1_ON:   # ALN1: no lone advance at a bad local value, DD1 block leash, a lone block member back
-            orders = AL.apply(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "ALN1", orders)   # ARB0b
-        if BRC.WS1B_ON:   # WS1b: a block member braced against a closing front foe keeps its order
-            orders = BRC.freeze(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "WS1b", orders)   # ARB0b
-        if T.NORETREAT_ON:   # NR1: no order takes a unit out of a melee unless relieved or much faster
-            orders = NR.gate(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "NR1", orders)   # ARB0b
-        if MK.MK1_ON:   # GT2 MK1: a foot unit in a won or even melee stays in it (no leave without a reason)
-            orders = MK.gate(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "MK1", orders)   # ARB0b
-        if TC.TP1_ON:   # TP1: a slower unit caught from behind within 20 m attacks the pursuer
-            orders = TC.apply(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "TP1", orders)   # ARB0b
-        if MR.RP1_ON:   # RP1: an attack in melee goes out again every 5 s; a target that left: the enemy in contact
-            orders = MR.apply(self.tac, self.ex, st, orders)
-            ARB.mark(self.tac, "RP1", orders)   # ARB0b
+        if LAD.on(st):   # LAD1: the chain below as one gate-major ladder, same orders (twai_ladder, field only)
+            orders = LAD.run(self.tac, self.ex, st, orders)   # rows ALN1, WS1b, NR1, MK1, TP1, RP1, ARB0b marks
+        else:   # LAD1 off or no field battle (sieges): today's gate chain
+            if AL.ALN1_ON:   # ALN1: no lone advance at a bad local value, DD1 block leash, a lone block member back
+                orders = AL.apply(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "ALN1", orders)   # ARB0b
+            if BRC.WS1B_ON:   # WS1b: a block member braced against a closing front foe keeps its order
+                orders = BRC.freeze(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "WS1b", orders)   # ARB0b
+            if T.NORETREAT_ON:   # NR1: no order takes a unit out of a melee unless relieved or much faster
+                orders = NR.gate(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "NR1", orders)   # ARB0b
+            if MK.MK1_ON:   # GT2 MK1: a foot unit in a won or even melee stays in it (no leave without a reason)
+                orders = MK.gate(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "MK1", orders)   # ARB0b
+            if TC.TP1_ON:   # TP1: a slower unit caught from behind within 20 m attacks the pursuer
+                orders = TC.apply(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "TP1", orders)   # ARB0b
+            if MR.RP1_ON:   # RP1: an attack in melee goes out again every 5 s; a target that left: the enemy in contact
+                orders = MR.apply(self.tac, self.ex, st, orders)
+                ARB.mark(self.tac, "RP1", orders)   # ARB0b
+        PRO.post(self.tac, self.ex, st, orders)   # ARB5: shadow diff after the gates (net fired), samples, log only
         ARB.sent(self.tac, st, orders)   # ARB0b: final order per unit, "ARB0b:" churn lines (changes nothing)
+        tw.append(time.perf_counter())   # ARB0c: gate chain
         # idle units: resend the order (game test 3: attack orders that expired in the game)
         for uid in list(self.tac.kick):
             if uid in orders:
                 self.ex.last.pop(uid, None)
         self.tac.kick.clear()
+        if RTW.RT_DEF_ON:   # RT fix 09.12.: in village and city defence a long move across houses walks the street net
+            orders = RTW.lead(self.tac, self.ex, st, orders)
+        n = self.ex.resend_all(self.tac, st, orders)   # E503R drift fix 09.12.: after a ship hand-over every land order again
+        if n:
+            self.log("E503R: resend %d land orders after a ship hand-over (the game AI planner may have taken units)" % n)
+        self.ex.drift_msgs = []
+        orders = LND.hold_all(self.tac, self.ex, st, orders)   # LND1 fix 09.12.: order-less land units get a hold before way C
         lines = self.ex.order_lines(st, orders)
+        if self.ex.drift_msgs:
+            self.log("E503R: resend %d drifting units (%s)" % (len(self.ex.drift_msgs), "; ".join(self.ex.drift_msgs[:4])))
+            LND.drift_seen(self.tac, st, self.ex.drift_msgs)   # LND1 fix 08.12. (5): pull guard for a ship with the planner
         out = lines + self.disengage(st, lines) + abil
+        wire = (len(lines), len(out) - len(lines) - len(abil), len(abil))   # ARB0c: wire meter L2 to L4
         ho = getattr(self.tac, "hands_off", None)
         fresh = []
         if ho is not None:
@@ -583,6 +624,7 @@ class Commander:
         if getattr(self.tac, "wd_pass", None) is not None:
             self.tac.wd_pass = set()
         self.trace(st)
+        ARB.clock(self.tac, st, tw + [time.perf_counter()], wire, out)   # ARB0c: stage ms, wire, slow tick line
         return out
 
     def trace(self, st):
@@ -831,6 +873,8 @@ class Commander:
         self.history = (self.history + [(box["tick"], plan.get("intent", ""), dirs)])[-HISTORY_KEEP:]
         warn = self.tac.set_plan(plan, st)
         AV.after_plan(self.tac, plan, warn)   # ADV3 (switch AV.ADV3_ON): directive refusals for the next briefing
+        if FRM.FRAME_MODE != "off":   # CLT1: Claude's frame is the baseline (levels normal and hard)
+            FRM.baseline(self, st)
         PTC.answered(self.tac, st)   # PT2 (switch twai_plantask.PT1_ON): the next ask counts from this answer
         self.log("Battle plan %d (%.1f s): %s" % (self.plans, self.latency, plan.get("intent", "")))
         for w in warn:
@@ -868,6 +912,8 @@ class Commander:
                      "output %d tokens, API equivalent about $%.2f, 5-h window now %s %%" % (
                          self.plans, self.sessions + 1, t["read"], t["write"], t["out"], usd, u.get("session_pct", "?")))
         ARB.sent_summary(self.tac)   # ARB0b: end-of-battle line, units with the most sent-order changes
+        ARB.clock_summary(self.tac)   # ARB0c: p95/max ms per stage and wire counts of the field ticks
+        PRO.summary(self.tac)   # ARB5: shadow summary and go-live line (field battles, log only)
         T.AC.summary(self.tac)   # MULTI1a: end-of-battle army census line (arrival events per army key)
         self.backend.stop()
 
@@ -1080,6 +1126,7 @@ def main():
                 if watch.how and not start_told:
                     start_told = True
                     log("Battle start seen at tick %s (%s)" % (st["tick"], watch.how))
+                    log(CMP.log_line(args.dir))   # PACK2 fix: "Campaign: <name> (<source>)"
                 if cmd is None:
                     cmd = new_commander()
                 if sent_seq is not None:
@@ -1099,6 +1146,9 @@ def main():
                             sent_seq, sent_tick = seq, st["tick"]
                     except OSError as e:
                         diag.error("E503", plain_os_error(orders_path, e))
+                        if X.E503R_ON:   # E503R: the lost orders go out again next tick
+                            log("E503R: orders file not written, %d unit orders go out again next tick"
+                                % cmd.ex.forget(lines))
             except Exception as e:  # noqa
                 diag.error("E901", "main loop", e)
                 log("Error in the main loop: %r" % e)

@@ -15,6 +15,14 @@ import twai_command as CMD
 import twai_lostcheck as LC
 import twai_support as SU
 import twai_tactics as T
+import twai_giveup as _GU_PIN   # noqa: E402
+# owner 08.12.: this test was written for the old field values (hold 20 s, field loss_min 30); pinned here, the new ones
+# are tested in test_twai_lost1_fix.py
+LC.LOST1_HOLD_S = 20
+LC.LOST1B_RATIO = 0.8   # owner 08.12.: now 0.7, pinned for this test
+LC.LOST1_OWN_BAL = 100.0   # no own-balance gate and no general veto here
+for _k in (("field", "attack"), ("field", "defend")):
+    _GU_PIN.PROFILES[_k] = (_GU_PIN.PROFILES[_k][0], 30.0, _GU_PIN.PROFILES[_k][2])
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -120,10 +128,11 @@ check("1b: switch off reproduces the session: lost after 20 s by signs (balance 
 t, first, logs = run()
 nl = [x for x in logs if x.startswith("LOST1: not lost (") and "; but fresh" in x]
 check("1c: with LOST1b not lost in 40 s", first is None and not getattr(t, "hopeless", False), logs[-3:])
+# STR1b 09.12.: stats measure (owner): fresh foot against his foot 0.83 on stats (cost said 0.86), the veto holds
 check("1d: logged 'LOST1: not lost (N signs: ...; but fresh A1.2, A1.3, A1.6 (power ...) against his foot E1.4, E1.5, "
-      "E1.6 (...), ratio 0.86, needs 0.8)', at most once per 30 s", 1 <= len(nl) <= 2
+      "E1.6 (...), ratio 0.83, needs 0.8)', at most once per 30 s", 1 <= len(nl) <= 2
       and "fresh A1.2, A1.3, A1.6 (power" in nl[0] and "against his foot E1.4, E1.5, E1.6" in nl[0]
-      and "ratio 0.86" in nl[0], nl)
+      and "ratio 0.83" in nl[0], nl)
 v = LC.fresh_veto(t, scene(140))
 check("1e: fresh = the three phalanx units only (A1.7 81 of 225, A1.8 74 of 225, A1.5 15 of 59 men are worn; the "
       "general routing)", v is not None and "fresh A1.2, A1.3, A1.6 (" in v, v)
@@ -132,7 +141,7 @@ fp = sum(t.power(st["by_id"][x]) for x in ("A1.2", "A1.3", "A1.6"))
 hf = sum(t.power(st["by_id"][x]) for x in ("E1.4", "E1.5", "E1.6"))
 ha = hf + sum(t.power(st["by_id"][x]) for x in ("E1.1", "E1.2", "E1.3"))
 check("1f: his riders do not count against the phalanx block: %.0f / %.0f = %.2f (with riders %.2f)" % (
-      fp, hf, fp / hf, fp / ha), abs(fp / hf - 0.86) < 0.01 and fp / ha < LC.LOST1B_RATIO, (fp, hf, ha))
+      fp, hf, fp / hf, fp / ha), abs(fp / hf - 0.83) < 0.01 and fp / ha < LC.LOST1B_RATIO, (fp, hf, ha))
 
 print("--- 2. no veto")
 swords = {k: {"typ": "Gal_Shortswordsmen"} for k in ("A1.2", "A1.3", "A1.6")}

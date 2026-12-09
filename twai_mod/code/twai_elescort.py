@@ -24,8 +24,14 @@ A1.3), only with twai_elchain.EL4_ON: a target own melee units already touch (bo
 backup, whatever those units are (block member, used, line 1): gate and step take it without one, and no lost-backup
 exit runs while it stays bound. A free line 1 foot unit (tac.roles "line1", not in melee, LC2's test) is a backup only
 for a target in its own lane in front (in_lane, EL3_LANE_M sideways, guessed), never one it leaves the line for.
+EL3b fix 06.12. (game test 20261206_000910 battle 1: A1.9 bumped into free E1.6/E1.8 on the way to a bound target 6
+times, left each after 10 s without backup, 27 -> 19 men; switch EL3B_ON): the no-backup exit (rule 4) is remembered
+per (elephant, target) in tac._el3["nob"]; EL2 neither re-charges (pick) nor "meets" (bump) that target while held()
+is True, i.e. until it is bound (bound_by, EL3's own test) or a backup would come (find with EL5 as dry run: no
+block unit is sent out by a check). The exit run notes "Elephant EL3: out, no backup" instead of EL2's "(about to break)".
 """
 import math
+import time
 
 import twai_elephant as EL
 import twai_flankrule as FL
@@ -41,6 +47,8 @@ EL3_SPEED = 4.0           # speed (m/s) of a unit without json speed_run (as EL2
 FOOT_ROLES = ("melee_inf", "spear_inf", "pike_inf")
 RIDER_ROLES = ("shock_cav", "melee_cav")
 NAME = "EL3 backup %s"
+EL3B_ON = True            # EL3b switch (fix 06.12.): no re-charge of a target left without backup until one is there
+EL3B_NOTE = "Elephant EL3: out, no backup"
 
 
 def _d(a, b):
@@ -129,8 +137,9 @@ def suited(tac, st, a, t, u, foes, used, reach, busy=None, block=None):
     return role in RIDER_ROLES and not _spears(tac, t)
 
 
-def find(tac, st, u, t, own, foes, used, reach, spare=False, skip=()):
-    """(unit, distance) of the best backup or (None, None). spare: within EL3_SPARE_M, no time check."""
+def find(tac, st, u, t, own, foes, used, reach, spare=False, skip=(), dry=False):
+    """(unit, distance) of the best backup or (None, None). spare: within EL3_SPARE_M, no time check. dry: the EL5
+    fallback only answers (EL3b check: no block unit is sent out for a target the elephant may not take)."""
     busy, block = _es()._busy(tac, st), FL.block(tac, st)
     late = _eta(tac, u, t) + EL3_LATE_S
     best = None
@@ -146,7 +155,7 @@ def find(tac, st, u, t, own, foes, used, reach, spare=False, skip=()):
         if best is None or (eta, d, a["id"]) < best[0]:
             best = ((eta, d, a["id"]), a)
     if best is None:   # EL5 (b): an idle block, line or held unit (owner 24.11., switch in twai_elesupport)
-        return __import__("twai_elesupport").find(tac, st, u, t, own, foes, used, reach, skip)
+        return __import__("twai_elesupport").find(tac, st, u, t, own, foes, used, reach, skip, dry=dry)
     return (best[1], best[0][1]) if best else (None, None)
 
 
@@ -294,6 +303,9 @@ def _step(el, tac, st, u, gl, foes, own, reach, used):
                 r.setdefault("el2", {}).update(t=None, help={})
                 tac.log("EL3: %s leaves %s: no backup for %d s, out to (%.0f, %.0f)" % (
                     uid, t["id"], EL3_LOST_S, p[0], p[1]))
+                if EL3B_ON:            # EL3b: remembered; EL2 does not come back to t without a backup
+                    _mem(tac).setdefault("nob", {})[(uid, t["id"])] = (now, time.strftime("%H:%M:%S"))
+                    r["exit_note"] = (p, EL3B_NOTE)
                 tac.notes[uid] = "Elephant EL3: out, no backup"
                 return [_es()._out(uid, p)]
             _clear(el, u, now)
@@ -304,3 +316,30 @@ def _step(el, tac, st, u, gl, foes, own, reach, used):
                 "on_target_lost": "halt"})
     tac.notes[bid] = "EL3: backup of elephant %s on %s" % (uid, t["id"])
     return out
+
+
+def held(tac, st, u, e, own, foes, used, reach):
+    """EL3b (hooks in twai_elshock pick and bump): True while elephant u left enemy e by the no-backup exit and e is
+    neither bound (bound_by) nor has a backup that would come (find, EL5 dry). Then the record ends. Never raises."""
+    try:
+        nob = _mem(tac).get("nob")
+        rec = nob.get((u["id"], e["id"])) if nob else None
+        if rec is None:
+            return False
+        used = set() if used is None else used
+        bound = bound_by(tac, e, u, own, reach, st, used)
+        b = None if bound else find(tac, st, u, e, own, foes, used, reach, dry=True)[0]
+        if bound or b is not None:
+            nob.pop((u["id"], e["id"]), None)
+            tac.log("EL3b: %s may charge %s again (%s)" % (
+                u["id"], e["id"], "bound, fights %s" % bound[0]["id"] if bound else "backup %s" % b["id"]))
+            return False
+        _say(tac, ("el3b", u["id"], e["id"]), st["tick"], "EL3b: %s does not re-charge %s (left without backup %s, "
+             "no backup yet)" % (u["id"], e["id"], rec[1]))
+        return True
+    except Exception as ex:  # noqa
+        mem = _mem(tac)
+        if not mem.get("broken3b"):
+            mem["broken3b"] = True
+            tac.log("EL3b error: %s: %s (EL2 as before this time)" % (type(ex).__name__, ex))
+        return False

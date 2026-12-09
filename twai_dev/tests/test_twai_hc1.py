@@ -1,5 +1,5 @@
 """test_twai_hc1.py - HC1: hammer charges (twai_hammercharge.py; hooks in twai_throwfirst, twai_spearguard, twai_tactics,
-twai_cavcycle, twai_cavspear). 1. missile cavalry throws on the run-in, melee latched at 40 m; 2. committed charges
+twai_cavcycle, twai_cavspear). 1. missile cavalry throws on the run-in, melee latched at 60 m (owner 05.12.); 2. committed charges
 (rear cone hysteresis, chasers, F5 heading check); 3. hammer start on any foot contact or a pinned enemy, weighted
 guards. Synthetic states (positions in metres, bearing 0 = facing +z). Start: python twai_dev/tests/test_twai_hc1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
@@ -95,7 +95,7 @@ class Run:
         return o.get("A1.5")
 
 
-print("--- 1. fire on the run-in, melee latched at 40 m ---")
+print("--- 1. fire on the run-in, melee latched at 60 m (owner 05.12.) ---")
 tac, g = mark(rider(200), hammer())
 check("SP1 keeps the melee flag, HC1 lists the missile rider and logs the run-in fire (no SP1 'no throwing')",
       g.get("melee") and g.get("hc1") == ["A1.5"] and any("HC1: A1.5 charges E1.2" in x for x in tac.logs)
@@ -109,11 +109,11 @@ check("no ammunition, or an attack_from charge (General guard): plain melee, no 
 
 r = Run(g)
 o = r.tick(2, rider(200))
-o3 = r.tick(3, rider(60))
-check("200 and 60 m out: attack in fire mode, no skirmish line (SK1 sees a charge)", o == o3 == ("attack", "E1.2",
+o3 = r.tick(3, rider(61))
+check("200 and 61 m out: attack in fire mode, no skirmish line (SK1 sees a charge)", o == o3 == ("attack", "E1.2",
       "fire") and not any("skirmish,1" in l for l in r.lines[2] + r.lines[3]), (o, o3, r.lines[2]))
-o = r.tick(4, rider(39))
-check("39 m: melee mode, the attack goes out again", o == ("attack", "E1.2", "melee") and
+o = r.tick(4, rider(59))
+check("59 m: melee mode, the attack goes out again", o == ("attack", "E1.2", "melee") and
       any(l.startswith("o=A1.5,attack,E1.2") for l in r.lines[4]), (o, r.lines[4]))
 o = r.tick(5, rider(50))
 check("latched: back at 50 m it stays melee (no flip back)", o == ("attack", "E1.2", "melee"), o)

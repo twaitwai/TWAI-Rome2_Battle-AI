@@ -220,6 +220,7 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     # missile foot passes through own units (screen and retire); so does a unit whose order went back to the tactician
     ign = released or (u.get("kind") == "ranged" and not ((m or {}).get("group") or {}).get("melee"))
     ign = ign or uid in ((st or {}).get("gn1_through") or ())   # GN1 rule c: the general on a strike, own units no block
+    ign = ign or uid in ((st or {}).get("vil4h_through") or ())   # VIL4h (a): a village defence unit walks its street
     bl = _blockers(ex, st)
     cross = _crossable(mem, uid, here, bl, (tid, ((m or {}).get("group") or {}).get("name")), goal)   # fix 18.11.
     mates = set(((m or {}).get("group") or {}).get("units") or ())

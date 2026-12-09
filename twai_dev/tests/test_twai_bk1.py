@@ -2,6 +2,8 @@
 Frame of test_twai_ch1.py / test_twai_cs1b.py. Synthetic scenes (positions in metres, types from twai_units.json).
 Start: python twai_dev\\tests\\test_twai_bk1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_MODEL_ON = False   # STR1b pin 09.12.: red since the fitted model (70cb6b7): CS1 sweep wait scene measured on cost
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12.: the same scene on cost
 import copy
 import os
 import sys

@@ -13,9 +13,10 @@ losses (dead or gone + routing, GU1 own_losses) reach LOST1_LOSS_ALL:
   6 most own fighting units wavering or worse (H1 level 4+ or break score in the "near break" band or above);
   7 own general wavering (H1 level 4+), bound in melee and losing (twai_relief2.losing), below LOST1_GEN_MEN of his
     start men, routing or gone;
-  8 his free riders can hunt routers: an own unit routs and an enemy rider is free (Tactician.is_free_cav: cavalry
-    fit to fight and not in melee).
-The signs path also needs own losses >= the GU profile's loss_min (GU1 rule A: no lost without losses).
+  8 (info only since owner 08.12., not counted) his free riders can hunt routers (Tactician.is_free_cav).
+The signs path also needs own losses >= the GU profile's loss_min (field 40 %, owner 08.12.; routing counts half, see
+GU1 own_losses) and the own stat balance (twai_verdict, from unit power) <= LOST1_OWN_BAL. Veto: own general alive and
+fighting with the balance at or above LOST1_OWN_BAL.
 
 Only where CMD5c decides lost (field-like battles, no hold profile, phase engage or pursuit): twai_cmdbig._lost checks
 those gates before it calls check(). What follows "lost" is unchanged (CMD5c sets tac.hopeless, GU withdraw path).
@@ -26,8 +27,9 @@ import sys
 
 LOST1_ON = True
 LOST1_SIGNS = 3          # owner 25.11.: this many signs at once ...
-LOST1_HOLD_S = 20        # ... for this many game seconds = lost
+LOST1_HOLD_S = 45        # ... for this many game seconds = lost (owner 08.12.: 20 -> 45)
 LOST1_LOSS_ALL = 75.0    # owner 25.11.: own losses (percent of the own starting power) at or above = lost at once
+LOST1_OWN_BAL = 45.0     # owner 08.12.: the signs path needs the own stat balance at or below this; the general veto at or above it
 LOST1_BAL_MAX = 40.0     # sign 1: balance of power at or below ...
 LOST1_FALL_S = 30        # ... and lower than this many seconds ago
 LOST1_RATE_X = 2.0       # sign 2: own losses per minute more than this many times his
@@ -44,7 +46,7 @@ LOST1B_ON = True         # GT2 (game test 20261129_172557 battle 2, chosen by us
                          # had lost); the 75 % rule (LOST1_LOSS_ALL) and the GU1 profile stay
 LOST1B_FRESH = 0.8       # chosen by us: an own unit with at least this share of its start men is fresh (and not routing,
                          # not wavering, not the general)
-LOST1B_RATIO = 0.8       # chosen by us: fresh power at least this times his counted power = not lost
+LOST1B_RATIO = 0.7       # owner 08.12. (was 0.8; chosen by us 0.8): fresh power at least this times his counted power = not lost
 LOST1B_PHALANX = 0.5     # chosen by us: when pikes and hoplites give at least this share of the fresh power, his riders
                          # do not count (riders never charge a closed phalanx front: FL1c, PIKE1, owner phalanx rules)
 
@@ -86,6 +88,7 @@ def signs(tac, st, board, m, now, why):
     ind = _ind(tac, st)
     own, foe = ind.get("own") or {}, ind.get("foe") or {}
     out = []
+    info = []
     bal = ind.get("balance")
     then = _bal_then(tac, now)
     if bal is not None and bal <= LOST1_BAL_MAX and then is not None and bal < then:
@@ -120,8 +123,27 @@ def signs(tac, st, board, m, now, why):
     routers = [u for u in st.get("units") or () if u.get("side") == "A" and u.get("routing") and (u.get("men") or 0) > 0]
     riders = [e["id"] for e in foes if e.get("kind") == "cav" and _free_cav(tac, e, mine)] if routers else []
     if len(riders) >= LOST1_RIDERS_N:
-        out.append("his free riders (%s) can hunt" % ", ".join(riders[:3]))
+        (info if _f() else out).append("his free riders (%s) can hunt" % ", ".join(riders[:3]))   # owner 08.12.: info only, no sign
     return out
+
+
+def _f():
+    """The LOST1 fix switch (twai_giveup.LOST1F_ON, owner 08.12.)."""
+    return getattr(_mod("twai_giveup"), "LOST1F_ON", True)
+
+
+def general_veto(tac, st, bal):
+    """Owner 08.12.: text when our general is alive and fighting (in the battle, not routing) and the own stat balance
+    is at or above LOST1_OWN_BAL, else None. Never raises."""
+    try:
+        if bal is None or bal < LOST1_OWN_BAL:
+            return None
+        for u in st.get("units") or ():
+            if u.get("side") == "A" and u.get("kind") != "ship" and tac.is_general(u) and (u.get("men") or 0) > 0                     and not u.get("routing"):
+                return "general %s alive and fighting, balance %.0f" % (u["id"], bal)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 def _free_cav(tac, e, own):
@@ -190,7 +212,7 @@ def fresh_veto(tac, st):
         no_riders = fp > 0 and php >= LOST1B_PHALANX * fp
         counted = [e for e in his if not (no_riders and _rider(tac, e))]
         hp = sum(max(0.0, float(tac.power(e))) for e in counted)
-        if fp <= 0 or fp < LOST1B_RATIO * hp:
+        if fp <= 0 or fp < (LOST1B_RATIO if _f() else 0.8) * hp:
             return None
         return "fresh %s (power %d) against his %s %s (%d), ratio %s, needs %.1f" % (
             ", ".join(u["id"] for u in fresh), round(fp), "foot" if no_riders else "units",
@@ -219,7 +241,8 @@ def check(tac, st, board, m, now, why):
         tac.log("LOST1: lost (losses %.0f %% at or above %.0f %%)" % (loss, LOST1_LOSS_ALL))
         return "losses %.0f %% at or above %.0f %%" % (loss, LOST1_LOSS_ALL), bal, loss
     s = signs(tac, st, board, m, now, why)
-    if len(s) < LOST1_SIGNS or loss < GU.profile(tac)["loss_min"]:
+    own_bal = bal if bal is not None else 50.0
+    if len(s) < LOST1_SIGNS or loss < GU.profile(tac)["loss_min"] or (_f() and own_bal > LOST1_OWN_BAL):
         r["t0"] = None
         if s and (r["said"] is None or now - r["said"] >= LOST1_SAY_S):
             r["said"] = now
@@ -227,6 +250,7 @@ def check(tac, st, board, m, now, why):
                                                                     ", ".join(s), loss))
         return None, bal, loss
     v = fresh_veto(tac, st) if LOST1B_ON else None   # GT2 LOST1b: the units that really take part decide
+    v = v or (general_veto(tac, st, bal) if _f() else None)
     if v:
         r["t0"] = None
         if r.get("said_b") is None or now - r["said_b"] >= LOST1_SAY_S:
@@ -234,7 +258,7 @@ def check(tac, st, board, m, now, why):
             tac.log("LOST1: not lost (%d signs: %s; but %s)" % (len(s), ", ".join(s), v))
         return None, bal, loss
     r["t0"] = now if r["t0"] is None else r["t0"]
-    if now - r["t0"] < LOST1_HOLD_S:
+    if now - r["t0"] < (LOST1_HOLD_S if _f() else 20):
         return None, bal, loss
     tac.log("LOST1: lost (signs: %s) for %d s" % (", ".join(s), now - r["t0"]))
     return "signs: " + ", ".join(s), bal, loss

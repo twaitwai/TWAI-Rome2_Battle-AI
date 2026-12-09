@@ -58,6 +58,7 @@ import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 import twai_bracecharge as BRC   # BR1: hoplites and pikes brace too, Reform the Line once (BRC.BR1_ON)
 import twai_linekeep as LK
+import twai_reliefhold as RH   # H4c: a reliever on a live H4 loan takes no standing brace (RH.H4C_ON)
 
 SW1_ON = True             # owner 20.11. / 22.11.: new switches on
 SW1_STRIKE_S = 5          # owner value: strike back this many seconds after the impact
@@ -270,12 +271,14 @@ def _apply(tac, st, groups, foes, m, now):
             grp, allowed = _unit(tac, st, m, u, g, foes, foot_on, now, by)
             if grp is not None:
                 _move_out(groups, g, uid, grp, st)
+                __import__("twai_ladder").note(tac, uid, "SW1", "halt" if grp.get("task") == "halt" else "strike", now)
             f_on = foot_on
         ids = [e["id"] for e in foes if e["id"] not in allowed and kind(tac, e, f_on) and free(m, e, uid)]
         if BRC.BR1_ON:   # BR1: a hoplite or pike gates only its charger, a plain spear also a foot charger
             ids = BRC.gate(tac, m, u, ids)
         if ids:
             wait[uid] = set(ids)
+            __import__("twai_ladder").note(tac, uid, "SW1", "wait", now)   # LAD1: plan-time R row (record only)
     for uid in [k for k in m["rec"] if k not in seen]:
         m["rec"].pop(uid, None)
     m["prev"] = {e["id"]: (now, float(e["x"]), float(e["z"])) for e in foes}
@@ -359,6 +362,9 @@ def _unit(tac, st, m, u, g, foes, foot_on, now, by):
     if e is None:
         m["rec"].pop(uid, None)
         return None, set()
+    if RH.holds(tac, u, "SW1", tac.own(st), foes, g=g, now=now):   # H4c: a reliever on its H4 loan, no charge at it
+        m["rec"].pop(uid, None)
+        return None, {g["target"]}
     if SW1B_ON:   # SW1b: the helper attack (H2b flank, RL2 relieve, ...) stays while the riders are far
         rel = _release(tac, st, m, u, g, foes, now, by)
         if rel is not None:

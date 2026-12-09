@@ -311,5 +311,78 @@ try:
 finally:
     TP.gate, TP.plan_anchor = _gate, _pa
 
+# ---------------------------------------------------------------- MX4 fix 08.12.: a blind TERR1 check never counts as reached
+_src, _ps, _da = TP.source, __import__("twai_engineposture").posture, __import__("twai_terraintac").default_anchor
+PSM = __import__("twai_engineposture")
+TTM = __import__("twai_terraintac")
+srcl = ["game map files, checked against 6 live cells (rms 2.0 m)"]
+TP.source = lambda tac: (None, srcl[0])
+PSM.posture = lambda tac, st, old: "defend"
+TTM.default_anchor = lambda tac, st, a, f, p, r: (a[0] + 5.0, a[1])
+
+
+def mx4b(cache, anchor=(51.0, 123.0), line_at=(63.0, 152.0), ask=None, plan_intent="Default plan: form a line, "
+         "advance and attack, cavalry on both wings."):
+    t, logs = tactician("form")
+    t.roles = {"A1.2": "line1", "A1.3": "line1"}
+    t.plan = {"intent": plan_intent, "posture": "attack", "anchor": list(anchor)}
+    t.anchor, t.face = anchor, (anchor[0], anchor[1] + 300.0)
+    t.last_ask = ask
+    if cache is not None:
+        t.__dict__["_terr1"] = cache
+    t.__dict__["_tr1_anchor"] = {"base": (51.0, 123.0), "anchor": (51.0, 123.0)}
+    t.__dict__["terr2"] = {"state": "checked"}
+    st = scene(50, {"A1.2": (PIKE, line_at[0] - 20, line_at[1]), "A1.3": (PIKE, line_at[0] + 20, line_at[1]),
+                    "E1.2": (HAS, 0, 500)})
+    prep(t, st)
+    TRC.update(t, st)
+    TRC.update(t, st)
+    return t, logs
+
+
+BLIND = {"taken": False, "base": (51.0, 123.0), "best": None, "src": "live unit heights (2 cells); game map files not used"}
+SEEN = {"taken": False, "base": (51.0, 123.0), "best": None, "src": "game map files, checked against 8 live cells"}
+TP.gate, TP.plan_anchor = (lambda tac: (True, "")), fake_pa
+try:
+    calls[:] = []
+    t, logs = mx4b(dict(BLIND))
+    check("4f: blind TERR1 check, map attached, line 31 m from the anchor: recheck runs; engine posture attack -> "
+          "defend and the TR1 anchor again (log 'MX4: engine posture', 'MX4: TR1 anchor again')",
+          len(calls) == 1 and calls[0][1] == "defend" and t.plan["posture"] == "defend"
+          and any(x.startswith("MX4: engine posture attack -> defend") for x in logs)
+          and any(x.startswith("MX4: TR1 anchor again") for x in logs), (calls, logs))
+    check("4g: the engine anchor takes the new spot (100, 100) and the intent says hold", t.anchor == (100.0, 100.0)
+          and "Stellung halten" in t.plan["intent"], (t.anchor, t.plan))
+    calls[:] = []
+    t, logs = mx4b(dict(SEEN))
+    check("4h: TERR1 saw the map, line at the anchor: no recheck (old behaviour)", calls == []
+          and any("stands at the anchor" in x for x in logs) and t.plan["posture"] == "attack", (calls, logs))
+    t, logs = mx4b(None)
+    check("4i: no TERR1 cache at all counts as blind: recheck runs", len(calls) == 1, (calls, logs))
+    calls[:] = []
+    srcl[0] = "live unit heights (2 cells); game map files not used (only 3 live cells to check it)"
+    t, logs = mx4b(dict(BLIND))
+    d4 = t.__dict__["terr2"]
+    check("4j: map attached but TERR1's map fit not met: the one try is not spent, no recheck yet",
+          calls == [] and not d4.get("mx4"), (calls, d4))
+    srcl[0] = "game map files, checked against 6 live cells (rms 2.0 m)"
+    calls[:] = []
+    t, logs = mx4b(dict(BLIND), ask=12.0, plan_intent="Claude plan")
+    check("4k: Claude's plan (asked, not the default intent): recheck runs, advice only, posture and anchor stay",
+          len(calls) == 1 and t.plan["posture"] == "attack" and t.anchor == (51.0, 123.0)
+          and not any("engine posture" in x for x in logs), (calls, t.anchor, logs))
+    calls[:] = []
+    TRC.MX4_BLIND_ON = False
+    t, logs = mx4b(dict(BLIND))
+    TRC.MX4_BLIND_ON = True
+    check("4l: MX4_BLIND_ON off: old skip (line within 40 m of the anchor, no recheck)", calls == []
+          and any("stands at the anchor" in x for x in logs), (calls, logs))
+    calls[:] = []
+    t, logs = mx4b(dict(BLIND), line_at=(300.0, 600.0))
+    check("4m: blind and the line far away: recheck runs once only", len(calls) == 1, calls)
+finally:
+    TP.gate, TP.plan_anchor, TP.source = _gate, _pa, _src
+    PSM.posture, TTM.default_anchor = _ps, _da
+
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

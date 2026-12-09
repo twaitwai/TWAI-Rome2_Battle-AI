@@ -4,11 +4,9 @@ Owner (12.11.): "When the phalanx wanted to pull back, it was attacked in the re
 unless relieved, or unless much faster (cavalry or skirmishers excepted)."
 Session 20261112_190916 (siege of Brundisium, TWAI defends): the fall back rearguard A1.3 was released after 45 s and
 marched to the next line while E1.4 was on it (disengage repeated the march every 2 s); it routed 27 s later. A1.6 the same.
-
 One central gate after the executor (twai_general2.Commander.tick, between ex.step and order_lines), so every source of
 orders passes it (fall back, relief, keep_range, missiles stepping back, general escape, Claude's directives, slot
-changes). The gated order lands in ex.last, so the disengage repeat stops by itself.
-Rules (switch NORETREAT_ON in twai_tactics.py):
+changes). The gated order lands in ex.last, so the disengage repeat stops by itself. Rules (NORETREAT_ON, tactics):
 1. Contact: a living, not routing enemy within T.CONTACT with a height gap of at most NR_ALT_M, and evidence of melee:
    own losses in the last NR_LOSS_S s or an enemy within NR_CLOSE_M (a unit that only stands near an enemy is free).
 2. Leaving order: move or halt to a point more than NR_LEAVE_M away, zone or defend at such a point, occupy,
@@ -18,16 +16,20 @@ Rules (switch NORETREAT_ON in twai_tactics.py):
    fastest enemy in contact, speeds from the unit json), withdrawn / hands-off units, the hopeless battle. Withdraw, rout,
    keep and release orders are never touched.
 4. Else the order becomes ("attack", <enemy in contact with most men>, "melee"); one log line per melee episode.
-NR1b (session 20261113_012904, Brundisium again): A1.3 left the gate fight "relieved by A1.5", one unit against E1.5,
-E1.12 and E1.13, and routed 14 s later; A1.5 won the gate fight, marched to the passage at once and was hit in its
-left rear by E1.7 / E1.9 coming down from the wall (turned, but broke 26 s later). So:
+NR1b (session 20261113_012904): A1.3 left a gate fight with three enemies "relieved by A1.5" and routed 14 s later;
+A1.5 then marched to the passage at once and was hit in its left rear by E1.7 / E1.9 from the wall. So:
 5. Relieved needs its own reliever for every enemy in contact (NR_ONE_EACH, a matching of distinct units).
 6. Chase guard for foot out of melee: no march away (move/halt/zone/defend over NR_LEAVE_M) while a free enemy that
    charges (not pinned by another own unit, not a missile role) closes in within NR_CHASE_M outside the front cone
    NR_CHASE_DEG of the march, unless much faster. Instead the unit holds where it stands and faces it.
-NR1 help-win fix (game test 20261202_003728, 01:09:32: A1.21 left E1.4 "relieved by A1.11, A1.7" while H4 rated both
-clearly losing against E1.4): with NR1_HELP_WIN_ON a helper that H4 scores as clearly losing now
-(twai_relief2.losing) is no reliever in the gate.
+NR1 help-win fix (game test 20261202_003728: A1.21 left E1.4 relieved by two helpers H4 rated clearly losing): with
+NR1_HELP_WIN_ON a helper that H4 scores as clearly losing now (twai_relief2.losing) is no reliever in the gate.
+NRF1 (rebuild plan row 1, scene 00:54:29 A1.2 / E1.3): free_set() is NR1's exemption set in one place. The gate uses it
+whole; RP1 (twai_meleerepeat._skip) takes its added sets (EL4, LH1c, ALN1) in field battles (st["pa1_field"]) with
+NRF1_ON, so a released unit is not pushed back into its old melee. TP1 is unchanged.
+ARB7a (twai_mayleave.ARB7A_ON, field only): after the phalanx hold the gate asks twai_mayleave.decide (one reason table,
+reason AND safe, MK1 folded in); sieges and the switch off keep the rule below.
+NRP1 (test 05.12., NRP1_ON, field): a phalanx in the NR1d hold whose leaving order passes relievers() leaves ("NRP1:").
 """
 import math
 
@@ -35,6 +37,7 @@ import twai_tactics as T
 import twai_plantask as PTX   # PT1: tasked units leave a melee for their task
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_phalclose as PHC   # PHC1: a calm NR1d hold ends with one melee attack (switch PHC.PHC1_ON)
+import twai_mayleave as ML   # ARB7a: may_leave, one reason table for a foot unit leaving a melee (ML.ARB7A_ON)
 
 NR_LEAVE_M = 12.0       # a move to a point this far from the unit takes it out of the melee
 NR_ALT_M = 5.0          # height gap above this: wall against street, no melee
@@ -46,6 +49,7 @@ NR_FASTER = 1.4         # much faster: own speed_run at least this many times th
 NR_ONE_EACH = True      # NR1b: every enemy in contact needs its own reliever (False: one reliever may cover all)
 NR1_HELP_WIN_ON = True  # ALN1 fix 02.12.: a helper that H4 scores as clearly losing is no reliever (gate only)
 NR_PHALANX_HOLD = True  # NR1d: a phalanx in melee gets no order (one attack to stop a running march)
+NRP1_ON = True         # NRP1 (test 05.12., field): a phalanx with a leaving order that passes relievers() leaves the melee
 NR_PH_LATCH_S = 15     # NR1d: the hold lasts while an enemy stays in contact, this long after the last hold
 NR_CHASE_M = 30.0       # NR1c (NR1b: 60) chase guard: free enemies this close count (0 = guard off)
 NR_CHASE_DEG = 60.0     # ... outside this half angle around the march direction (beside or behind the march)
@@ -57,6 +61,7 @@ CHASE_SKIP = ("missile_inf", "javelin_inf", "missile_cav", "artillery")   # enem
 FREE_ROLES = ("shock_cav", "melee_cav", "missile_cav", "chariot", "missile_inf", "javelin_inf")   # owner: cavalry
 #                                     and skirmishers excepted (roles of the unit json); a "general" on a horse as well
 NEVER = ("withdraw", "rout", "keep", "release")
+NRF1_ON = True   # NRF1: RP1 skips NR1's full free set (EL4, LH1c, ALN1 releases) in field battles
 PROMPT_NOTE = ("\nMELEE: a unit in melee never steps back or marches away unless it is relieved by a unit that has taken "
                "over the fight, or it is much faster than its enemy (cavalry, skirmishers). The engine turns any other "
                "order for it into an attack on the enemy in contact.\n")
@@ -250,7 +255,7 @@ def chasers(tac, mem, u, o, own, foes, now):
 def chase_hold(tac, ex, mem, u, o, own, foes, now):
     """NR1b: ("halt", x, z, facing) where u stands, facing the nearest chaser, or None (the march may go)."""
     uid = u["id"]
-    ch = chasers(tac, mem, u, o, own, foes, now)
+    ch = __import__("twai_reliefhold").chase(tac, u, own, foes, now, chasers(tac, mem, u, o, own, foes, now))   # H4c
     if not ch:
         mem.setdefault("chase", {}).pop(uid, None)
         mem["said"].discard((uid, "chase"))
@@ -314,6 +319,20 @@ def held_by(tac, uid, now):
     return h[0] if h and now - h[1] <= NR_CHASE_HOLD_S else None
 
 
+def free_set(tac, st, now=None, added=True):
+    """NRF1: NR1's exemption set (ids). Base: withdrawn, hands-off, PK1 pull back (pk1_free), PT1 tasked units. With
+    added: EL4 released elephants, LH1c baited phalanx members, ALN1 lone block members of this tick."""
+    now = st["tick"] if now is None else now
+    skip = set(getattr(tac, "withdrawn", None) or ()) | set(getattr(tac, "hands_off", None) or ())
+    skip |= set(getattr(tac, "pk1_free", None) or ())   # PK1 (twai_pikes.PK1_ON): a pinner pulls back (BACK)
+    skip |= PTX.nr_free(tac, st)   # PT1 (switch PTX.PT1_ON): a tasked unit goes to its task (not on E1/E2)
+    if added:
+        skip |= __import__("twai_elchain").nr_free(tac, now)   # EL4 (switch EL4_ON): an elephant on to the next melee
+        skip |= __import__("twai_lineintact").nr_free(tac, st, now)   # LH1c (LH1C_ON): a baited phalanx to its line
+        skip |= __import__("twai_alone").nr_free(tac, st, now)   # ALN1 (ALN1_ON): a lone block member to its block
+    return skip
+
+
 def gate(tac, ex, st, orders):
     """NR1 hook (twai_general2.Commander.tick): returns the orders with every melee-leaving order replaced."""
     if not getattr(T, "NORETREAT_ON", False) or not orders:
@@ -325,12 +344,8 @@ def gate(tac, ex, st, orders):
     track(mem, own, foes, now)
     if getattr(tac, "hopeless", False):
         return orders          # GU1/RW1/WF1: the hopeless battle has its own rules
-    skip = set(getattr(tac, "withdrawn", None) or ()) | set(getattr(tac, "hands_off", None) or ())
-    skip |= set(getattr(tac, "pk1_free", None) or ())   # PK1 (twai_pikes.PK1_ON): a pinner pulls back (BACK)
-    skip |= PTX.nr_free(tac, st)   # PT1 (switch PTX.PT1_ON): a tasked unit goes to its task (not on E1/E2)
-    skip |= __import__("twai_elchain").nr_free(tac, now)   # EL4 (switch EL4_ON): an elephant on to the next melee
-    skip |= __import__("twai_lineintact").nr_free(tac, st, now)   # LH1c (LH1C_ON): a baited phalanx back to its line
-    skip |= __import__("twai_alone").nr_free(tac, st, now)   # ALN1 (ALN1_ON): a lone block member back to its block
+    skip = free_set(tac, st, now)   # NRF1: the exemption set, shared with RP1
+    ml = ML.ctx(tac, ex, st, orders, own, foes, skip, mem)   # ARB7a: may_leave context (None: off, siege, error)
     out = dict(orders)
     for u in own:
         uid = u["id"]
@@ -344,8 +359,18 @@ def gate(tac, ex, st, orders):
             continue
         o = orders.get(uid)
         if NR_PHALANX_HOLD and o and uid not in skip and o[0] not in NEVER and phalanx(tac, u):   # NR1d
+            by = NRP1_ON and st.get("pa1_field") and leaving(o, u, {e["id"] for e in near}) and relievers(mem, own, u, near, now, orders, foes, skip, tac)
+            if by:   # NRP1: a relieved phalanx leaves like any other unit
+                _say(tac, mem, uid, "nrp1", "NRP1: %s phalanx leaves the melee with %s (relieved by %s)" % (uid, ", ".join(e["id"] for e in near), ", ".join(by)))
+                continue
             out[uid] = PHC.close(tac, ex, mem, u, o, near, now) or phalanx_hold(tac, ex, mem, u, o, near, now)   # PHC1
             continue
+        if ml is not None:   # ARB7a: a foot unit leaves only with a reason AND safe (twai_mayleave)
+            h = ML.decide(ml, u, o, near)
+            if h is not ML.OLD:
+                if h:
+                    out[uid] = h
+                continue
         if not o or uid in skip or o[0] in NEVER or free_role(tac, u) or not leaving(o, u, {e["id"] for e in near}):
             continue
         by = relievers(mem, own, u, near, now, orders, foes, skip, tac)

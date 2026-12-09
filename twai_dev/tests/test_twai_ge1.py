@@ -4,6 +4,7 @@ fresh pinned map for GN1's pike rule (twai_genescape.py; hooks in twai_tactics, 
 twai_disengage). Game test 20261118_080532: A1.1 died in all 3 battles. Synthetic scenes (positions in metres, types
 from twai_units.json). Siege unchanged. H1 is a stub. Start: python test_twai_ge1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_ON = False   # STR1 07.12.: measures the old cost forecast ratios (re-baseline in STR1b)
 import math
 import os
 import types
@@ -21,6 +22,7 @@ import twai_genradius as GR
 import twai_pikepin as PP
 import twai_support as SU
 import twai_tactics as T
+import twai_exitpoint as EP  # noqa: E402
 __import__("twai_gen4").GEN4_ON = False   # GEN4 F6 (27.11.) holds the pull out of spear reach (levies E1.3):
 #   the old GE1 legs are checked here, GEN4 in test_twai_gen4.py
 
@@ -148,8 +150,10 @@ check("next tick E1.1 22 m away (no longer 'on him') and moved: the ride goes on
       name(g1) == "General escapes GE1" and near(g1["to"], behind((60, -250), (40, -140))) and not t.gen_esc, g1)
 g2 = esc(tactician(), scene(0, {"E1.6": (60, -105, 120)}))
 check("the faster light rider E1.6 on him: GE1 escape too", name(g2) == "General escapes GE1", g2)
+_EP0, EP.ARB7C_MODE = EP.ARB7C_MODE, "off"   # ARB7c pin: GE1's foot choice is under test (live rides round A1.4 first)
 pick = [esc(tactician(), scene(0, dict(ON, **{"A1.4": (60, -200, 120)}))),
         esc(tactician(), scene(0, dict(ON, **{"A1.4": (60, -160, 120)})))]
+EP.ARB7C_MODE = _EP0   # end of the ARB7c pin
 check("spears preferred: axemen A1.4 80 m away lose to the spears A1.3 at 130 m; at 40 m (60 m nearer) A1.4 wins",
       near(pick[0]["to"], behind((60, -250), (60, -105))) and near(pick[1]["to"], behind((60, -160), (60, -105))), pick)
 gt = esc(tactician(), scene(0, {"E1.1": (60, -135, 75)}))
@@ -354,8 +358,9 @@ def joined(on, levels=None, ammo=0, busy=False):
         t.su1.gen = {"foe": "E1.3", "for": "A1.2", "t0": 0, "d0": 100.0}   # an SU1 rear strike elsewhere
     st = scene(0, JOIN, {"A1.5": {"ammo": ammo}}, drop=("E1.2", "E1.3"))
     t.observe(st)
+    gn2, GR.GN2_ON = GR.GN2_ON, False   # PT1b 06.12.: E1.1 lies outside the general's GN2 radius here; GE1 joiners only
     FC.decide(t, st, st["by_id"]["A1.6"], st["by_id"]["E1.1"], t.foes(st), t.own(st))
-    GE.GE1_ON = True
+    GE.GE1_ON, GR.GN2_ON = True, gn2
     line = next((x for x in logs if x.startswith("GN1: forecast A1.6 vs E1.1")), "")
     return "(+A1.1 in" in line, "(+A1.5 in" in line
 

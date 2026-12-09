@@ -241,9 +241,11 @@ t = tactician()
 CATA = ("3c_Ala_Noble_Steppe_Cataphracts", "cav")
 cat, al1, al2 = unit("A1.5", 0, 0, typ=CATA), unit("E1.5", 0, 0, typ=ALANI), unit("E1.6", 0, 0, typ=ALANI)
 s1 = GP.strength(t, cat, al1, [al2])
+# STR1b 09.12.: tac.power is stats now; the "cost said" clauses read the old cost x share directly
+cost_now = lambda u: (DB.get(u["type"]).get("cost") or 0) * min(1.0, u["men"] / float(DB.get(u["type"]).get("men") or u["men"]))  # noqa: E731
 check("one elite cataphract beats two cheap Alani riders alone on stats (1.2+), cost said 2075 vs 1.2 x 1800",
       (0.7 <= s1 < GU.F3_ALONE_RATIO if GP.GP2_ON else s1 >= GU.F3_ALONE_RATIO)   # GP2: stats a third, 0.87 (owner:
-      and t.power(cat) < GU.F3_ALONE_RATIO * (t.power(al1) + t.power(al2)), s1)   # two riders beat one elite rider)
+      and cost_now(cat) < GU.F3_ALONE_RATIO * (cost_now(al1) + cost_now(al2)), s1)   # STR1b 09.12.: the cost clause reads cost (power is stats now)   # two riders beat one elite rider)
 many = unit("A1.5", 0, 0, typ=ALANI, men=200)
 check("cheap but many (200 Alani riders) are weaker than 100 cataphracts",   # GP2: about even (1.15), stats a third
       GP.ratio(t, many, cat) < (1.3 if GP.GP2_ON else 1.0), GP.ratio(t, many, cat))
@@ -263,7 +265,7 @@ check("H1 break score: a shaken target counts less, a shaken rider counts less",
 az = unit("E1.4", 0, 0, men=100)
 check("spears and pikes: a rider is worth little against braced spears although cost said 1650 vs 750",   # GP2: 0.52,
       # spear bonus only via v_cav (owner: Royal 75 beat 150 Epirus light hoplites)
-      GP.ratio(t, unit("A1.5", 0, 0), az) < (0.6 if GP.GP2_ON else 0.1) and t.power(unit("A1.5", 0, 0)) > 2 * t.power(az), GP.ratio(t, unit("A1.5", 0, 0), az))
+      GP.ratio(t, unit("A1.5", 0, 0), az) < (0.6 if GP.GP2_ON else 0.1) and cost_now(unit("A1.5", 0, 0)) > 2 * cost_now(az), GP.ratio(t, unit("A1.5", 0, 0), az))
 
 # --- 4. switch, step and robustness -----------------------------------------------------------------------------------
 

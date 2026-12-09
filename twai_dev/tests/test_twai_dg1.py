@@ -10,6 +10,8 @@ import types
 import twai_disengage as DG
 import twai_disengage2 as D2
 D2.DG1B_ON = False   # DG1b (owner 23.11.): re-aim continues, last 20 m repeated; this file pins the DG1 rules
+import twai_vil5 as V5  # noqa: E402
+V5.VIL5_ON = False   # VIL5 (07.12.): the 30 s cap became a re-check (losing men in contact goes on); this file pins DG1
 import twai_exec as X
 import twai_general2 as G2
 import twai_tactics as T

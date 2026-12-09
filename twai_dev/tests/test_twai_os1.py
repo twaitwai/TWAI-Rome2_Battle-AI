@@ -115,6 +115,8 @@ check("scene 1: the LH1 member A1.6 holds its line slot (Line 1 OS1, PR1 place l
 st = scene(120, copy.deepcopy(S1))
 t = tactician(st, logs)
 make_losing(t, "A1.3", 120)
+# STR1b 09.12.: stats measure (owner): 150 hoplites against 200 swordsmen are not clearly losing on stats; 80 left are
+st["by_id"]["A1.3"]["men"], t.hist["A1.3"] = 80, [(80, 300), (120, 80)]
 check("losing setup: A1.3 is clearly losing (twai_relief2.losing)",
       OS.holder_losing(t, st["by_id"]["A1.3"], t.foes(st), 120))
 _, by = run(t, st, [g0])
@@ -208,9 +210,10 @@ def ba2(enemies, tick, losing=None):
 
 far = [unit("E1.2", SWORD, 0, 40), unit("E1.3", SWORD, 95, 40)]
 on = ba2(copy.deepcopy(far), 180)
-BT.BA2B_ON = False
+BT.BA2B_ON, keepc = False, BT.BA2C_ON
+BT.BA2C_ON = False   # the old code: BA2c (05.12.) also refuses E1.3, its centre lies beyond the frontage margin
 off = ba2(copy.deepcopy(far), 181)
-BT.BA2B_ON = True
+BT.BA2B_ON, BT.BA2C_ON = True, keepc
 check("BA2b lane cap: no pair 53 m beside A1.6's slot (lane 45 m); old code paired it",
       "A1.6" not in on and off.get("A1.6") == "E1.3", (on, off))
 wide = [unit("E1.2", SWORD, 15, 15, men=300, width=100.0)]

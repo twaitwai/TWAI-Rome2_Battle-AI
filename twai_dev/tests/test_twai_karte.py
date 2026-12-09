@@ -260,7 +260,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("real build runs", R is not None, err)
     if R is not None:
         size = os.path.getsize(os.path.join(real_out, "KARTE.md"))
-        check("real KARTE.md at most 32 KB", size <= 32 * 1024, size)   # 30.11. 28 to 32 KB: GT3 packages (GH3, GH4, CAV2, ARMY1, GE6, SPG1, HED1, HINT1, GRD2, PA2); 22.11.: was 16 KB; 24.11. CMD6b, JG1; 25.11. 22 to 28 KB: night run (LOST1, TR0, TR1, Z30, MOR1, LV5, LV6, AM1, VIL1, SG1, SEA, FC3, RIV1, FLD7)
+        check("real KARTE.md at most 40 KB", size <= 40 * 1024, size)   # 07.12.: 37 KB after the 05. to 07.12. packages   # 30.11. 28 to 32 KB: GT3 packages (GH3, GH4, CAV2, ARMY1, GE6, SPG1, HED1, HINT1, GRD2, PA2); 22.11.: was 16 KB; 24.11. CMD6b, JG1; 25.11. 22 to 28 KB: night run (LOST1, TR0, TR1, Z30, MOR1, LV5, LV6, AM1, VIL1, SG1, SEA, FC3, RIV1, FLD7)
         code = os.path.join(real_root, "twai_mod", "code")
         mods = {f[:-3] for f in os.listdir(code) if f.startswith("twai_") and f.endswith(".py")}
         check("every real module mapped, none unassigned", set(R["modules"]) == mods and

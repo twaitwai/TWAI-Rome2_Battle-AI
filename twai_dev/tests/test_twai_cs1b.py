@@ -5,6 +5,8 @@ re-sent 3 s later (GL610), the sweep ended while E1.1 was only bound (GL1002-110
 Synthetic states: line at z 0, fwd +z, lat +x, the general's place (0, -70).
 Start: python twai_dev/tests/test_twai_cs1b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_MODEL_ON = False   # STR1b pin 09.12.: red since the fitted model (70cb6b7): CS1 sweep wait scene measured on cost
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12.: the same scene on cost
 import copy
 import os
 
@@ -160,6 +162,8 @@ check("a hunt keeps its target 10 s (E1.5), then the 180 m nearer E1.1",
       tgt(g105, "A1.4") == "E1.5" and tgt(g111, "A1.4") == "E1.1", (tgt(g105, "A1.4"), tgt(g111, "A1.4")))
 
 print("--- 4. (d) the ride-ahead point stays put")
+CPP1_WAS, CS.CPP.CPP1_ON = CS.CPP.CPP1_ON, False   # CPP1 (05.12.) ends the ride ahead 15 s after the last sighting;
+# (d) checks the point keep with E1.1 hidden up to 19 s, so CPP1 is pinned off here (test_twai_cpp1.py C4)
 ld = []
 td = tactician(ld)
 HID = dict(AM, **{"E1.1": {"visible": False}})
@@ -176,6 +180,7 @@ foot = (q1[0] + 50, q1[1] + 60)
 q2 = holder(run(td, scene(119, dict(B3, **{"A1.3": (115, 0), "E1.7": foot}), **HID)), "A1.5").get("to")
 check("enemy foot within 100 m of the kept point: a new point at once, 100 m off the foot",
       q2 != q1 and ((q2[0] - foot[0]) ** 2 + (q2[1] - foot[1]) ** 2) ** 0.5 >= SR.SR1_AHEAD_FOOT_M - 1e-6, (q1, q2))
+CS.CPP.CPP1_ON = CPP1_WAS
 
 print("--- 5. (e) no hunt for a rider CH1 broke off within 20 s")
 le = []

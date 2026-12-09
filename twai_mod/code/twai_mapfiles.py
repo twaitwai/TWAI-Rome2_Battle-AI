@@ -42,7 +42,7 @@ NO_WATER = -999.0     # water maps use -1000 for "no water"
 CAMPAIGN_H = 720      # height of the campaign logical grid (main_rome_map: 1016 x 720)
 LF_PER_PX = 4         # samples of the battle LF height map per tile_map pixel (8128 x 5748 over 2032 x 1437)
 
-BASE_DB_ORDER = ("data.pack", "data_rome2.pack")   # used when the pack headers cannot be read
+BASE_DB_ORDER = ("data_rome2.pack", "data.pack")   # used when the pack headers cannot be read (PACK2 fix: patch first)
 EFFECT_TABLES = ("ground_types", "ground_type_to_stat_effects", "unit_ground_type_movement_modifiers")
 EFFECTS_FILE = "twai_ground_effects.json"
 

@@ -29,6 +29,13 @@ PH4 (switch PH4_ON, hooks in twai_phalanx.unit / _may):
    Only for formations that slow at least PH4_EVID_MULT (pikes, form_pike_wall 0.85: no readable speed).
    RT1 30.11. (switch PH4_RUN_ON): the window is the run of samples of that one order, up to PH4_HIST, at least
    PH4_SPAN_TICKS and PH4_EVID_M; the fixed 6 s window never reached 6 m at phalanx speed (0.69 m/s x 6 s = 4.1 m).
+   PH4c 05.12. (switch PH4C_ON, field only): the window counts only when the unit walked freely to a fixed point: not
+   while the PKW2 block held or moved its march depth, not to a moving slot (a slot re-sent as it moves sets the
+   pace: session 0.85 m/s for a 1.25 m/s walk), no stop, no turn (`paced`). Log "PH4c:" once per unit. PH4_ON_K stays 0.70 (DeI x0.55 reads 0.55).
+   PH4d 06.12. (switch PH4D_ON, field only): an "on" reading also needs speed / (walk x ground factor x slope factor)
+   under PH4_ON_K over the window (heights: the unit's own alt; ground: TR1 source, GRD2 immunity); no height or no
+   ground: no "on" reading (`slowed`). Against the belief of our own last toggle two agreeing readings with disjoint
+   windows. Session 20261206_000910: A1.6 (really off) read 0.82 m/s uphill, the toggles inverted.
 4. Timing: an attack order on a not routing enemy within PH4_ATTACK_M switches on (at the latest with the attack).
    Off when the unit pulls out of a melee: exit groups (withdraw, retreat, last stand), a withdraw task, a retreating
    unit, or a move that leads it PH4_OUT_M farther from its contact enemy, seen on two steps and not held by NR1 (the
@@ -68,6 +75,15 @@ PH4B_ON = True              # PH4b (game test 20261123_151227): an "off" speed r
 PH4B_LONG_S = 20            # ... net speed over this many game seconds ...
 PH4B_LONG_K = 0.80          # ... at least this share of the own walk speed (a pike or hoplite in phalanx stays at 0.55)
 PH4B_HIST = 40              # samples kept per unit while PH4b is on
+PH4C_ON = True              # PH4c (game test 20261205_130221): speed evidence only from a unit that walks freely to a
+                            # fixed point (not paced by the PKW2 block or a slow moving slot, no stop, no turn)
+PH4C_FIX_M = 1.5            # ... the order point (and the PKW2 depth) moves at most this much over the window
+PH4C_STOP_K = 0.25          # ... one step slower than this share of the own walk: it stopped
+PH4C_TURN_DEG = 30.0        # ... one step (or the way to the point) more than this off the net walk: it turned
+PH4C_FRESH_S = 2            # ... PKW2 data at most this many ticks old (or two Python steps) counts as membership
+PH4D_ON = True              # PH4d (game test 20261206_000910): an "on" reading is corrected for slope and ground
+PH4D_SLOPE_K = 2.0          # guessed (owner question): uphill walk factor 1 - K x grade (no downhill speed-up)
+PH4D_SLOPE_MIN = 0.5        # ... at least this factor
 PH4_ATTACK_M = 200.0        # guessed: an attack on an enemy within this switches on
 PH4_OUT_M = 20.0            # a move this much farther from the contact enemy than the unit is now: pulls out
 PH4_OUT_SAME_M = 10.0       # the same pull-out move (target shifted by less)
@@ -290,6 +306,136 @@ def long_off_ok(h, now, gv):
         return False
 
 
+def _slot(tac, uid):
+    """PH4c: (x, z, own) the unrounded point of the unit's final group of the previous step, or None. own: the
+    group has a position for the unit (its slot); else the point is the group's `to` (a line centre)."""
+    try:
+        for g in getattr(tac, "last_groups", None) or ():
+            if uid in (g.get("units") or ()):
+                q = _dest(g, uid)
+                own = any(p.get("unit") == uid for p in g.get("positions") or [])
+                return (q[0], q[1], own) if q else None
+    except Exception:  # noqa
+        pass
+    return None
+
+
+def _pkw2_info(tac, uid, now):
+    """PH4c: (tick, depth, holds) of the PKW2 block march while uid is a fresh member of it, else None. Fresh: the
+    march ran and observed uid within PH4C_FRESH_S ticks (or two Python steps); an old block state is no membership."""
+    try:
+        m2 = tac.__dict__.get("_pkw2")
+        if not isinstance(m2, dict) or m2.get("t") is None or m2.get("d") is None:
+            return None
+        fresh = max(PH4C_FRESH_S, SPD.window(tac, 2))
+        if not 0 <= now - m2["t"] <= fresh:
+            return None
+        if not any(0 <= now - t <= fresh for t in ((m2.get("wl") or {}).get(uid) or {})):
+            return None
+        return (m2["t"], float(m2["d"]), m2.get("hold") is not None)
+    except Exception:  # noqa
+        return None
+
+
+def _cos(a, b):
+    la, lb = math.hypot(a[0], a[1]), math.hypot(b[0], b[1])
+    return (a[0] * b[0] + a[1] * b[1]) / (la * lb) if la > 0 and lb > 0 else 1.0
+
+
+def paced(w, gv):
+    """PH4c: why the walk of window w (samples of _evidence) is set by someone else, or None when the unit walked
+    freely to a fixed point. Session 20261205_130221: A1.6 (phalanx really off) walked 0.85 m/s behind the PKW2 block
+    that held its depth for it (slot 8 m ahead, moving with it); k 0.68 corrected the belief to on, the next two
+    toggles left the phalanx off at the melee."""
+    if len(w) < 2 or any(len(p) < 9 for p in w):
+        return "no order point"
+    dt = float(w[-1][0] - w[0][0])
+    pk = [p[8] for p in w if p[8] is not None]
+    if any(x[2] for x in pk):
+        return "the phalanx block held its march"
+    if len(pk) >= 2 and pk[-1][0] > pk[0][0]:
+        dd = pk[-1][1] - pk[0][1]
+        if abs(dd) > PH4C_FIX_M:
+            return "the phalanx block marched %.2f m/s" % (dd / float(pk[-1][0] - pk[0][0]))
+    pts = [p[7] for p in w]
+    if any(q is None for q in pts):
+        return "no order point"
+    if max(_d(pts[0], q) for q in pts) > PH4C_FIX_M:
+        return "its slot moved %.2f m/s" % (_d(pts[0], pts[-1]) / dt)
+    net = (w[-1][1] - w[0][1], w[-1][2] - w[0][2])
+    ct = math.cos(math.radians(PH4C_TURN_DEG))
+    for a, b in zip(w, w[1:]):
+        s = math.hypot(b[1] - a[1], b[2] - a[2])
+        if s / float(b[0] - a[0]) < PH4C_STOP_K * gv:
+            return "it stopped"
+        if s > 0.3 and _cos((b[1] - a[1], b[2] - a[2]), net) < ct:
+            return "it turned"
+    aim = (pts[-1][0] - w[0][1], pts[-1][1] - w[0][2])
+    own = pts[-1][2] if len(pts[-1]) > 2 else True   # the line centre of a group without positions: no aim check
+    if own and math.hypot(aim[0], aim[1]) > PH4C_FIX_M and _cos(aim, net) < ct:
+        return "it did not walk to its point"
+    return None
+
+
+def _alt(p):
+    """PH4d: the unit's height in a sample (index 9), or None."""
+    return p[9] if len(p) > 9 else None
+
+
+def slowed(tac, u, w, gv):
+    """PH4d: (expected walk m/s, text) over the window w: gv x ground factor x slope factor; (None, why) without a
+    height at both ends or a known ground at every sample. Session 20261206_000910: A1.6 (phalanx really off) read
+    0.82 m/s of 1.25 on a 10 to 20 % climb (h 406.6 to 408.3), the belief went to on and every later toggle inverted."""
+    import twai_groundall as GA
+    import twai_groundfx as GX
+    import twai_terrainmap as TM
+    a0, a1 = _alt(w[0]), _alt(w[-1])
+    net = math.hypot(w[-1][1] - w[0][1], w[-1][2] - w[0][2])
+    if a0 is None or a1 is None or net <= 0:
+        return None, "no height"
+    grade = (float(a1) - float(a0)) / net
+    fs = 1.0 if grade <= 0 else max(PH4D_SLOPE_MIN, 1.0 - PH4D_SLOPE_K * grade)
+    bt, eff = TM.terrain(tac), TM.effects(tac)
+    if bt is None or not bt.features():
+        return None, "no ground"
+    cat = GX.category(tac, u)
+    du = tac.db.get(u["type"]) if GA.GRD2_ON else None
+    inv, worst = 0.0, (1.0, None)
+    for p in w:
+        g = bt.ground(p[1], p[2])
+        if g is None:
+            return None, "no ground"
+        f = GX.speed(eff, cat, g)
+        f = GA.speed_ok(eff, g, du, f) if du is not None else f
+        inv += 1.0 / max(0.05, f)
+        worst = min(worst, (f, g), key=lambda x: x[0])
+    fg = len(w) / inv
+    text = ("uphill %.0f %%" % (grade * 100) if grade >= 0.005 else
+            "downhill %.0f %%" % (-grade * 100) if grade <= -0.005 else "flat")
+    if worst[1] is not None and worst[0] < 1.0:
+        text += ", %s %.2f" % (worst[1], fg)
+    return gv * fs * fg, text
+
+
+def _ph4d(tac, m, S, u, w, v, gv, vd, now):
+    """PH4d: the read gap for this reading, or None when it does not count. An "on" reading needs the speed under
+    PH4_ON_K of the walk corrected for slope and ground (`slowed`); a reading against the belief of our own last toggle
+    needs a second agreeing reading whose window starts after the first reading (not two views of one slope)."""
+    uid = u["id"]
+    if vd == "on":
+        exp, text = slowed(tac, u, w, gv)
+        if exp is None or v / exp >= PH4_ON_K:
+            last = m.setdefault("dign", {})
+            if now - last.get(uid, -999) > PH4_READ_KEEP:   # once per stretch of ignored readings
+                tac.log("PH4d: %s reading ignored (%s%s, walked %.2f m/s, walk %.2f m/s)" % (
+                    uid, text, "" if exp is None else ", expected %.2f m/s" % exp, v, gv))
+            last[uid] = now
+            return None
+    s = S.sent.get(uid)
+    own = s is not None and m.get("dfix", {}).get(uid, -999) < s[0] and S.belief.get(uid) != vd
+    return max(PH4_READ_GAP, now - w[0][0] + 1) if own else PH4_READ_GAP
+
+
 def evidence(tac, S, u, g, foes, st, key):
     """Replaces twai_phalanx._evidence while PH4 is on (only without a usable bridge reading)."""
     try:
@@ -310,7 +456,9 @@ def _evidence(tac, S, u, foes, st, key):
     h = m["ev"].setdefault(uid, [])
     if h and h[-1][0] >= now:
         return
-    h.append((now, float(u["x"]), float(u["z"]), bool(u.get("moving")), stat.startswith(MARCH), sig, run))
+    h.append((now, float(u["x"]), float(u["z"]), bool(u.get("moving")), stat.startswith(MARCH), sig, run)
+             + ((_slot(tac, uid), _pkw2_info(tac, uid, now)) if PH4C_ON else ((None, None) if PH4D_ON else ()))
+             + ((u.get("alt"),) if PH4D_ON else ()))
     del h[:-(PH4B_HIST if PH4B_ON else PH4_HIST)]
     if PH4_RUN_ON:   # RT1: the samples of one walk order the executor marches all through (each one closes a step)
         w = []
@@ -346,6 +494,11 @@ def _evidence(tac, S, u, foes, st, key):
     gv = (tac.db.get(u["type"]) or {}).get("speed_walk")
     if not gv:
         return
+    if PH4C_ON and st.get("pa1_field"):   # PH4c: field battles only
+        why = paced(w, float(gv))
+        if why:
+            _say(tac, m, ("ph4c", uid), "PH4c: %s no speed evidence while paced (%s)" % (uid, why))
+            return
     v = net / dt
     k = v / float(gv)
     vd = "on" if k < PH4_ON_K else ("off" if k > PH4_OFF_K else None)
@@ -353,13 +506,18 @@ def _evidence(tac, S, u, foes, st, key):
         return
     if vd == "off" and PH4B_ON and not long_off_ok(h, now, float(gv)):
         return   # PH4b: a short burst (slot catch-up, going round) is no proof; the long net speed must be fast too
+    gap = _ph4d(tac, m, S, u, w, v, float(gv), vd, now) if PH4D_ON and st.get("pa1_field") else PH4_READ_GAP
+    if gap is None:
+        return   # PH4d: slope or ground explain the slow walk, or no height or ground known
     r = m["reads"].get(uid)
-    if r is not None and r[1] == vd and PH4_READ_GAP <= now - r[0] <= PH4_READ_KEEP:
+    if r is not None and r[1] == vd and gap <= now - r[0] <= PH4_READ_KEEP:
         m["reads"].pop(uid, None)
         if S.belief.get(uid) != vd or not S.sure.get(uid):
             changed = S.belief.get(uid) != vd
             PH._set(tac, S, uid, vd, None, None)
             PH._mirror(tac, S, uid, key)
+            if PH4D_ON:
+                m.setdefault("dfix", {})[uid] = now   # PH4d: the belief now comes from the speed evidence
             if changed:
                 tac.log("PH4: %s belief corrected to %s (speed %.2f m/s, walk %.2f m/s)" % (uid, vd, v, float(gv)))
     elif r is None or r[1] != vd or now - r[0] > PH4_READ_KEEP:

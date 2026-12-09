@@ -552,7 +552,10 @@ check("target in range from behind the line: it shoots (attack %s)" % (g and g.g
 L = []
 t = tactician(MR, L, phase="advance")
 st = ms_scene(100, (0, 90), [unit("E1.2", "lev", 0, 700, 100)])
+import twai_missiletarget as MT  # noqa: E402
+MTP1_WAS, MT.MTP1_ON = MT.MTP1_ON, False   # pinned (MTP1, owner 06.12.): javelins 90 m ahead without a threat go back to 55 m from the foot
 t.step(st)
+MT.MTP1_ON = MTP1_WAS
 g = grp(t, "A1.12")
 check("no cavalry within %d m and no foot within %d m of the firing place: free as before (%s)" % (
     MC.MC_THREAT_CAV_M, MC.MC_THREAT_FOOT_M, g and g["name"]), g is not None and not g["name"].startswith("Missiles covered"), g)

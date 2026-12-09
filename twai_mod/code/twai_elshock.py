@@ -118,13 +118,15 @@ def _mates(tac, u, own):
     return [a for a in own if a["id"] != u["id"] and not EL.is_elephant(tac, a)]
 
 
-def pick(tac, st, u, foes, own, r, reach, skip=None):
+def pick(tac, st, u, foes, own, r, reach, skip=None, used=None):
     """(enemy, why) of the best target or (None, "")."""
     now, best, bv, bwhy = st["tick"], None, -1e18, ""
     mates = _mates(tac, u, own)
     for e in foes:
         d = _d(u, e)
         if e is skip or d > EL2_REACH_M or r["bar"].get(e["id"], -1) > now or not allowed(tac, u, e, own, reach)[0]:
+            continue
+        if E3.EL3B_ON and E3.held(tac, st, u, e, own, foes, used, reach):   # EL3b: left without backup, none yet
             continue
         bound = [a for a in mates if EL.touching(a, e, reach)]
         if C9.CMD9A_ON and C9.veto(tac, st, u, e, bound):   # CMD9a: free skirmishers, worn, timing gate
@@ -278,8 +280,9 @@ def one(el, tac, st, u, foes, own, reach, fight_on, used):
     if r["exit"] is not None:          # E1 way out to the free side
         if math.hypot(u["x"] - r["exit"][0], u["z"] - r["exit"][1]) < 15.0 or now - r["exit_t"] >= EL.EL_EXIT_S:
             r["exit"] = None
-        else:
-            tac.notes[uid] = "Elephant EL2: out to the free side (about to break)"
+        else:   # EL3b: an EL3 no-backup exit keeps its own note (exit_note set by twai_elescort, only with EL3B_ON)
+            xn = r.get("exit_note")
+            tac.notes[uid] = xn[1] if xn and xn[0] == r["exit"] else "Elephant EL2: out to the free side (about to break)"
             return [_out(uid, r["exit"])]
     t = st["by_id"].get(r["t"] or "")
     if t is not None and (not tac.alive(t) or t.get("visible") is False):
@@ -295,7 +298,8 @@ def one(el, tac, st, u, foes, own, reach, fight_on, used):
         r["melee_t"] = None
         block = next((e for e in foes if e["id"] != t["id"] and EL.touching(u, e, reach)
                       and allowed(tac, u, e, own, reach)[0]
-                      and not (E4.EL4_ON and E4.left(tac, uid, e["id"], now))), None)   # EL4: not the one it left
+                      and not (E4.EL4_ON and E4.left(tac, uid, e["id"], now))   # EL4: not the one it left
+                      and not (E3.EL3B_ON and E3.held(tac, st, u, e, own, foes, used, reach))), None)   # EL3b
         d = _d(u, t)
         if m["best"] is None or d < m["best"] - EL2_GAIN_M:
             m.update(best=d, best_t=now)
@@ -313,7 +317,7 @@ def one(el, tac, st, u, foes, own, reach, fight_on, used):
             r["t"] = None
             m.update(t=None, help={})
         else:
-            n, nwhy = pick(tac, st, u, foes, own, r, reach, skip=t)
+            n, nwhy = pick(tac, st, u, foes, own, r, reach, skip=t, used=used)
             if n is not None and _d(u, n) < d - EL2_SWITCH_M:
                 tac.log("EL2: %s takes the nearer %s instead of %s (%s)" % (uid, n["id"], t["id"], nwhy))
                 _start(tac, r, m, u, n, now)
@@ -323,7 +327,7 @@ def one(el, tac, st, u, foes, own, reach, fight_on, used):
             _say(tac, m, ("rest",), now, "EL2: %s rests (about to break), no new charge" % uid)
             tac.notes[uid] = "Elephant EL2: rests (about to break)"
             return [{"name": "Elephant EL2 rests %s" % uid, "units": [uid], "task": "halt"}]
-        t, why = pick(tac, st, u, foes, own, r, reach)
+        t, why = pick(tac, st, u, foes, own, r, reach, used=used)
         g9 = C9.gate(tac, st, u, t, fight_on, own, m) if C9.CMD9A_ON else None   # CMD9a: wait, park, plan place
         if g9 is not None:
             return g9

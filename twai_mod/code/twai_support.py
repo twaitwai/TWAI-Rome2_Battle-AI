@@ -15,10 +15,12 @@ import twai_genplus as GNP, twai_plantask as PTX   # GN1: rule c, faster fleeing
 import twai_cmdhelp as CMDH   # CMD5a: the loan book refuses lent units, covers, cores, resting units
 import twai_cmdassign as CA   # CMD5b: the commander orders requests, confirms, swaps, denies and re-routes helpers
 import twai_genstrike as GS
+import twai_ridehold as CPP   # CPP1: no SU1 general strike while his GEN3 strike runs
 import twai_noretreat as NR
 import twai_relief2 as R2
 import twai_spearguard as SPG
 import twai_strikelane as SL   # GS1: a free strike side, no lane through own units
+import twai_genrider as RG   # SU1g: the general covers a losing own rider (RG.SU1G_ON)
 
 SU1_FRONT_DEG, SU1_REAR_DEG = 60.0, 120.0   # contact sectors off the facing: front < 60 deg, sides, rear > 120 deg
 SU1_WRAP_OVER, SU1_WRAP_MEN, SU1_NEIGH_M = 0.25, 1.2, 15.0   # neighbour: near edge within w/2 + 15 m, abreast
@@ -352,7 +354,7 @@ class Support:
                                "t_left": self.tleft.get(loser, 0.0)}
         for s in sorted(late.values(), key=lambda s: -s["U"]):   # he too must come before the unit breaks; into a
             x = s["foe"]                                          # melee cluster: gang vs the enemies beside x too
-            if (_alive(x) and R2._role(tac, x) != "elephant" and reach(x)
+            if (_alive(x) and R2._role(tac, x) != "elephant" and reach(x) and not RG.owns(tac, s)   # SU1g: rider fights
                     and (self._eta(tac, g, x) or INF) <= s.get("t_left", 0) + SU1_GEN_SLACK_S
                     and gang(x, [f for f in tac.foes(st) if f is not x and _d(f, x) <= SU1_MATE_M]) >= SU1_GEN_GANG):
                 return s["foe"], s["u"], "covers %s, no helper in time" % s["u"]["id"]
@@ -367,13 +369,15 @@ class Support:
         mine, share = touch.get(g["id"]) or [], GS.men_share(tac, g)
         if j:
             e, c = st["by_id"].get(j["foe"]), st["by_id"].get(j["for"])
+            lw = RG.leave(tac, st, g, j, foes, now)   # SU1g: his losses, his men share, the forecast
             for bad, why in ((lambda: not _alive(e) or e.get("visible") is False, "%s routs or dies" % j["foe"]),
                              (lambda: now - j["t0"] >= SU1_GEN_FREE_S and (not _alive(c) or not touch.get(c["id"])),
                               "%s is free or gone" % j["for"]),
                              (lambda: share < SU1_GEN_END_MEN or (_h1(tac, "level", g["id"]) or 0) >= SU1_ABORT_LEVEL,
                               "the general is worn"),
+                             (lambda: lw, "SU1g: %s" % lw),
                              (lambda: now - j["t0"] > SU1_GEN_S, "%d s over" % SU1_GEN_S),
-                             (lambda: _gn2_end(tac, st, g, foes), "GN2 radius"),
+                             (lambda: not j.get("su1g") and _gn2_end(tac, st, g, foes), "GN2 radius"),
                              (lambda: GNP.reach_lost(tac, g, e, j, now) if GNP.GN1_ON else now - j["t0"] >= SU1_GEN_FREE_S
                               and _d(g, e) > SU1_GEN_GAIN * j["d0"], GNP.REACH_TXT[GNP.GN1_ON] % j["foe"])):
                 if bad():
@@ -381,15 +385,20 @@ class Support:
                     tac.log("SU1: general %s ends his strike on %s (%s)" % (g["id"], j["foe"], why))
                     return None
         else:
-            got = (None if share < SU1_GEN_MEN or GS.striking(tac) or now - self.rest < SU1_GEN_REST_S
+            got = (None if share < SU1_GEN_MEN or GS.striking(tac) or CPP.su1_blocked(tac, now)   # CPP1: GEN3 too
+                   or now - self.rest < SU1_GEN_REST_S
                    else self._gen_pick(tac, st, g, own, touch, now))
+            sg = None if got else RG.pick(tac, st, g, foes, self, now)   # SU1g: a losing own rider, GEN3 no block
+            got = got or sg
             if got is None or any(x["id"] != got[0]["id"] for x in mine) or not PTX.gen_ok(tac, st, g, got[0], foes):
                 return None
-            if not _gn2_ok(tac, st, g, got, foes):
+            if not sg and not _gn2_ok(tac, st, g, got, foes):   # SU1g: its reach in time replaces the radius
                 return None
             if SL.GS1_ON and not SL.ok(tac, g, got[0], own):   # GS1: a free side, the target not surrounded
                 return None
             self.gen = j = {"foe": got[0]["id"], "for": got[1]["id"], "t0": now, "d0": _d(g, got[0])}
+            if sg:
+                RG.started(tac, st, g, j, now)   # SU1g: marks the job, ends a running GEN3 strike
             tac.log("SU1: general strikes %s in the rear (%s)" % (got[0]["id"], got[2]))
         tac.notes[g["id"]] = "General: SU1 rear strike on %s (for %s)" % (j["foe"], j["for"])
         grp = {"name": "General SU1 rear strike", "units": [g["id"]], "task": "attack", "target": j["foe"],

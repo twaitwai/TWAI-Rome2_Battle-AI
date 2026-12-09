@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Z13z3 (game test G13w2 08.11., session sitzungen\\20261108_143729).
+"""Z13z3 (game test G13w2 08.11., session sessions\\20261108_143729).
 Defence of Tigranocerta (persian_city_a small) with two siege towers at the South wall (docks (4,-330) and (36,-330)):
 Owner: the archers snap in now, but they must move a few wall pieces away from the melee. Logs: A1.16 and A1.28 were
 sent along the walkway away from the docks and pulled back in the same tick ("stands still ... where the game put it"),

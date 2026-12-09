@@ -15,6 +15,17 @@ Kept: units that are not line members (cavalry, skirmishers, reserve), attacks i
 enemy, withdraw, rout and exit groups (other names or tasks), every group after the line dissolved.
 Hook: twai_lineintact._apply, right before its per-unit loop (after Claude's and PT1's groups were built in
 Tactician.step and before CO1). Never raises. Switch LH1B_ON.
+LH1f (fix 05.12., owner rule, game test 20261205_130221: LR1 sent A1.8 to relieve the outnumbered pike A1.2, LH1b
+refused it, CO1 then held it in its LH1 slot group): a relief is kept. Relief = a "Claude:" or "Plan:" attack on an
+enemy in contact (tac.contacts) with another own unit that fights two or more enemies (the engine's "Outnumbered").
+Start: the unit is not in melee and its sector is quiet: no free enemy of LH1 (bound, routing, far and artillery
+enemies do not count) within LH1F_QUIET_M of the unit or of its slot, and no LH1c return latch. While it runs, the
+directive stays (CO1 does not touch directive groups, so no "waits for the line"); line 2 closes the gap as before.
+End (ARB7b premise rule): the friend routs, dies or is no longer outnumbered, or a free enemy comes within
+LH1F_QUIET_M of its stored slot. Then LH1b refuses as before: the unit walks back (LH1c latch). The same unit and
+target start again at the earliest LH1F_AGAIN_S later. Logs "LH1f: A1.8 leaves its slot to relieve A1.2 (...)" and
+"LH1f: A1.8 relief of A1.2 ends (...)". State tac._lh1b["relief"], ["rdone"]. Switch LH1F_ON (off: LH1b as before).
+H4 and SU1 relief groups are never touched by LH1 (safety, emergency), so they need no change here.
 """
 import twai_advtell as ADV  # ADV3: the refusal goes into Claude's next briefing
 import twai_linekeep as LK
@@ -23,6 +34,9 @@ LH1B_ON = True             # owner 23.11.: the line stays intact, also against C
 LH1B_LOG_S = 20            # refusal log line at most this often per unit
 LH1B_STATUS = "suspended (line closed, LH1b)"
 CLAUDE = ("Claude:", "Plan:")
+LH1F_ON = True             # owner 05.12.: a line 1 unit in a quiet sector may leave its slot for a relief
+LH1F_QUIET_M = 100.0       # owner 05.12. ("about 100 m"): no free enemy this close to the unit or its slot
+LH1F_AGAIN_S = 20          # guessed: an ended relief of the same unit on the same target starts again at most this often
 
 
 def _LH():
@@ -34,6 +48,8 @@ def _mem(tac, now):
     if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
         m = tac.__dict__["_lh1b"] = {"tick": None, "said": {}, "ok": {}, "prev_ok": {}}
     m["tick"] = now
+    m.setdefault("relief", {})
+    m.setdefault("rdone", {})
     return m
 
 
@@ -51,13 +67,94 @@ def _apply(tac, st, groups, foes, lm, ctx, line, free):
     m = _mem(tac, ctx["now"])
     m["prev_ok"], m["ok"] = m["ok"], {}
     gof = LK.group_of(groups)
+    seen = set()
     for u in sorted(line, key=lambda x: x["id"]):
         g = gof.get(u["id"])
         if g is None or not str(g.get("name") or "").startswith(CLAUDE):
             continue
+        if LH1F_ON and _relief(tac, st, foes, ctx, lm, m, u, g, free):   # LH1f: a quiet line unit may relieve
+            seen.add(u["id"])
+            continue
         res = _check(tac, ctx, lm, m, u, g)
         if res is not None:
             _refuse(tac, st, groups, foes, lm, ctx, m, u, g, res, free)
+    for uid in [x for x in m["relief"] if x not in seen]:
+        m["relief"].pop(uid)   # LH1f: the relief directive is gone (ended, replaced, unit left the line)
+
+
+def _contacts(tac, u, foes):
+    try:
+        return tac.contacts(u, foes)
+    except Exception:  # noqa
+        return [e for e in foes if LK.d_(LK.p_(u), LK.p_(e)) < LK.T().CONTACT * 1.4]
+
+
+def _near_free(free, p, skip=()):
+    """The nearest free enemy (LH1's list) within LH1F_QUIET_M of point p: (enemy, distance) or None."""
+    c = [(LK.d_(p, LK.p_(e)), e["id"], e) for e, _d in free if e["id"] not in skip]
+    c = [x for x in c if x[0] <= LH1F_QUIET_M]
+    return (min(c)[2], min(c)[0]) if c else None
+
+
+def _relief(tac, st, foes, ctx, lm, m, u, g, free):
+    """LH1f: True when u's Claude/PT1 attack is a relief that may run (its sector is quiet). Never refuses itself."""
+    uid, now = u["id"], ctx["now"]
+    t = ctx["by"].get(g.get("target") or "") if g.get("task") == "attack" else None
+    if t is None or t.get("side") != "E" or (t.get("men") or 0) <= 0 or t.get("routing"):
+        return False
+    rec = m["relief"].get(uid)
+    if rec is not None and rec["target"] == t["id"]:
+        why = _ends(tac, foes, ctx, rec, free)
+        if why is None:
+            return True
+        m["relief"].pop(uid)
+        m["rdone"][(uid, t["id"])] = now
+        tac.log("LH1f: %s relief of %s ends (%s): back to its slot" % (uid, rec["friend"], why))
+        return False
+    if now - m["rdone"].get((uid, t["id"]), -10 ** 9) < LH1F_AGAIN_S:
+        return False
+    if uid in (ctx.get("back") or ()) or LK.melee(u, foes):
+        return False
+    by, side = ctx["by"], u.get("side")
+    friends = [f for f in by.values() if f.get("side") == side and f["id"] != uid and (f.get("men") or 0) > 0
+               and not f.get("routing")]
+    cand = []
+    for f in friends:
+        c = _contacts(tac, f, foes)
+        if len(c) >= 2 and any(e["id"] == t["id"] for e in c):
+            cand.append((-len(c), LK.d_(LK.p_(f), LK.p_(t)), f["id"]))
+    if not cand:
+        return False
+    slot = _slot_pt(ctx, lm, u)
+    for p in (LK.p_(u), slot):
+        if _near_free(free, p) is not None:
+            return False
+    fid = min(cand)[2]
+    m["relief"][uid] = {"target": t["id"], "friend": fid, "slot": slot, "t0": now}
+    LK.note(tac, uid, "LH1f: relieves %s (attacks %s, quiet sector)" % (fid, t["id"]))
+    tac.log("LH1f: %s leaves its slot to relieve %s (attack %s; no free enemy within %d m, not in melee)" % (
+        uid, fid, t["id"], round(LH1F_QUIET_M)))
+    return True
+
+
+def _slot_pt(ctx, lm, u):
+    p = _LH()._slot(ctx, u, lm["depth"][u["id"]])["to"]
+    return (float(p[0]), float(p[1]))
+
+
+def _ends(tac, foes, ctx, rec, free):
+    """The reason a running relief ends, or None (ARB7b premise rule)."""
+    f = ctx["by"].get(rec["friend"])
+    if f is None or (f.get("men") or 0) <= 0:
+        return "%s is gone" % rec["friend"]
+    if f.get("routing"):
+        return "%s routs" % rec["friend"]
+    if len(_contacts(tac, f, foes)) < 2:
+        return "%s no longer outnumbered" % rec["friend"]
+    n = _near_free(free, rec["slot"])
+    if n is not None:
+        return "free enemy %s %d m from its slot" % (n[0]["id"], round(n[1]))
+    return None
 
 
 def _check(tac, ctx, lm, m, u, g):

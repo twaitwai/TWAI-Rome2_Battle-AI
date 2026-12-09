@@ -42,7 +42,9 @@ import math
 import os
 import sys
 
+import twai_strength as STR1M   # STR1 fix 09.12.
 import twai_village as VIL
+import twai_genabil as GA   # GA3s: the general's step-up for rally and inspire
 import twai_fort2 as F2   # FORT2: any palisade square, towers, breaches, go out by mass, sorties by ratio
 
 FORT1_ON = True
@@ -76,6 +78,13 @@ FORT1_CLEAR_M = 60.0        # guessed: the holders make way while one of our rid
 FORT1_HARASS_M = 350.0      # guessed: riders harass targets this close to the fort
 FORT1_COVER_M = 50.0        # guessed: an enemy missile unit with his spears this close is covered (no charge)
 FORT1_KEEP_FRAC = 0.8       # javelin riders throw from this share of their range (as CS1)
+FORT1F_ON = True            # FORT1f (game test 20261207_114542 battle A): general, waiting riders, reserve and missile
+#                             points inside go out as free single points (the executor's resolve_overlaps shifted stacked
+#                             points 35-200 m back, out of the palisade); reserve and riders on VIL4e's sticky ring round
+#                             the reserve point, the general on the plaza
+FORT1F_FIGHT_ON = True      # FORT1f (owner 07.12.: "they attacked my units at close distance and opened their back"): a
+FORT1F_GAP_DEPTH_M = 10.0   # gap holder fights only an enemy in its gap: at most this far outside the gap line (guessed)
+FORT1F_GAP_SIDE_M = 10.0    # and at most this far beside the opening (guessed); the old rule: any enemy within 30 m
 FORT1_FIELD_RATIO = None    # owner 26.11.: hold the gaps; a field battle in front (settlement.11) only with an answer
 SRC = "FORT1"
 REASON = "battle type corrected: fort battle (fortify stance), hold or take the palisade gaps"
@@ -537,6 +546,25 @@ def _pop_ways(u, ways):
     return ways
 
 
+def _SQ():
+    return sys.modules.get("twai_vilsquare") or __import__("twai_vilsquare")
+
+
+def _wait(tac, s, out, used, u, name, now, rpt, face):
+    """FORT1f: a waiting rider or reserve unit: its sticky VIL4e ring slot round the reserve point rpt as a free single
+    point (FORT1F_ON off: the old line on rpt itself)."""
+    if not FORT1F_ON:
+        return _move(tac, s, out, used, u, name, now, rpt, face)
+    p = _SQ()._ring(s, s["model"], [], u["id"], centre=rpt)
+    VIL._group(tac, s, out, used, u["id"], name, now, task="move", to=list(p), face=list(face),
+               run=_d(VIL._pos(u), p) > 40.0, **_SQ()._fp(u["id"], p))
+
+
+def _place(uid, p):
+    """FORT1f: the move shape of a missile spot inside: a free single point (FORT1F_ON off: None, the old line)."""
+    return _SQ()._fp(uid, p) if FORT1F_ON else None
+
+
 def _move(tac, s, out, used, u, name, now, to, face, ways=None):
     g = {"task": "move", "to": list(to), "face": list(face), "shape": "line", "run": _d(VIL._pos(u), to) > 40.0}
     if ways:
@@ -560,6 +588,16 @@ def _harass_target(tac, st, u, his, engaged, m):
     return None, None
 
 
+def in_gap(g, e):
+    """FORT1f: True when enemy e stands in gap g (at most FORT1F_GAP_DEPTH_M outside its line, at most FORT1F_GAP_SIDE_M
+    beside the opening, any depth inside); FORT1F_FIGHT_ON off: always True (the old 30 m rule alone)."""
+    if not FORT1F_FIGHT_ON:
+        return True
+    r = _sub(VIL._pos(e), g["pt"])
+    return _dot(r, g["out"]) <= FORT1F_GAP_DEPTH_M and abs(_dot(r, g.get("lat") or (-g["out"][1], g["out"][0]))) <= (
+        g.get("width") or 20.0) / 2.0 + FORT1F_GAP_SIDE_M
+
+
 def _riders(tac, st, s, m, his, foes, riders, engaged, rpt, top, used, now):
     """Out through a free gap to the flank, harass, back in through a free gap when threatened, then stay in."""
     out = []
@@ -571,7 +609,7 @@ def _riders(tac, st, s, m, his, foes, riders, engaged, rpt, top, used, now):
                                          "men0": (getattr(tac, "init_men", None) or {}).get(uid) or u.get("men")})
         free_gaps = [g for g in m.gaps if gap_free(m, g, his)]
         if r["st"] is None and not his:   # no enemy known yet: no flank side to pick, wait inside
-            _move(tac, s, out, used, u, "riders %s" % uid, now, rpt, top["pt"])
+            _wait(tac, s, out, used, u, "riders %s" % uid, now, rpt, top["pt"])
             continue
         if r["st"] is None:
             if not m.inside_tol(p, 0.0):
@@ -642,7 +680,7 @@ def _riders(tac, st, s, m, his, foes, riders, engaged, rpt, top, used, now):
                 VIL._group(tac, s, out, used, uid, "riders %s on %s" % (uid, e["id"]), now, task="attack",
                            target=e["id"], on_target_lost="halt", attack_from="rear")
             else:
-                _move(tac, s, out, used, u, "riders %s" % uid, now, rpt, top["pt"])
+                _wait(tac, s, out, used, u, "riders %s" % uid, now, rpt, top["pt"])
     return out, busy
 
 
@@ -726,7 +764,7 @@ def _defend(tac, st, s, m, foes, used, now):
                     s["aside"].add((u["id"], busy[name]))
                     tac.log("FORT1: %s makes way in the %s for %s" % (u["id"], name, busy[name]))
             e = next((e for e in foes if _d(VIL._pos(e), VIL._pos(u)) < cm * 1.4
-                      and _d(VIL._pos(e), g["pt"]) <= VIL.VIL1_FIGHT_M), None)
+                      and _d(VIL._pos(e), g["pt"]) <= VIL.VIL1_FIGHT_M and in_gap(g, e)), None)
             if e is not None:
                 fighting.setdefault(name, []).append(e)
                 VIL._group(tac, s, out, used, u["id"], "hold %s %s fight" % (name, u["id"]), now, task="attack",
@@ -746,27 +784,30 @@ def _defend(tac, st, s, m, foes, used, now):
         sides = sorted(m.sides, key=lambda sd: -_side_threat(tac, his, sd))[:2]
         for u, (spot, sd) in zip(arch, _archer_spots(m, sides, len(arch))):
             VIL._shoot_or_stand(tac, s, out, used, u, spot, _add(spot, sd["out"], 60.0), foes,
-                                "archers %s %s" % (sd["name"], u["id"]), now)
+                                "archers %s %s" % (sd["name"], u["id"]), now, place=_place(u["id"], spot))
     inside = [e for e in foes if m.is_inside(*VIL._pos(e)) and min(_d(VIL._pos(e), g["pt"]) for g in m.gaps)
               > VIL.VIL1_FIGHT_M]
     helped, mi = set(), 0
     for u in [u for u in left if u["id"] not in used]:
         r = _role(tac, u)
         if VIL._is_general(tac, u):
-            VIL._group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(m.plaza),
-                       face=list(top["pt"]), shape="line", run=_d(VIL._pos(u), m.plaza) > 80.0)
+            gpt = GA.step_at(tac, st, u, foes, GA.ring_keep(m.plaza, [x["pt"] for x in m.gaps], inside=m.is_inside)) \
+                or m.plaza   # GA3s: he steps up for rally or inspire, inside the fort, then back to the plaza
+            VIL._group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(gpt),
+                       face=list(top["pt"]), run=_d(VIL._pos(u), gpt) > 80.0,
+                       **(_place(u["id"], gpt) or {"shape": "line"}))
         elif r in VIL.MISSILE_FOOT:
             g = ranked[min(mi % 2, len(ranked) - 1)]
             spot = _add(_add(g["pt"], g["out"], -(FORT1_HOLD_IN_M + FORT1_SECOND_M + 10.0)), g["lat"],
                         (mi // 2) * 15.0)
             mi += 1
             VIL._shoot_or_stand(tac, s, out, used, u, spot, _add(g["pt"], g["out"], 60.0), foes,
-                                "missiles %s %s" % (g["name"], u["id"]), now)
+                                "missiles %s %s" % (g["name"], u["id"]), now, place=_place(u["id"], spot))
         elif r != "artillery":
             e = VIL._nearest(u, inside)
             if e is None:
                 for name, es in fighting.items():
-                    if name not in helped and sum(x["men"] for x in es) > sum(x["men"] for x in plan[name]):
+                    if name not in helped and sum(STR1M.ratio_power(tac, x) for x in es) > sum(STR1M.ratio_power(tac, x) for x in plan[name]):
                         helped.add(name)
                         e = min(es, key=lambda x: _d(VIL._pos(x), VIL._pos(u)))
                         break
@@ -774,7 +815,7 @@ def _defend(tac, st, s, m, foes, used, now):
                 VIL._group(tac, s, out, used, u["id"], "reserve %s on %s" % (u["id"], e["id"]), now, task="attack",
                            target=e["id"], on_target_lost="halt")
             else:
-                _move(tac, s, out, used, u, "reserve %s" % u["id"], now, rpt, top["pt"])
+                _wait(tac, s, out, used, u, "reserve %s" % u["id"], now, rpt, top["pt"])
     return out
 
 

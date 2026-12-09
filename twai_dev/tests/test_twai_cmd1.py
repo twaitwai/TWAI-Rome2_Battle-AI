@@ -109,9 +109,13 @@ check("2 enemies in sectors, routing and hidden listed apart (hidden: counted wi
       S["left"]["enemy"] == ["E1.1"] and S["left"]["routing"] == ["E1.5"] and S["right"]["enemy"] == ["E1.2", "E1.6"]
       and (S["centre"]["enemy"], S["centre"]["hidden"], S["centre"]["enemy_power"]) == HID3 and
       S["right"]["hidden"] == [], S)
-check("3 power and ratio (cost x share)", S["right"]["own_power"] == 505 + 1450 and S["right"]["enemy_power"] == 1350
-      + 1450 and S["right"]["ratio"] == round(1955 / 2800.0, 2), S["right"])
-check("4 ratio classes and their edges", S["left"]["cls"] == "strong" and S["right"]["cls"] == "even" and
+# STR1b 09.12.: stats measure (owner): power is tac.power (stats x men), the old numbers were cost x share
+SC0 = scene(100, kw={"E1.3": {"visible": False}})
+pw = lambda ids: sum(t.power(SC0["by_id"][i]) for i in ids)  # noqa: E731
+check("3 power and ratio (tac.power)", abs(S["right"]["own_power"] - pw(["A1.4", "A1.6"])) <= 1 and
+      abs(S["right"]["enemy_power"] - pw(["E1.2", "E1.6"])) <= 1 and
+      S["right"]["ratio"] == round(pw(["A1.4", "A1.6"]) / pw(["E1.2", "E1.6"]), 2), S["right"])
+check("4 ratio classes and their edges (STR1b 09.12.: left 1.4 on stats, under the 1.5 edge)", S["left"]["cls"] == "even" and S["right"]["cls"] == "even" and
       S["right"]["cls_stable"] == "even" and CMD.ratio_class(0, 0) == "empty" and CMD.ratio_class(100, 0) == "empty"
       and CMD.ratio_class(0, 100) == "weak" and CMD.ratio_class(150, 100) == "strong" and
       CMD.ratio_class(67, 100) == "weak", S)
@@ -130,7 +134,7 @@ m5 = F["cavalry"]["units"]["A1.5"]
 check("9 owner and target from the previous groups (first group wins)", m5["owner"] == "hammer" and
       m5["target"] == "E1.1" and F["cavalry"]["units"]["A1.6"]["owner"] == "line", m5)
 check("10 formation summary: sectors, contact, power", F["cavalry"]["sectors"] == ["left", "right"] and
-      F["cavalry"]["contact"] == 1 and F["cavalry"]["power"] == 2025 + 1450 and m5["sector"] == "left", F["cavalry"])
+      F["cavalry"]["contact"] == 1 and abs(F["cavalry"]["power"] - pw(["A1.5", "A1.6"])) <= 1 and m5["sector"] == "left", F["cavalry"])
 
 print("--- log, hysteresis and losses")
 first = cmd(logs)
@@ -147,35 +151,36 @@ def at(k, men4=291, men6=100):
 new = at(101)
 check("12 no line within 15 s while nothing changes", new == [], new)
 check("13 losses in the window", t.board["sectors"]["right"]["lost"] == 9, t.board["sectors"]["right"])
-new = at(102, 200) + at(103, 200)
+WEAK = 80   # STR1b 09.12.: stats measure (owner): A1.4 at 80 men puts right weak (0.63); 200 men stay even (0.77)
+new = at(102, WEAK) + at(103, WEAK)
 raw103, st103 = t.board["sectors"]["right"]["cls"], t.board["sectors"]["right"]["cls_stable"]
 new += at(104)
 check("14 hysteresis: a 2 s flip to weak gives no line and keeps cls_stable", new == [] and raw103 == "weak" and
       st103 == "even" and t.board["sectors"]["right"]["cls_stable"] == "even", (new, raw103, st103))
 new = []
 for k in range(105, 111):
-    new += at(k, 200)
+    new += at(k, WEAK)
 if VI.VIS1_ON:   # VIS1: E1.3, hidden at tick 100 and never seen before, appears at 101: the centre line is new
     new = [x for x in new if not x.startswith("CMD1: centre") or not x.endswith("(was empty)")]
 check("15 hysteresis: weak held 5 s gives one line at once", len(new) == 1 and new[0].startswith("CMD1: right") and
       " weak, " in new[0] and new[0].endswith("(was even)") and t.board["sectors"]["right"]["cls_stable"] == "weak",
       new)
 for k in range(111, 115):
-    at(k, 200)
-new115 = at(115, 200)
+    at(k, WEAK)
+new115 = at(115, WEAK)
 for k in range(116, 130):
-    at(k, 200, 0 if k >= 116 else 100)
-new130 = at(130, 200, 0)
+    at(k, WEAK, 0 if k >= 116 else 100)
+new130 = at(130, WEAK, 0)
 check("16 sector lines every 15 s, formation lines every 30 s", len(new115) == 3 and len(new130) == 3 + 5 and
       all(" own " in l for l in new115), (new115, new130))
 for k in range(131, 150):
-    at(k, 200, 0)
+    at(k, WEAK, 0)
 lt = len(logs)
-new = at(150, 200, 100) + at(151, 200, 100)
+new = at(150, WEAK, 100) + at(151, WEAK, 100)
 check("17 a membership change logs that formation at once", new == [l for l in cmd(logs[lt:])] and len(new) == 1 and
       new[0].startswith("CMD1: cavalry 2 [A1.5"), new)
 for k in range(152, 190):
-    at(k, 200, 100)
+    at(k, WEAK, 100)
 check("18 losses leave the 30 s window", t.board["sectors"]["right"]["lost"] == 0, t.board["sectors"]["right"])
 
 print("--- gates, errors, extension points")

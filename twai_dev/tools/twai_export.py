@@ -23,7 +23,7 @@ import tempfile
 # ---- what stays private (paths relative to the repo root, "/" separators) ----
 EXCLUDE_DIRS = [
     "twai_dev/archive/",                 # old code, old handovers, backups
-    "twai_dev/sitzungen/",               # game test session logs
+    "twai_dev/sessions/",               # game test session logs
     "_to_delete/",                       # cleanup trash
     "twai_mod/pack/",                    # pack copy (game mod data)
     "twai_mod/code/fatigue_probe_out/",  # memory dumps of the game process

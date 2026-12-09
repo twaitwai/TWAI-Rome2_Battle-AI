@@ -1,12 +1,27 @@
 """twai_rearguard.py - RG1 (owner 16.11., session 20261116_193837 20:09-20:10): rear cover of the street blockades in
 the siege defence (E1.1 rode behind the passage A1.2 and the gate block A1.4, both held in melee, and broke them).
 A intruder: a free enemy inside behind a blockade (rear arc of a blockade unit, or by street closer to the square).
-B foot: the nearest free spear (the general last) blocks the street to the blockade's rear, faces it, phalanx on (PH1).
+B foot: the nearest free spear blocks the street to the blockade's rear, faces it, phalanx on (PH1). Never the general
+(fix 07.12., critic L4, owner rule general.7; before: "the general last"; switch RG_NO_GENERAL_ON).
 C missiles in range shoot it (fire at will). D cavalry: blockade attackers first (prio); a cavalry or general intruder
 only by a street way into its rear, the SN5a gate passes it only from its rear or flank (rear_ok); else it lurks.
 E a free second blockade unit turns to the intruder. F open rear: a rear guard on the knot and a briefing line (brief).
-Hooks: twai_tactics.siege_finish and briefing, twai_phalanx.want (held_by), twai_cavdefence. Switch RG_ON."""
+Hooks: twai_tactics.siege_finish and briefing, twai_phalanx.want (held_by), twai_cavdefence. Switch RG_ON.
+Fix 07.12. (critic M4, cty1b S3/S6/S8: halt and fall back alternated, the phalanx toggled): B and E never take a unit
+the walls-lost fall back moves (Z13z9 "Fall back <uid>", city.7 by SG1, and SHR1's "SG1 mouth <uid>" holders). By the
+claim order (twai_arbclaim.CLASSES) the fall back is a plan task (prio 70) and RG1 a safety reflex (prio 60): the fall
+back wins. Switch RG_FB_YIELD_ON.
+RG1 fix 09.12. (owner decision 09.12.): also in the village defence (switch RG1_VIL_ON): twai_vilcity.finish lends the
+village model and its roles (the VIL1 gap holders "block" or the VIL4e square entry holders "square" are the
+blockades, one per post: gap or entry); an enemy at or through any gap (twai_vilcity.View.is_inside) counts, there is no
+gate.
+RG1 fix 09.12. (switch RG_DOWN_ON, game test 20261209_010139: E1.12 came down a tower inside about 01:30:40, RG1 met it
+at 01:33:59 when it was by street closer to the square than the blockade): an enemy seen on the wall (foe_on_wall) at
+most RG_DOWN_S before it stands on the ground inside is an intruder at once when a blockade unit is within RG_NEAR_M
+(not when he stands within RG_REAR_M in front of one); the episode goes on while he stays that near. Log "came down"."""
 import math
+import sys
+
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 import twai_cavapproach as CA
@@ -14,6 +29,7 @@ import twai_cavdefence as CD
 import twai_cavroute as CR
 import twai_streetcav as SC
 import twai_streets as STR
+import twai_rearlend as RGL   # RGL1: a quiet blockade holder is lent when no free spear is there
 
 RG_ON = True              # switch RG1. EXCEPTION (owner 16.11.): on by default for his next game test G-RG1
 RG_REAR_M = 80.0          # an enemy this near a blockade unit and more than RG_REAR_DEG off its front is behind it
@@ -31,6 +47,14 @@ RG_ARRIVE_M = 20.0        # a rider passed a knot of its rear ride this near
 RG_RIDE_S = 90            # a rear ride ends after this long
 RG_REPLAN_S = 4           # ... and its street way is planned anew this often (the intruder moves)
 RG_HELD_S = 2             # PH1 keeps the phalanx on this long after the last rear guard halt
+RG_FB_YIELD_ON = True     # critic M4 fix 07.12.: B and E leave the units of the walls-lost fall back alone
+RG1_VIL_ON = True         # RG1 fix 09.12.: rear cover of the village blockades (hook twai_vilcity.finish)
+RG_DOWN_ON = True         # RG1 fix 09.12. (game test 20261209_010139): an enemy that came down from the wall counts at once
+RG_DOWN_S = 30            # guessed: seen on the wall at most this many seconds before it stands on the ground inside
+RG_CLS = "safety"         # M4: RG1's place in the claim order (twai_arbclaim.CLASSES): a reflex that covers a rear
+FB_PREFIX = (("Fall back ", "task"), ("SG1 mouth ", "task"),   # M4: Z13z9 fall back (city.7 by SG1), SHR1 mouths
+             ("Rearguard ", "task"))   # critic round 2 M2 fix 07.12.: the fall back's own rearguard (Z13z9) too
+RG_NO_GENERAL_ON = True   # critic L4 fix 07.12.: the general is never a street blocker (owner rule general.7)
 BLOCK_ROLES = ("block", "choke", "square")
 NOT_ROLES = BLOCK_ROLES + ("wall", "artillery", "game_ai", "inner_missile", "cav")
 KIND = ("enemy general", "enemy cavalry", "enemy foot")
@@ -75,12 +99,27 @@ def blockades(tac, st):
         if r in BLOCK_ROLES or (fr is not None and not fr[2] and r not in NOT_ROLES + ("general",)
                                 and dist(pos(u), fr[0]) <= RG_GROUP_M):
             us.append(u)
+    vil = _vil(tac)   # RG1 fix 09.12.: in a village one blockade per post (gap or square entry), not per knot
     for u in sorted(us, key=lambda x: x["id"]):
         k = STR.locate(c, pos(u))
-        g = next((g for g in out if any(dist(pos(u), pos(v)) <= RG_GROUP_M or (k and k == STR.locate(c, pos(v)))
-                                        for v in g)), None)
+        if vil:
+            g = next((g for g in out if _post(tac, g[0]) == _post(tac, u)), None)
+        else:
+            g = next((g for g in out if any(dist(pos(u), pos(v)) <= RG_GROUP_M or (k and k == STR.locate(c, pos(v)))
+                                            for v in g)), None)
         out.append([u]) if g is None else g.append(u)
     return out
+
+
+def _vil(tac):
+    m = sys.modules.get("twai_vilcity")
+    return bool(m and m.inside(tac))
+
+
+def _post(tac, u):
+    """RG1 fix 09.12.: the village post of a holder (its role and gap or entry; the square entries all touch the square
+    knot, so the knot would make one blockade of holders on different streets)."""
+    return (getattr(tac, "siege_roles", None) or {}).get(u["id"])
 
 
 def net_d(tac, p):
@@ -107,13 +146,50 @@ def behind(tac, e, blocks):
     return best
 
 
+def _wall_seen(tac, st, m, now):
+    """RG1 fix 09.12.: {enemy id: last tick seen on the wall (Tactician.foe_on_wall)}, city only, kept in tac._rg."""
+    up = m.setdefault("up", {})
+    if not RG_DOWN_ON or _vil(tac):
+        return up
+    for e in st.get("units") or ():
+        if e.get("side") == "E" and e.get("kind") != "ship" and SC._alive(e):
+            try:
+                if tac.foe_on_wall(e) is True:
+                    up[e["id"]] = now
+            except Exception:  # noqa
+                pass
+    return up
+
+
+def down(tac, e, blocks):
+    """RG1 fix 09.12.: (nearest blockade unit, metres) within RG_NEAR_M of an enemy that came down from the wall, else
+    None; None when he stands within RG_REAR_M in the front half of a blockade unit (that block meets him itself)."""
+    mem = [u for b in blocks for u in b]
+    for u in mem:
+        g = CR.off_front(u, pos(e))
+        if dist(pos(u), pos(e)) <= RG_REAR_M and g is not None and g <= 90.0:
+            return None
+    c = [(u, dist(pos(u), pos(e))) for u in mem if dist(pos(u), pos(e)) <= RG_NEAR_M]
+    return min(c, key=lambda x: (x[1], x[0]["id"])) if c else None
+
+
 def scan(tac, st, blocks, own):
     """A: the intruder episodes {enemy id: {"b", "d", "since", "seen", ...}}, sorted by priority."""
     m, now, by = _mem(tac), st["tick"], st["by_id"]
     ep = m["ep"]
+    up = _wall_seen(tac, st, m, now)   # RG1 fix 09.12.: enemies on the wall (tower decks, stairs) by tick
     for e in SC.live(tac, st):
         old = ep.get(e["id"])
         hit = None if old is None and held_front(tac, own, e) else behind(tac, e, blocks)
+        if RG_DOWN_ON and hit is None and old is None and now - up.get(e["id"], -1e9) <= RG_DOWN_S \
+                and not held_front(tac, own, e):
+            hit = down(tac, e, blocks)   # RG1 fix 09.12.: he came down from the wall: an intruder at once
+            if hit is not None:
+                tac.log(LBL + "%s came down from the wall inside, %.0f m from the blockade %s" % (
+                    e["id"], hit[1], hit[0]["id"]))
+                hit = (hit[0], hit[1], True)
+        elif RG_DOWN_ON and hit is None and old is not None and old.get("down"):
+            hit = down(tac, e, blocks)   # the episode of a descended enemy goes on while he stays near a blockade
         if hit is None:
             continue
         if old is None:
@@ -123,6 +199,8 @@ def scan(tac, st, blocks, own):
                 e["id"], "enemy general, cavalry" if k == 0 and SC.is_foe_cav(tac, e) else KIND[k][6:] if k else KIND[0],
                 hit[0]["x"], hit[0]["z"], hit[1], hit[0]["id"]))
         old.update(seen=now, b=hit[0]["id"], d=hit[1])
+        if len(hit) > 2:
+            old["down"] = True
     for eid in list(ep):
         if by.get(eid) is None or not SC._alive(by[eid]) or now - ep[eid]["seen"] > RG_CLEAR_S:
             ep.pop(eid)
@@ -134,16 +212,25 @@ def free_foot(tac, st, u, foes, skip):
     """B, F: a spear or pike unit on the ground, not in melee, not holding a blockade, no directive, no other job."""
     d = (tac.db.get(u["type"]) if u.get("type") is not None else None) or {}
     if u["id"] in skip or u.get("kind") in ("cav", "ship") or not _ground(tac, u) or not (
-            tac.eff_role(u) in ("spear_inf", "pike_inf") or d.get("spear")):
-        return False
+            tac.eff_role(u) in ("spear_inf", "pike_inf") or d.get("spear") or _cw(tac, "rear_melee", u)):
+        return False   # SG1 fix 08.12. (3): in the walled city any melee foot (twai_citywall2.rear_melee)
     if _role(tac, u) in NOT_ROLES or any(u["id"] in (getattr(tac, k, None) or ()) for k in ("withdrawn", "hands_off")):
         return False
     d = (getattr(tac, "directives", None) or {}).get(u["id"])
     return not (d and len(d) > 1 and d[1] is not None and d[1] >= st["tick"]) and not _melee(u, foes)
 
 
+def _cw(tac, fn, *a):
+    """SG1 fix 08.12. (3) hook: twai_citywall2.<fn>(tac, *a) when that module is loaded (no import cycle), else None."""
+    cw = sys.modules.get("twai_citywall2")
+    return getattr(cw, fn)(tac, *a) if cw is not None else None
+
+
 def _pick(tac, st, own, foes, skip, pt, gen_ok):
     c = [u for u in own if free_foot(tac, st, u, foes, skip) and (gen_ok or not tac.is_general(u))]
+    best = _cw(tac, "rear_pick", st, c, pt) if c else None   # SG1 fix 08.12. (3): city.4 class order
+    if best is not None:
+        return best
     return min(c, key=lambda u: (dist(pos(u), pt), u["id"])) if c else None
 
 
@@ -178,14 +265,14 @@ def _say(tac, v, key, text):
         tac.log(LBL + text)
 
 
-def foot(tac, st, m, e, v, blocks, own, foes, taken, out):
-    """B and E for one intruder."""
+def foot(tac, st, m, e, v, blocks, own, foes, taken, out, yf=frozenset()):
+    """B and E for one intruder. yf (M4): units the fall back moves, never taken."""
     now, by = st["tick"], st["by_id"]
     B = next((g for g in blocks if any(x["id"] == v["b"] for x in g)), [by[v["b"]]] if v["b"] in by else [])
     if not B:
         return
     b = min(B, key=lambda x: dist(pos(x), pos(e)))            # the rearmost blockade unit seen from the intruder
-    fr = [x for x in B if not _melee(x, foes) and x["id"] not in taken] if len(B) >= 2 else []
+    fr = [x for x in B if not _melee(x, foes) and x["id"] not in taken and x["id"] not in yf] if len(B) >= 2 else []
     if fr:                                                    # E: a free second unit turns to the intruder
         t = min(fr, key=lambda x: dist(pos(x), pos(e)))
         out[t["id"]] = _hold(m, t["id"], e["id"], pos(e), now)
@@ -193,10 +280,14 @@ def foot(tac, st, m, e, v, blocks, own, foes, taken, out):
         _say(tac, v, ("turn", t["id"]), "%s (second unit of the blockade) turns to %s, phalanx on" % (t["id"], e["id"]))
     j = m["job"].get(e["id"])
     u = by.get(j) if j else None
-    skip = taken | {x["id"] for g in blocks for x in g}
+    skip = taken | {x["id"] for g in blocks for x in g} | set(yf)
     pt = rear_point(tac, b, e)
-    if u is None or not SC._alive(u) or not (_melee(u, foes) or free_foot(tac, st, u, foes, skip - {u["id"]})):
-        u = _pick(tac, st, own, foes, skip, pt, False) or _pick(tac, st, own, foes, skip, pt, True)
+    if u is None or not SC._alive(u) or u["id"] in yf or (RG_NO_GENERAL_ON and tac.is_general(u)) or not (
+            _melee(u, foes) or free_foot(tac, st, u, foes, skip - {u["id"]})
+            or (RGL.RGL1_ON and RGL.keeps(tac, st, u, e, foes))):
+        u = _pick(tac, st, own, foes, skip, pt, False) or (RGL.pick(tac, st, e, B, own, foes, taken | set(yf), pt)
+                                                           if RGL.RGL1_ON else None) or _pick(tac, st, own, foes, skip, pt,
+                                                                                              not RG_NO_GENERAL_ON)
         if u is None:
             return _say(tac, v, "none", "no free spear or pike unit to block the way of %s" % e["id"])
         m["job"][e["id"]] = u["id"]
@@ -205,6 +296,8 @@ def foot(tac, st, m, e, v, blocks, own, foes, taken, out):
     uid = u["id"]
     if _melee(u, [f for f in foes if f["id"] != e["id"]]):
         return                                                # fights another enemy: NR1 keeps it there
+    if RGL.RGL1_ON and RGL.strike(tac, st, u, e, own, out):   # RGL1: a lent holder attacks the intruder
+        return taken.add(uid)
     hy = 20.0 if now - m["held"].get(uid, (None, -99))[1] <= SPD.window(tac, RG_HELD_S) else 0.0   # braced: stays braced (no flip)
     if dist(pos(e), pos(b)) <= RG_HIT_M and not tac.is_general(u):
         out[uid] = _g(uid, "attack", target=e["id"], run=True, on_target_lost="halt")
@@ -338,7 +431,13 @@ def guards(tac, st, m, foes, taken, out):
     by, now = st["by_id"], st["tick"]
     for uid, (eid, pt, face, n) in sorted(m["guard"].items()):
         u = by.get(uid)
-        if uid in taken or u is None or not SC._alive(u) or _melee(u, foes):
+        if uid in taken or u is None or not SC._alive(u):
+            continue
+        if _melee(u, foes):
+            if _vil(tac):   # RG1 fix 09.12.: a village guard fights where it stands as rear guard (no owner flip with VIL1)
+                f = min((f for f in foes if f["id"] != uid), key=lambda f: (dist(pos(u), pos(f)), f["id"]))
+                out[uid] = _g(uid, "attack", target=f["id"], on_target_lost="halt")
+                taken.add(uid)
             continue
         out[uid] = _hold(m, uid, eid, face, now) if dist(pos(u), pt) <= RG_SET_M else _g(
             uid, "move", to=[pt[0], pt[1]], shape="line", face=[face[0], face[1]], run=True)
@@ -351,7 +450,7 @@ def groups(tac, st, foes, groups, used):
     if not RG_ON or getattr(tac, "city", None) is None:
         return groups
     try:
-        mine = _step(tac, st, [e for e in foes if SC._alive(e)])
+        mine = _step(tac, st, [e for e in foes if SC._alive(e)], yields(groups))   # M4: the fall back wins
     except Exception as ex:                    # never break the siege defence
         tac.log(LBL + "error %r, old orders" % (ex,))
         return groups
@@ -362,14 +461,30 @@ def groups(tac, st, foes, groups, used):
     return [g for g in out if g["units"]] + [mine[k] for k in sorted(mine)]
 
 
-def _step(tac, st, foes):
+def yields(groups):
+    """M4: ids of the units whose group outranks RG1 in the claim order (twai_arbclaim.CLASSES): the walls-lost fall
+    back and SHR1's mouth holders (FB_PREFIX). Empty with RG_FB_YIELD_ON off. Never raises."""
+    if not RG_FB_YIELD_ON:
+        return set()
+    try:
+        import twai_arbclaim as ACL
+        mine = ACL.CLASSES[RG_CLS][0]
+        return {x for g in groups or () for pre, cls in FB_PREFIX if str(g.get("name") or "").startswith(pre)
+                and ACL.CLASSES[cls][0] > mine for x in g.get("units") or ()}
+    except Exception:  # noqa
+        return set()
+
+
+def _step(tac, st, foes, yf=frozenset()):
     m, own, out, taken = _mem(tac), tac.own(st), {}, set()
     blocks = blockades(tac, st)
     act = scan(tac, st, blocks, own)
     m["hot"] = {x["id"] for _e, v in act for g in blocks if any(y["id"] == v["b"] for y in g) for x in g}
     open_rear(tac, st, blocks, own, foes)
     for e, v in act:
-        foot(tac, st, m, e, v, blocks, own, foes, taken, out)
+        foot(tac, st, m, e, v, blocks, own, foes, taken, out, yf)
+    if RGL.RGL1_ON:
+        RGL.tidy(tac, st)                                     # RGL1: loans whose RG1 job ended go back
     for e, v in act:
         missiles(tac, st, v, e, own, foes, taken, out)
         cavalry(tac, st, m, e, v, own, foes, taken, out)

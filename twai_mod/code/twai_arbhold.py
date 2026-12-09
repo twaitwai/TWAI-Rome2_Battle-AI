@@ -89,6 +89,11 @@ def apply(tac, st, groups, foes):
     if not MX2_ON:
         return
     try:
+        if _mod("twai_commit").replaces(st):
+            return   # ARB7b live: the commitment in ARB5's slot replaces this hold (twai_commit.py)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         if _field(tac):
             _apply(tac, st, groups, foes)
     except Exception as e:  # noqa: BLE001

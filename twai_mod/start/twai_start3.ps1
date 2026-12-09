@@ -80,13 +80,15 @@ if (-not $level) {
         $backend = "rules"
     }
     Write-Host "Difficulty:"
-    Write-Host "  1  easy     (without Claude, default plan of the tactician only)"
-    Write-Host "  2  normal"
-    Write-Host "  3  hard"
+    Write-Host "  1  standard     (without Claude, default plan of the tactician only)"
+    Write-Host "  2  advisor      (Claude plans)"
+    Write-Host "  3  strategist   (Claude plans and checks more often)"
     $choice = Read-Host "Choice [3]"
     $level = switch ($choice) { "1" { "easy" } "2" { "normal" } default { "hard" } }
 }
-Write-Host "Level: $level, planner: $backend" -ForegroundColor Green
+# Owner 04.12.: the player sees standard / advisor / strategist; $level keeps the internal words for twai_general2.
+$levelName = @{ "easy" = "1 standard"; "normal" = "2 advisor"; "hard" = "3 strategist" }[$level]
+Write-Host "Level: $levelName, planner: $backend" -ForegroundColor Green
 
 Write-Host "Pre-check ..."
 # INST1: the short Claude test question only on levels 2 and 3. Level 1 shows no Claude lines.
@@ -98,6 +100,9 @@ if (Test-Path $upd) {
     & $py @pyPre $upd --root (Split-Path $mod -Parent) --game "$game"
     if ($LASTEXITCODE -eq 3) { Read-Host "Press Enter to exit"; exit 0 }
 }
+# PACK2 fix 08.12.: the TWAI pack is built from this PC's game files; rebuilt when the game or the TWAI Lua changed
+$packLocal = Join-Path $PSScriptRoot "twai_packlocal.py"
+if (Test-Path $packLocal) { & $py @pyPre $packLocal check --game "$game" }
 $weiter = Read-Host "Continue? [Y/n]"
 if ($weiter -eq "n") { exit 0 }
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -105,9 +110,9 @@ $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 $twaiRoot = Split-Path $mod -Parent
 # Logs of the previous session are moved to <twai folder>\twai_dev\archive\twai_alt\<start time> (they are the logs of the session BEFORE this start)
 $alt = Join-Path $twaiRoot ("twai_dev\archive\twai_alt\" + $stamp)
-# Session copy: at the end of the session logs and interface files are copied to <twai folder>\twai_dev\sitzungen\<start time>,
+# Session copy: at the end of the session logs and interface files are copied to <twai folder>\twai_dev\sessions\<start time>,
 # so that everything is in the twai folder
-$sitzung = Join-Path $twaiRoot ("twai_dev\sitzungen\" + $stamp)
+$sitzung = Join-Path $twaiRoot ("twai_dev\sessions\" + $stamp)
 # XDIR1: twai_dir.txt names the exchange folder from twai_dir.txt (empty when the switch is off)
 $xdirPy = Join-Path $code "twai_xdir.py"
 $xdir = ""
@@ -116,7 +121,7 @@ $logDirs = @($game)
 if (-not $xdir) { Write-Host "No twai_dir.txt written: TWAI uses the game folder only." -ForegroundColor Yellow }
 if ($xdir -and (Test-Path $xdir)) { $logDirs += $xdir }
 foreach ($ld in $logDirs) {
-    foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_fehlerbericht.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
+    foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_error_report.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
         $src = Join-Path $ld $f
         if (Test-Path $src) {
             $dst = $alt
@@ -178,12 +183,16 @@ if ($p) {
 foreach ($proc in $gen, $ter, $ovl) { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } }
 Get-CimInstance Win32_Process -Filter "Name like 'claude%'" -ErrorAction SilentlyContinue |
     Where-Object { $gen -and $_.ParentProcessId -eq $gen.Id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-& $py @pyPre "$code\twai_diag.py" report --dir "$xd" | Out-Null
-$bericht = Join-Path $xd "twai_fehlerbericht.txt"
-if (Test-Path $bericht) { Start-Process notepad $bericht }
+# REP1 (owner 05.12.): the closing error report only in the owner's working copy (twai_dev\docs is never released)
+$devCopy = Test-Path (Join-Path $twaiRoot "twai_dev\docs\STAND.md")
+$bericht = Join-Path $xd "twai_error_report.txt"
+if ($devCopy) {
+    & $py @pyPre "$code\twai_diag.py" report --dir "$xd" | Out-Null
+    if (Test-Path $bericht) { Start-Process notepad $bericht }
+}
 # copy of the session into the twai folder (after the error report so that it is included)
 $kopiert = 0
-foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_fehlerbericht.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_naval_log.txt", "twai_prebattle.txt", "twai_state.txt", "twai_orders.txt", "twai_fight.txt", "twai_stadt_ziele.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
+foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_terrain_log.txt", "twai_overlay_log.txt", "twai_error_report.txt", "twai_plans_log.txt", "twai_probe_log.txt", "twai_naval_log.txt", "twai_prebattle.txt", "twai_state.txt", "twai_orders.txt", "twai_fight.txt", "twai_stadt_ziele.txt", "twai_record_log.txt", "twai_trace_log.txt", "twai_heights_log.txt") {
     $src = Join-Path $xd $f
     if (Test-Path $src) {
         New-Item -ItemType Directory -Force $sitzung | Out-Null
@@ -191,7 +200,7 @@ foreach ($f in "twai_log.txt", "twai_errors.txt", "twai_general_log.txt", "twai_
         $kopiert++
     }
 }
-Write-Host "Finished. Error report: $bericht"
+if ($devCopy) { Write-Host "Finished. Error report: $bericht" } else { Write-Host "Finished." }
 Write-Host "Session copy ($kopiert files): $sitzung"
 # END1: the window closes by itself after a countdown; a key keeps it open
 $keep = $false

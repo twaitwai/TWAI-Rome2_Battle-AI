@@ -22,6 +22,8 @@ INST1_ON = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE = os.path.join(os.path.dirname(HERE), "code")
+# Internal level words (stdout of "level", general2 --level). Owner 04.12.: the player sees 1 standard, 2 advisor,
+# 3 strategist in MENU and in twai_start3.ps1; the internal words stay so old scripts keep working.
 LEVELS = {"1": "easy", "2": "normal", "3": "hard"}
 DEFAULT_CHOICE = "3"
 READY = ("in", "unknown")
@@ -31,10 +33,10 @@ STEAM_KEYS = (("HKEY_CURRENT_USER", r"Software\Valve\Steam", "SteamPath"),
 
 MSG = {
     "missing": [
-        "DE: Claude Code ist nicht installiert. TWAI spielt jetzt auf Stufe 1 (leicht, nur Python, ohne Claude).",
+        "DE: Claude Code ist nicht installiert. TWAI spielt jetzt auf Stufe 1 (standard, nur Python, ohne Claude).",
         "    Stufe 2 und 3 brauchen Claude Code und ein bezahltes Claude-Abo (Pro oder Max). Dafuer spaeter",
         "    '1 Install TWAI.bat' doppelklicken: es installiert Claude Code und hilft beim Einloggen.",
-        "EN: Claude Code is not installed. TWAI plays level 1 now (easy, Python only, without Claude).",
+        "EN: Claude Code is not installed. TWAI plays level 1 now (standard, Python only, without Claude).",
         "    Levels 2 and 3 need Claude Code and a paid Claude plan (Pro or Max). For them, double click",
         "    '1 Install TWAI.bat' later: it installs Claude Code and helps you log in."],
     "out": [
@@ -52,9 +54,9 @@ MSG = {
         "EN: Claude Code is ready. If Claude does not answer in the battle, TWAI carries on alone like on level 1."],
 }
 MENU = ["Difficulty / Stufe:",
-        "  1  easy / leicht     (without Claude, the tactician alone / ohne Claude, nur Python)",
-        "  2  normal            (Claude plans / Claude plant)",
-        "  3  hard / schwer     (Claude plans and checks more often / Claude plant und prueft oefter)"]
+        "  1  standard     (without Claude, the tactician alone / ohne Claude, nur Python)",
+        "  2  advisor      (Claude plans / Claude plant)",
+        "  3  strategist   (Claude plans and checks more often / Claude plant und prueft oefter)"]
 
 
 # ---------------------------------------------------------------- 1. Claude check (no prompt, no tokens)

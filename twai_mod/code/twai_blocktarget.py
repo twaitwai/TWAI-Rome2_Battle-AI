@@ -26,6 +26,17 @@ in front of its own slot, A1.3 walked onto A1.2): no pair beyond the lane (|slot
 + BA2B_LANE_M); a spare joins an enemy only when its holder is losing (twai_oneside.holder_losing, the H4 test) or no
 own unit holds it; in `pr1` the member already touching a shared enemy keeps it, a spare joins it only beside a losing
 holder.
+BA2c (switch BA2C_ON, fix 05.12.2026, game test 20261205_130221: WS1b braced A1.6 against E1.6 28 m beside its slot
+while BA2 gave it E1.4 straight ahead; the straight attack walked it 20 m sideways, a 22 m gap opened beside the pike):
+`walks_off` says when a block member attacking an enemy head on (its centre walks onto the enemy's lateral place)
+leaves the block's front: its centre more than BA2_MARGIN_M beyond the block frontage, or, for an enemy that is not its
+BA2 slot target, an edge gap to a block neighbour's slot more than BA2C_TOL_M above the wall gap or as far into it.
+BA2 pairs and spares keep the frontage rule (`_off`). WS1b (twai_brace: no new brace; a latched brace stays until
+impact), PR1b's front foe and `pr1` (a PR1 pair goes to the free BA2 target, else it is dropped: the member holds its
+slot as the block's flank) ask it. Riders never walk off (A2b: the brace against riders wins). A member within CONTACT
+of its enemy (its melee, A3/A4) or braced keeps its target. No fresh BA2 map for the member: no change. Log
+"BA2c: A1.6 does not take E1.6 (WS1b brace): it would walk 36 m off its slot (gap 38 m to A1.2), it holds its slot as
+the block's flank", once per member, enemy and site.
 Log "BA2:" only when the assignment changes. Never raises. Switch BA2_ON.
 """
 import twai_linekeep as LK
@@ -37,6 +48,9 @@ BA2_KEEP_M = 8.0          # guessed: last tick's target counts as this much near
 BA2_HELD_S = 3            # an assignment this old (ticks) still keeps H2 off the member
 BA2B_ON = True            # OS1 (owner 30.11.): lane cap, a spare joins only a losing holder, the touching member keeps
 BA2B_LANE_M = 5.0         # chosen by us (brief): a pair may lie this far beyond the touching lane of slot and enemy
+BA2C_ON = True            # fix 05.12.2026 (game test 20261205_130221): no block member walks off the block's front
+BA2C_TOL_M = 8.0          # guessed, owner to tune: an attack may open the edge gap to a block neighbour by this much
+                          # (2 m wall gap + 8 = 10 m, SKV1_GAP_M: from 10 m between two edges it is a gap)
 
 
 def _now(st):
@@ -110,6 +124,9 @@ def _assign(tac, st, block, slot_lat, foes, s_line, eng, a, fwd, lat):
     lo = min(slot_lat[u["id"]] - LK.width(u) / 2.0 for u in units)
     hi = max(slot_lat[u["id"]] + LK.width(u) / 2.0 for u in units)
     ahead = _front(foes, lat_of, prog, lo, hi, s_line, eng, LK.T().CONTACT)
+    m["geo"] = {"a": (float(a[0]), float(a[1])), "lat": (float(lat[0]), float(lat[1])), "lo": lo, "hi": hi,
+                "slot": {u["id"]: float(slot_lat[u["id"]]) for u in units}, "w": {u["id"]: LK.width(u) for u in units},
+                "order": [u["id"] for u in units]}   # BA2c: the block's slot frame of this tick
     m["tick"] = now
     if not ahead:
         m["map"] = {}
@@ -131,6 +148,11 @@ def _assign(tac, st, block, slot_lat, foes, s_line, eng, a, fwd, lat):
 
     lane = (lambda u, e: abs(slot_lat[u["id"]] - lat_of(e)) <= (LK.width(u) + LK.width(e)) / 2.0   # noqa: E731
             + BA2B_LANE_M) if BA2B_ON else None   # BA2b: no pair beyond the lane
+    wd, order = {u["id"]: LK.width(u) for u in units}, [u["id"] for u in units]
+    inside = (lambda u, e: LK.is_cav_u(tac, e) or not _off(u["id"], lat_of(e), slot_lat, wd, order, lo, hi,   # noqa
+                                                           True)) if BA2C_ON else (lambda u, e: True)
+    if BA2C_ON:   # BA2c: no pair that walks the member off the block's front (frontage, gap to a neighbour)
+        lane = (lambda u, e, f=lane: (f is None or f(u, e)) and inside(u, e))   # noqa: E731
     pairs = _match(units, [e for e in ahead if e["id"] not in held], cost, lane)
     taken = dict(held)
     taken.update({e["id"]: uid for uid, e in pairs.items()})
@@ -139,7 +161,7 @@ def _assign(tac, st, block, slot_lat, foes, s_line, eng, a, fwd, lat):
         if u["id"] in pairs:
             continue
         sl, wu = slot_lat[u["id"]], LK.width(u)
-        lap = [e for e in ahead if abs(lat_of(e) - sl) <= (wu + LK.width(e)) / 2.0]
+        lap = [e for e in ahead if abs(lat_of(e) - sl) <= (wu + LK.width(e)) / 2.0 and inside(u, e)]
         if lap:   # every enemy in front is bound: join the one overlapping its own slot, beside its holder
             e = min(lap, key=lambda f: (abs(lat_of(f) - sl), f["id"]))
             hu = _holder(tac, st, e, taken.get(e["id"]), others) if BA2B_ON else None
@@ -205,6 +227,7 @@ def pr1(tac, st, attack, live):
         if not BA2_ON or not m or m.get("tick") != _now(st) or not m.get("map"):
             return attack
         mp, held = m["map"], m.get("held") or {}   # mp in slot order (left to right)
+        attack = _no_walk(tac, st, attack, live, mp) if BA2C_ON else attack   # BA2c: no pair off the block's front
         on = {}
         for uid in mp:
             if uid in attack:
@@ -261,3 +284,119 @@ def held(tac, uid, now):
         return 0 <= (now or 0) - (m.get("tick") or 0) <= BA2_HELD_S
     except Exception:  # noqa
         return False
+
+
+def _off(uid, le, slot, w, order, lo, hi, own):
+    """BA2c geometry: why member uid with its centre on lateral le leaves the block's front, else "". slot, w, order:
+    the block's slot frame; own: le is its BA2 slot target, the enemy in front of its own slot (frontage only: BA2b's
+    lane and the owner's one-to-one rule of 23.11. already place it)."""
+    su, wu = slot[uid], w[uid]
+    out = max(lo - BA2_MARGIN_M - le, le - hi - BA2_MARGIN_M)   # its centre beyond the frontage and the margin
+    if out > 0.0:
+        return "%.0f m off its slot, %.0f m beyond the block frontage and its %.0f m margin" % (abs(le - su), out,
+                                                                                            BA2_MARGIN_M)
+    if own:
+        return ""
+    k = order.index(uid)
+    for n in order[max(0, k - 1):k + 2]:
+        if n == uid:
+            continue
+        side, half = (1.0 if slot[n] > su else -1.0), (wu + w[n]) / 2.0
+        g0, g1 = side * (slot[n] - su) - half, side * (slot[n] - le) - half
+        if g1 > g0 + BA2C_TOL_M:
+            return "%.0f m off its slot (gap %.0f m to %s)" % (abs(le - su), g1, n)
+        if g1 < g0 - BA2C_TOL_M:
+            return "%.0f m off its slot (into %s, overlap %.0f m)" % (abs(le - su), n, -g1)
+    return ""
+
+
+def walks_off(tac, st, uid, e):
+    """BA2c: why block member uid attacking enemy e head on (its centre walks onto e's lateral place) would leave the
+    block's front ("" when it would not): its centre more than BA2_MARGIN_M beyond the block frontage, or, unless e is
+    its BA2 slot target, an edge gap to a block neighbour's slot more than BA2C_TOL_M above the slot gap or as far
+    into the neighbour. Riders never (A2b). No fresh BA2 map with uid: "". Never raises."""
+    try:
+        m = tac.__dict__.get("_ba2")
+        g = (m or {}).get("geo")
+        if not (BA2_ON and BA2C_ON) or e is None or not g or uid not in (m.get("map") or {}) \
+                or uid not in g["slot"] or not 0 <= _now(st) - (m.get("tick") or 0) <= BA2_HELD_S \
+                or LK.is_cav_u(tac, e):
+            return ""
+        le = LK.dot((float(e["x"]) - g["a"][0], float(e["z"]) - g["a"][1]), g["lat"])
+        return _off(uid, le, g["slot"], g["w"], g["order"], g["lo"], g["hi"], m["map"].get(uid) == e["id"])
+    except Exception as ex:  # noqa: BLE001
+        _err_c(tac, ex)
+        return ""
+
+
+def _err_c(tac, ex):
+    """BA2c errors are logged once per battle (walks_off runs per candidate, member and tick)."""
+    m = tac.__dict__.get("_ba2")
+    if m is None or not m.get("err_c"):
+        if m is not None:
+            m["err_c"] = True
+        LK.err(tac, "BA2c", ex)
+
+
+def _latched(tac, uid):
+    """Read only: WS1b holds a brace latch for uid (its last computed tick). Never runs the brace update."""
+    if not getattr(LK._mod("twai_brace"), "WS1B_ON", False):
+        return False
+    return bool(((tac.__dict__.get("_ws1b") or {}).get("lat") or {}).get(uid))
+
+
+def _say_c(tac, uid, e, site, why, then):
+    m = tac.__dict__.get("_ba2")
+    if m is None:
+        return
+    key = "%s %s %s" % (uid, e["id"], site)
+    said = m.setdefault("said_c", {})
+    if key not in said:
+        said[key] = True
+        tac.log("BA2c: %s does not take %s (%s): it would walk %s, %s" % (uid, e["id"], site, why, then))
+
+
+def keep_front(tac, st, uid, foes, site):
+    """BA2c hook (twai_brace): foes without the enemies that would walk block member uid off the block's front
+    (logged once per member, enemy and site). Switch off or no fresh BA2 map: foes unchanged. Never raises."""
+    if not (BA2_ON and BA2C_ON) or not foes:
+        return foes
+    try:
+        out = []
+        for e in foes:
+            why = walks_off(tac, st, uid, e)
+            if why:
+                _say_c(tac, uid, e, site, why, "it holds its slot as the block's flank")
+            else:
+                out.append(e)
+        return out
+    except Exception as ex:  # noqa: BLE001
+        _err_c(tac, ex)
+        return foes
+
+
+def _no_walk(tac, st, attack, live, mp):
+    """BA2c in `pr1`: a member's PR1 pair that walks it off the block goes to its free BA2 slot target, else it is
+    dropped (the member holds its slot as the block's flank). A member within CONTACT of its enemy or braced keeps
+    it."""
+    try:
+        out, by = dict(attack), st.get("by_id") or {}
+        for uid in mp:
+            e = out.get(uid)
+            if e is None or (uid in by and LK.d_(LK.p_(by[uid]), LK.p_(e)) <= LK.T().CONTACT):
+                continue   # its melee (owner A3/A4)
+            why = walks_off(tac, st, uid, e)
+            if not why or _latched(tac, uid):
+                continue   # braced: WS1b keeps its one order until impact (ARB7d)
+            t = mp.get(uid)
+            taken = {x["id"] for k, x in out.items() if k != uid}
+            if t and t != e["id"] and t in live and t not in taken and not walks_off(tac, st, uid, live[t]):
+                out[uid] = live[t]
+                _say_c(tac, uid, e, "PR1 pair", why, "it takes its slot target %s" % t)
+            else:
+                out.pop(uid, None)
+                _say_c(tac, uid, e, "PR1 pair", why, "it holds its slot as the block's flank")
+        return out
+    except Exception as ex:  # noqa: BLE001
+        _err_c(tac, ex)
+        return attack

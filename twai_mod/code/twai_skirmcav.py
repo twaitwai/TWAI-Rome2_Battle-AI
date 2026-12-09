@@ -42,6 +42,10 @@ HOPELESS_PREFIX = "Hopeless cav"   # R2 (twai_hopeless_cav) groups keep their ow
 _cur = None               # the SkirmCav of the running executor (release / active from the tactician side)
 
 
+def _mt():
+    return __import__("twai_missiletarget")   # MTP1: his general a little in the fallback pick
+
+
 def _d(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -91,6 +95,14 @@ def missile_job(u, g, st):
     return TF.PJ1_ON and _role(u, st) == SK1_ROLE
 
 
+def foot_job(u, g, st):
+    """SK2: missile foot in st["sk2_skirm"] (twai_skirmfoot) with ammunition and no charge: an SK1 job like a rider's."""
+    if u.get("kind") == "cav" or u.get("id") not in (st.get("sk2_skirm") or ()):
+        return False
+    a = _ammo(u)
+    return a is not None and a > 0 and not charging(u, g)
+
+
 class SkirmCav:
     """Per executor (one per battle): units in skirmish mode, their fire target and the pending bridge lines."""
 
@@ -134,7 +146,8 @@ class SkirmCav:
             self.off(uid, "contact task", ex)
             return None
         g = (m or {}).get("group") or {}
-        job = missile_job(u, g, st)
+        foot = foot_job(u, g, st)   # SK2 (twai_skirmfoot): missile foot the tactician lets skirmish
+        job = foot or missile_job(u, g, st)
         if uid in self.free:
             if not job:
                 self.free.discard(uid)
@@ -146,6 +159,8 @@ class SkirmCav:
                 a = _ammo(u)
                 if a is not None and a <= 0:
                     self.off(uid, "ammunition spent", ex)
+                elif s.get("foot"):
+                    self.off(uid, "SK2 condition gone", ex)   # SK2: off at once, CMD7b takes the unit back
                 elif str(g.get("name") or "").startswith(HOPELESS_PREFIX):
                     self.on.pop(uid, None)   # R2 keeps the skirmish mode on (its own line): no off line
                 elif charging(u, g):
@@ -165,7 +180,8 @@ class SkirmCav:
         if s is None:
             if "skirmish" not in (st.get("caps") or ()):
                 return None   # the bridge cannot skirmish: the old orders
-            s = self.on[uid] = {"tgt": None, "gtgt": None, "still": now, "p": _p(u), "lose": 0, "armed": False}
+            s = self.on[uid] = {"tgt": None, "gtgt": None, "still": now, "p": _p(u), "lose": 0, "armed": False,
+                                "foot": foot}
             self.out.append("o=%s,skirmish,1" % uid)
             self._say("SK1: %s skirmish on (game skirmish mode), one fire attack follows" % uid, ex)
             ex.status[uid] = "SK1: skirmish mode on"
@@ -214,11 +230,12 @@ class SkirmCav:
             e = by.get(k or "")
             if _foe_ok(e):
                 return e
-        if g.get("on_target_lost") != "nearest":
-            return None
+        if g.get("on_target_lost") != "nearest" and u.get("id") not in (st.get("sk2_skirm") or ()):
+            return None   # SK2 foot: CMD7b and MS1 moves carry no target, the nearest is its fire target
         live = [e for e in foes or () if _foe_ok(e)]
         pool = PK.no_front(u, SPG.no_front(u, live, st) if SPG.SP1_ON else live, st) if live else []
-        return min(pool, key=lambda e: _d(_p(u), _p(e))) if pool else None
+        rng = PN.rng(u, st)
+        return min(pool, key=lambda e: _d(_p(u), _p(e)) - _mt().general_st(u, e, st, rng)) if pool else None   # MTP1
 
     def lines(self, st):
         """Executor.order_lines end: the queued skirmish lines (dead or routing units dropped without a line)."""

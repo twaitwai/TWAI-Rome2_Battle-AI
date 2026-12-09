@@ -16,6 +16,9 @@ import random
 import sys
 
 import twai_tactics as T
+import twai_strength as STR
+STR.STR1_REAL_REF_ON = False   # pin (STR1 fix 09.12.): the scene numbers were measured against the 0.5 fallback reference
+STR.STR1_MODEL_ON = False   # pin (STR1 fix 09.12.): fitted combat model on since 09.12.; the scene numbers were measured with the old GP q (old-rule run: general 17 m)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
@@ -321,17 +324,32 @@ def main():
     # RN1b 02.12.: A1.4 and A1.5 run their last 90 m to the slots (his general could be there first); this old-rule run
     # then changes (the general passes 19 m from an enemy once): pinned off there as well
     import twai_formrun as RNG
+    # SPG1d 06.12.: block spears no longer leave the PKW1 block for his general (owner rule PKW1); his general then
+    # gets nearer in this old-rule run (the general passes 15 m from an enemy once): pinned off there as well
+    import twai_spearsongen as SOGG
+    # CMD7d 06.12.: javelins and slings may throw over own ranks (owner rule); this old-rule run then changes (the
+    # general passes 16 m from an enemy once): pinned off there as well
+    import twai_overranks as OVG
+    # MTY1 07.12.: javelins, slings and bows prefer their target classes (owner rule); this old-rule run then changes
+    # (the general passes 19 m from an enemy once): pinned off there as well
+    import twai_missiletype as MTYG
+    # GRP1 07.12.: the board checks a group move where it goes and what it leaves (owner rule); this old-rule run then
+    # changes (the general passes 15 m from an enemy once): pinned off there as well
+    import twai_grpcheck as GRPG
+    # STR1b 09.12.: all ratios from stats (owner); this old-rule run then changes (the general passes 17 m from an
+    # enemy once): pinned off there. Measured (stats model on): main run general min 15.3 m off, 3.9 m on; all-default
+    # run 1.1 m off, 1.6 m on, general men left 0.78 off, 0.54 on (owner item, the driving ratio is not traced)
     keep = (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
-            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON)
+            MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON)
     GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON = False, False, False, False, False
     OSG.OS1_ON = BTG.BA2B_ON = MLG.PKW2_ON = PHG.PHC1_ON = CXG.CX1_ON = G3G.GEN3R_ON = BRG.BR1_ON = False
-    BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = False
+    BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = SOGG.SPG1D_ON = OVG.CMD7D_ON = MTYG.MTY1_ON = GRPG.GRP1_ON = STR.STR1_GLOBAL_ON = False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
          MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON,
-         RNG.RN1B_ON) = keep
+         RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON) = keep
     if old < 20:
         fails.append("general in melee (min %.0f m)" % old)
     if r["rear_hits"] + r["flank_hits"] == 0:

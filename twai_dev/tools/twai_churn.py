@@ -8,7 +8,7 @@ Reads only twai_trace_log.txt (own units every about 5 s: task note and executor
 - DG1 leaves ("repeat 1"), how many with 0 men lost in their first 4 s, how many ended by a new order within 12 s;
 - PKW1 waits for the pike wall, MK1 keeps (GT2), ARB0 units with 3+ owners in the last summary;
 - the task sources of the doing changes, most frequent first.
-Usage: python twai_dev/tools/twai_churn.py <session folder>   (default: the newest folder in twai_dev/sitzungen)
+Usage: python twai_dev/tools/twai_churn.py <session folder>   (default: the newest folder in twai_dev/sessions)
 Compare the numbers of a session before and after a change (the trace samples about every 5 s, so short flips are
 undercounted the same way in both).
 """
@@ -124,7 +124,9 @@ def main(argv):
     here = os.path.dirname(os.path.abspath(__file__))
     folder = argv[1] if len(argv) > 1 else None
     if folder is None:
-        base = os.path.join(os.path.dirname(here), "sitzungen")
+        base = os.path.join(os.path.dirname(here), "sessions")
+        if not os.path.isdir(base) and os.path.isdir(os.path.join(os.path.dirname(here), "sitzungen")):  # EN1: old folder name
+            base = os.path.join(os.path.dirname(here), "sitzungen")
         dirs = sorted((d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))), reverse=True)
         folder = os.path.join(base, dirs[0])
     print("churn of %s" % folder)

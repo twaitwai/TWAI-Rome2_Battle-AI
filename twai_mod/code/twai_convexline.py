@@ -16,6 +16,9 @@ hook point more_mass() where FLD7 (twai_widenline) lengthens the line instead.
    span stops at our front, beside it he keeps his whole motion round the wing); his power off the front sector is at least FC3_SIDE_SHARE of his power within the horizon, and our free reserve (line 2,
    reserve and riders other than the general, not in contact) has less than FC3_RESERVE_K times that side power. At
    least FC3_RING_MIN own foot units. Held FC3_RING_HOLD_S after the trigger last held.
+   FC3 fix 08.12. (owner: only on a CLEAR encirclement, also with more mass): the ring is checked before the mass gate
+   and needs his units within FC3_CLEAR_M of our foot on FC3_CLEAR_SIDES sides (or rear plus one other side), held
+   FC3_CLEAR_S, and the reserve guard; the side share and the foreseen points no longer trigger it. HED1 and GH4 still force it. A ring tick never calls FLD7.
    The foot (no riders, no missile foot) stands on a circle round the stored centre facing outward, in the order of
    their bearings (no paths cross), radius from the unit widths (at least FC3_RING_MIN_R). A unit in contact is never
    moved, its bearing is kept and the free ones fill the gaps. A PKW1/PHX1 block ("Line 1 pike wall", all members free)
@@ -69,6 +72,10 @@ FC3_SIDE_SHARE = 0.3      # his power off the front at least this share of his p
 FC3_RESERVE_K = 1.0       # our free reserve under this times his side power is too small
 FC3_RING_MIN = 5          # the ring from this many own foot units (2 to 4: FC2)
 FC3_RING_HOLD_S = 15      # the ring stays this long after the trigger last held
+FC3_CLEAR_M = 40.0        # FC3 fix 08.12. (owner: ring only on a clear encirclement): his unit this close to the edge of
+#                           an own foot unit counts as closed in on that side (guessed)
+FC3_CLEAR_SIDES = 3       # ... closed in on this many sides, or on the rear plus one other side (owner 08.12.)
+FC3_CLEAR_S = 8           # ... held this many seconds before the ring forms (guessed)
 FC3_RING_GAP_M = 4.0      # gap between two ring units
 FC3_RING_MIN_R = 30.0     # ring radius at least this
 FC3_INNER_K = 0.4         # missile foot on an inner circle of this share of the radius
@@ -315,10 +322,13 @@ def encirclement(tac, st, foes, his, centre):
     hi = max(sf[0] + w / 2.0 for sf, w in fs)
     f_front = max(sf[1] for sf, _w in fs)
     f_back = min(sf[1] for sf, _w in fs)
-    sides = set()
+    sides, near = set(), set()
     for e, p, q, _r in his:
         pts = []
         sp, fp = frame(p)
+        if any(FC._d(p, FC._p(u)) <= FC3_CLEAR_M + _width(u) / 2.0 for u in foot):   # FC3 fix: closed in now
+            near.add("right" if sp > hi and fp <= f_front else "left" if sp < lo and fp <= f_front
+                     else "rear" if fp < f_back else "front")
         if FC._d(p, centre) <= FC3_HORIZON_M:
             pts.append((sp, fp))
         sq, fq = frame(q)
@@ -338,6 +348,8 @@ def encirclement(tac, st, foes, his, centre):
     out["reserve"] = reserve_power(tac, st, foes)
     out["ring"] = (len(sides) >= 2 and out["all"] > 0 and out["side"] >= FC3_SIDE_SHARE * out["all"]
                    and out["reserve"] < FC3_RESERVE_K * out["side"])
+    out["near"] = [x for x in SECTORS if x in near]   # FC3 fix 08.12.: a clear encirclement, not only a coming one
+    out["clear"] = len(near) >= FC3_CLEAR_SIDES or ("rear" in near and len(near) >= 2)
     return out
 
 
@@ -401,7 +413,7 @@ def _apply(tac, st, groups, foes):
     now = st.get("tick") or 0
     if m.get("last") is not None and now < m["last"]:   # a new battle
         _stop_ring(tac, m, now, "new battle")
-        for k in ("seen", "wing", "spot", "dir", "less", "sig", "blockto"):
+        for k in ("seen", "wing", "spot", "dir", "less", "sig", "blockto", "clear_t0"):
             m.pop(k, None)
     m["last"] = now
     m["mode"] = None
@@ -410,21 +422,17 @@ def _apply(tac, st, groups, foes):
         if m.get("ring_on"):
             _stop_ring(tac, m, now, "FC2 back to back" if (tac.__dict__.get("_fc2") or {}).get("on") else "no field")
         return
-    less, ratio = less_mass(tac, st, m)
     gh4 = _mod("twai_gencav").ring_req(tac, now)   # GH4: our riders strike his general, the foot forms the ring
-    less = less or gh4
-    m["ratio"] = ratio
     hed = _mod("twai_cavring").mode(tac, st, foes)   # HED1: we defend against far stronger riders: FC3 opens
-    if not less and not hed:
-        if m.get("ring_on"):
-            _stop_ring(tac, m, now, "power ratio %.2f" % ratio if ratio is not None else "his army not seen")
-        more_mass(tac, st, groups, foes, ratio)
-        return
     his = track(tac, st, m)
     phase = getattr(tac, "phase", None)
     centre, foot = _foot_centre(tac, st)
-    if phase in RING_PHASES and len(foot) >= FC3_RING_MIN:
+    m["clear_t0"] = m.get("clear_t0") if phase in RING_PHASES and len(foot) >= FC3_RING_MIN else None
+    if phase in RING_PHASES and len(foot) >= FC3_RING_MIN:   # FC3 fix 08.12.: the ring before the mass gate
         enc = encirclement(tac, st, foes, his, centre)
+        m["clear_t0"] = (now if m.get("clear_t0") is None else m["clear_t0"]) if enc["clear"] else None
+        enc["ring"] = (enc["clear"] and now - m["clear_t0"] >= FC3_CLEAR_S   # clear, held 8 s, reserve too small
+                       and enc["reserve"] < FC3_RESERVE_K * enc["side"])
         _mod("twai_cavring").ring(tac, enc)   # HED1: his riders on two or more sides force the ring
         if _mod("twai_twofront").owns(tac):   # TWO1: two sides it splits or beats one after another: no FC3 ring
             enc["ring"], m["ring_last"] = False, now - FC3_RING_HOLD_S
@@ -438,6 +446,12 @@ def _apply(tac, st, groups, foes):
     if m.get("ring_on"):
         _stop_ring(tac, m, now, "no encirclement for %d s" % FC3_RING_HOLD_S if len(foot) >= FC3_RING_MIN
                    else "%d foot units left" % len(foot))
+    less, ratio = less_mass(tac, st, m)
+    less = less or gh4
+    m["ratio"] = ratio
+    if not less and not hed:   # more mass: FLD7 (a ring tick returned above, FLD7 never fights the ring)
+        more_mass(tac, st, groups, foes, ratio)
+        return
     if phase in LINE_PHASES and (getattr(tac, "plan", None) or {}).get("posture", "attack") != "attack":
         if _convex(tac, st, groups, foes, m, now, his):
             m["mode"] = "convex"

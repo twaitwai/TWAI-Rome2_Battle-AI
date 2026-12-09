@@ -24,9 +24,9 @@ def check(name, ok, info=""):
         fails.append(name)
 
 
-check("default: BR1_ON and BR1B_ON are False (owner 01.12.2026 after game test)", not BRC.BR1_ON and not BRC.BR1B_ON)
-_KEEP_BR = (BRC.BR1_ON, BRC.BR1B_ON)
-BRC.BR1_ON = BRC.BR1B_ON = True   # the module checks below run with both switches on
+check("default: BR1_ON True, BR1B_ON False (BR1 fix 09.12.: owner, BR1 on without its reform)", BRC.BR1_ON and not BRC.BR1B_ON)
+_KEEP_BR = (BRC.BR1_ON, BRC.BR1B_ON, BRC.BR1_REFORM_ON)
+BRC.BR1_ON = BRC.BR1B_ON = BRC.BR1_REFORM_ON = True   # the module checks below run with both switches on
 
 
 # Block row along x (z = 0, front +z): A1.5 hoplite -90, A1.4 pike -45, A1.3 hoplite 0 (braces), A1.7 hoplite 45,
@@ -182,6 +182,6 @@ gs, st = run(t, dict(BASE, **{"E1.1": (0, 300)}), 100, LINE)
 check("no brace: every group as given", [name(holder(gs, u)) for u in ROW + ["A1.5", "A1.9"]]
       == ["Line 1"] * 4 + ["Flank", "Hit"])
 
-BRC.BR1_ON, BRC.BR1B_ON = _KEEP_BR
+BRC.BR1_ON, BRC.BR1B_ON, BRC.BR1_REFORM_ON = _KEEP_BR
 print("RESULT %d checks, %d FAIL" % (N[0], len(fails)))
 raise SystemExit(len(fails))

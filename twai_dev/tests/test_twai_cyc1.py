@@ -7,6 +7,7 @@ import math
 import os
 
 import twai_tactics as T
+import twai_exitpoint as EP  # noqa: E402
 import twai_genplus as GNP
 import twai_genrear as GR3
 import twai_cavcycle as CC
@@ -108,6 +109,7 @@ def tid(r):
     return r["id"] if isinstance(r, dict) else ("PASS" if r is GR3.PASS else r)
 
 
+_EP0, EP.ARB7C_MODE = EP.ARB7C_MODE, "off"   # ARB7c pin (GEN3 section only): the way in point is under test (live rides round A1.3)
 # ---- GEN3: the ride in round the right side, impact at the right flank of the pikes -----------------------------
 PATH = [(0, -70), (60, -20), (70, 20), (60, 28), (40, 26), (22, 25)]   # ticks 10 .. 15, contact at tick 15
 
@@ -163,6 +165,7 @@ r, st = call(t, 40, to)
 check("GEN3: after the pause he strikes E1.2 again (GEN3's checks passed again)",
       tid(r) == "E1.2" and GR3.job(t) is not None and GR3.job(t)["t0"] == 40, (tid(r), logs[-2:]))
 
+EP.ARB7C_MODE = _EP0   # end of the ARB7c pin
 # ---- F5: the rider pulls out the way it came; an enemy rider chasing still sends it to the own spears ------------
 def run(t, tick, us, groups):
     st = scene(tick, us)

@@ -9,7 +9,7 @@ Field battles only (sieges unchanged). Switch HC1_ON (False = everything as befo
    Fallbacks: own melee contact, or in throwing range without closing HC_CLOSE_M within HC_STALL_S (a fire attack may
    stop at the edge of its range). The latch ends with a new target or a pull out (HC_REARM_M and 30 m beyond it).
    Ammunition spent: plain melee charge as before. The melee flag stays on the group, so SK1, PJ2 and SP2 treat it as
-   a charge. WG1 never switches the wedge of missile cavalry (role not in twai_wedge.ROLES), and inside 40 m not at all.
+   a charge. WG1 never switches the wedge of missile cavalry (role not in twai_wedge.ROLES), inside WG1_NO_SWITCH_M none.
 2. Committed charges (rider within HC_COMMIT_M of its target and not moving away) are not aborted by the rear cone
    flicker in flank_order (REAR_KEEP_DEG hysteresis on the cone it attacked from), by chasers that do not aim at it, or
    by F5's early pull out (enemy rider only when it aims at the rider or is within HC_AIM_NEAR_M). Real emergencies
@@ -26,7 +26,7 @@ import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 HC1_ON = True             # HC1 (owner 18.11.): fire on the run-in, committed charges, early hammer start
 HC1B_ON = True            # HC1 fix 25.11. (iv3 I4 after SV3b): no hammer attack into a spear or pike front (raw angle)
 
-HC_MELEE_M = 40.0         # owner: melee mode this close to the target (unit centres)
+HC_MELEE_M = 60.0         # owner 05.12. (was 40 m, owner 18.11.): melee mode this close to the target (centres)
 HC_STALL_S = 8            # in throwing range and not HC_CLOSE_M nearer for this long: melee (as twai_throwfirst.STALL_S)
 HC_CLOSE_M = 5.0          # ... a rider that comes this much nearer is still closing
 HC_CONTACT_M = 25.0       # an enemy this close to the rider: in melee, melee at once (twai_exec.CYCLE_CONTACT)

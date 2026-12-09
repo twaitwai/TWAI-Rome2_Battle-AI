@@ -21,7 +21,9 @@ Rules (field battles, phase engage or pursuit, not hopeless, not in the endgame)
 Running (re-checked every tick): ends when the target routs or is gone, is no longer bound, GEN3_STRIKE_S after the
 impact, GEN3_RIDE_MAX_S without impact, the general worn, a GE1 job, an enemy rider on him, his leader holds him,
 beyond GEN3_RADIUS_M + GN2_SLACK_M from his place (not in melee), no free side, or a rider now catches him on the
-remaining strike plus the way back. Then he rides back (the old spot rules, esc_keep) up to GEN3_BACK_MAX_S.
+remaining strike plus the way back (GEN3c fix 05.12.: after the impact only a rider within the strike time left plus
+GEN3C_MARGIN_S of the target ends it; the rider eta is to the target, not to the general). Then he rides back (the
+old spot rules, esc_keep) up to GEN3_BACK_MAX_S.
 CYC1 (twai_strikecycle, owner 25.11.): after an impact he rides out the way he came (reversed last 3 s of the run in,
 move resent every 2 s), pauses GEN3_REST_S at the out point, then may strike again; an end caused by an enemy rider,
 no approach line or CYC1 off: the old back phase (rest counted from the end of the strike). Hook out_move after GE4.
@@ -53,6 +55,9 @@ PASS = object()           # target(): no GEN3 decision, the old rules decide
 GEN3R_ON = True           # fix 01.12. (owner, game test 20261201_182202): relief first: enemy foot in the flank or rear
                           # of an outnumbered own unit (or own phalanx) is the first target, the CS1 sweep does not hold
                           # him then (CMD8); False = GEN3 as before
+GEN3C_ON = True           # fix 05.12. (owner, game test 20261205_live2139): a strike that has hit is not ended for a
+                          # free rider whose eta to the target exceeds the strike time left + GEN3C_MARGIN_S; False = today
+GEN3C_MARGIN_S = 3.0      # guessed: a short margin for the turn after the strike
 
 _d = lambda a, b: math.hypot(a["x"] - b["x"], a["z"] - b["z"])   # noqa: E731
 _dp = lambda a, p: math.hypot(a["x"] - p[0], a["z"] - p[1])       # noqa: E731
@@ -138,9 +143,13 @@ def timing(tac, st, g, x, foes, own, t_left, ev=None):
     run = {"id": g["id"], "x": x["x"], "z": x["z"]}
     near, bad = None, None
     for e in foes:
-        if e is x or not _alive(e) or not _cav(tac, e) or not tac.is_free_cav(e, own):
+        RP = _m("twai_reply")   # REPLY1 (a): a rider in melee is bound only while his fight lasts
+        if e is x or not _alive(e) or not _cav(tac, e) or not (
+                RP.free_cav(tac, st, e, own, need) if RP.REPLY1_ON else tac.is_free_cav(e, own)):
             continue
         eta = FC.eta(tac, e, x, own)
+        if RP.REPLY1_ON and eta is not None:   # REPLY1: he rides from the end of his fight
+            eta = max(eta, RP.free_at(tac, st, e, own))
         ve = NR.speed(tac, e)
         caught = 0.0
         if ve:
@@ -305,7 +314,7 @@ def _mate(tac, st, g, x, foes, own, now):
                 or tac.db.role_of(a) not in MATE_ROLES or NR.touching(a, foes) or _d(a, x) > GEN3_MATE_M
                 or (grp is not None and grp.get("name") != "others")):
             continue
-        if CR.yields(tac, a["id"], "GEN3", now):
+        if CR.yields(tac, a["id"], "GEN3", now) or _m("twai_grpcheck").leaves(tac, st, a, now):   # GRP1: what it leaves
             continue
         if best is None or _d(a, x) < _d(best, x):
             best = a
@@ -352,9 +361,26 @@ def _keep_why(tac, st, g, x, j, foes, own, now):
             return why
     left = GEN3_STRIKE_S if j["hit"] is None else j["hit"] + GEN3_STRIKE_S - now
     ok, e, eta, need = timing(tac, st, g, x, foes, own, left, ev)
+    if not ok and _hit_keep(tac, g, x, j, e, eta, left, now):
+        return None
     if not ok:
         return "%s free %.0f s away, way back %.0f s" % (e["id"], eta, need) if e is not None else "speed unknown"
     return None
+
+
+def _hit_keep(tac, g, x, j, e, eta, left, now):
+    """GEN3c (fix 05.12.): a strike that has hit stays while the catching rider needs longer than the strike time left
+    plus GEN3C_MARGIN_S to reach the target. No hit yet, no rider or no eta: today's end (False)."""
+    if not GEN3C_ON or j.get("hit") is None or e is None or eta is None or eta <= max(0.0, left) + GEN3C_MARGIN_S:
+        return False
+    m = tac.__dict__.get("gen3")
+    key = ("gen3c", j["tid"], e["id"])
+    if m is None or now - m["said"].get(key, -1e9) >= GEN3_SAY_S:
+        if m is not None:
+            m["said"][key] = now
+        tac.log("GEN3c: %s stays on %s after the impact (%s %.0f s away, %.0f s strike left)" % (
+            g["id"], x["id"], e["id"], eta, max(0.0, left)))
+    return True
 
 
 def _end(tac, m, g, now, why):

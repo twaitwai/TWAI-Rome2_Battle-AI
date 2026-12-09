@@ -29,19 +29,21 @@ no field battle, the unit is no member or has no ammunition; never raise):
   guard (after MS3): friendly fire. Firing place p = the unit when in range, else range minus 10 m towards the target.
     A target with own units within CMD7_MELEE_M passes only when the angle at the target between p and each of them is
     at least CMD7_FF_DEG; javelins and slings also need no own unit within CMD7_LOF_M of the line from p to 20 m short
-    of the target (bows arc over). A free target always passes. A refused target becomes None (engine flank spot).
+    of the target (bows arc over); CMD7d (twai_overranks, switch on) drops that corridor and only refuses an own unit
+    right in front of p. A free target always passes. A refused target becomes None (engine flank spot).
   Fix 24.11. (no target flip): pick offers only targets that pass the guard's test. A refused target (engine pick,
     last shot or MS3's kept target) rests for that shooter CMD7_REST_S (SPD1 window) and guard refuses it while it
     rests. A resting engine pick gets a replacement (nearest, id tie-break) kept at least MS3_KEEP_S; guard hands
     back this tick's pick instead of None when MS3 returns a refused target.
   Keep angle (orchestrator 24.11.): the target the unit was given by the last step stays allowed down to
-    CMD7_KEEP_DEG (entry CMD7_FF_DEG); the corridor rule for javelins and slings is unchanged.
+    CMD7_KEEP_DEG (entry CMD7_FF_DEG); the corridor rule for javelins and slings is unchanged (CMD7d as above).
 Log: "CMD7: A1.10 shoots E1.4 (relieve left, weak 0.55)", "CMD7: A1.10 refuses E1.2 (own A1.3 in the line of fire),
 to the flank", "CMD7: focus right (main, strong 1.8)" on a change and every CMD7_LOG_S; one line per key per
 CMD7_SAY_S; one "CMD7 error" line ever. No import of twai_tactics (looked up in sys.modules). Switch CMD7A_ON."""
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+import twai_skirmfoot as SKF   # SK2: missile foot held in game skirmish mode is no CMD7 member
 
 CMD7A_ON = True            # owner 17.11.: new switches on
 CMD7_THREAT_M = 150.0      # a free enemy rider this close to the unit is a threat (MS3, MS1, CMD5 use 150 m)
@@ -143,6 +145,8 @@ def _members(tac, st, board):
     for uid in ((board["formations"].get("missiles") or {}).get("members") or ()):
         u = by.get(uid)
         if u is None or u.get("kind") == "cav":
+            continue
+        if SKF.holds(tac, uid):   # SK2 (twai_skirmfoot): the unit skirmishes in game skirmish mode, CMD7 leaves it
             continue
         r = tac.db.role_of(u)
         if r == "artillery" or tac.roles.get(uid) == "artillery" or (T is not None and T.is_cav(r)):
@@ -341,11 +345,8 @@ def _blocker(tac, st, u, e, rng, deg=CMD7_FF_DEG):
         cos = max(-1.0, min(1.0, (vx * ax + vz * az) / (lp * la)))
         if math.degrees(math.acos(cos)) < deg:
             return a
-    if _mtype(tac, u) != "arrow" and lp > CMD7_LOF_SHORT_M:   # javelins and slings: a free corridor
-        end = (pe[0] + vx * (CMD7_LOF_SHORT_M / lp), pe[1] + vz * (CMD7_LOF_SHORT_M / lp))
-        for a in own:
-            if _seg_d(_p(a), p, end) < CMD7_LOF_M:
-                return a
+    if _mtype(tac, u) != "arrow":   # javelins and slings: a free corridor; CMD7d: only no own unit right in front
+        return _mod("twai_overranks").blocker(tac, st, u, p, e, own, log=True)
     return None
 
 
@@ -390,6 +391,37 @@ def pick(tac, st, u, t, spot, foes, rng, center):
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
         return t, spot
+
+
+def relieve_open(tac, st, u, spot, foes, rng, center=None):
+    """MTP1 (twai_missiletarget): True when the leader runs its tiers for u this tick and tier 1 (relieve a weak
+    sector) has a target for it (the engine spot, else the unit, stands for the firing spot). Never raises."""
+    if not CMD7A_ON:
+        return False
+    try:
+        s = _snap(tac, st)
+        if s is None or not _ours(tac, s[1], u):
+            return False
+        m, snap = s
+        now, uid = st["tick"], u["id"]
+        T = sys.modules.get("twai_tactics")
+        contact = getattr(T, "CONTACT", 25.0)
+        flank_free = bool(getattr(T, "MISSILE_FLANK_FREE", True))
+        rng, spot = _rng(tac, u, rng), (_p(u) if spot is None else spot)
+        by = VI.by_id(tac, st)
+        l1w = [by[a] for a in snap["l1w"] if a in by and tac.alive(by[a])]
+        rest, shot = _resting(tac, m, uid, now), _shot(tac, m, uid, now)
+        for e in foes:
+            if e.get("visible") is False or e.get("routing") or e.get("men", 1) <= 0 or e["id"] in rest:
+                continue
+            if not (_d(_p(e), spot) < rng + 60 or (flank_free and _d(_p(e), _p(u)) < rng + 120)):
+                continue
+            if any(_d(_p(e), _p(a)) < contact * 1.4 for a in l1w) and _blocker(tac, st, u, e, rng, _deg(e, shot)) is None:
+                return True
+        return False
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+        return False
 
 
 def _pick(tac, st, u, t, spot, foes, rng, center, m, snap):

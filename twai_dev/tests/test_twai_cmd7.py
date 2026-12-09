@@ -180,7 +180,8 @@ t_on, out_on, lg_on = run(True)
 check("1 switch off: 14 Tactician.step ticks give the same groups and notes as the engine alone",
       out_off == out_eng and any("Missiles" in g for g, _ in out_off),
       [k for k in range(len(out_off)) if out_off[k] != out_eng[k]])
-attrs = lambda tt: sorted(k for k in vars(tt) if k != "board" and not k.startswith("_cmd"))   # noqa: E731
+# LAD1 fix 04.12.: tac._rx is LAD1's plan-row registry, filled by MS1/FA1/SW1 and others on what CMD7 changes (no CMD7 state)
+attrs = lambda tt: sorted(k for k in vars(tt) if k not in ("board", "_rx") and not k.startswith("_cmd"))   # noqa: E731
 check("2 off: no cmd7 memory, no board['missiles'], no CMD7 line; on: board['missiles'] and no new attribute",
       "cmd7" not in (t_off.__dict__.get("_cmd1") or {}) and "missiles" not in (t_off.board or {}) and
       not any(l.startswith("CMD7") for l in lg_off) and "missiles" in (t_on.board or {}) and
@@ -278,8 +279,10 @@ check("12 from the rear (180 degrees) E1.2 passes; at 70 degrees a new shot is r
       tid(grd(fresh(), (0, 70))) == "E1.2" and grd(fresh(), (47, 3), uid="A1.11") is None and
       tid(grd(tk, (47, 3), uid="A1.11")) == "E1.2")
 SIDE = {"A1.5": (-40, 28)}   # own unit 8 m beside the line of fire, outside the melee
+__import__("twai_overranks").CMD7D_ON = False   # CMD7d off: measures CMD7a's 12 m corridor (A1.5 8 m beside the line)
 check("13 corridor: own A1.5 8 m beside the line of fire: the javelin is refused",
       grd(fresh(), (-60, 20), extra=SIDE) is None)
+__import__("twai_overranks").CMD7D_ON = True
 check("14 corridor: bows arc over, the same place passes for the archer",
       tid(grd(t6, (-60, 20), uid="A1.11", extra=SIDE)) == "E1.2")
 

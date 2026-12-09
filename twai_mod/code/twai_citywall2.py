@@ -22,15 +22,21 @@ Hooks in twai_tactics.py (the siege defence lives there), all behind SG1_ON and 
 gate block pick (gate_holder), choke_assign pool (street_pool), walls_lost (choke_falls), fallback_line (to_square),
 _siege_inner_missile (twai_cityfire.below), siege_finish after the SN3b restore (groups: doors, wall missile targets
 of twai_cityfire, last stand). twai_siege.py SiegeAttack.step after the sally (twai_cityatt.step, city.11).
+SG1 fix 08.12. (Taras 20261208_204318): siege_assign gate and wall pools (free: no unit with a ground enemy at hand),
+gate_holder (near the gate by street first), choke_assign (choke_keep), choke_group (choke_rear, choke_face).
 Claims: twai_arbclaim.take moves the units, group names "SG1 ..." (twai_arbiter.OWNERS row "SG1 "; in a siege ARB1
 writes no claim by its design). Logs start with "SG1: ". Never raises. No import of twai_tactics."""
 import math
 import sys
 
 import twai_arbclaim as ARB
+import twai_cityshrink as SHR   # SHR1: a weaker army shrinks to the square mouths
+import twai_command as CMD   # SG1 fix 08.12. (2): the board's ratio classes (strong >= 1.5)
 import twai_pikes as PK
 import twai_rearguard as RG
 import twai_siege as SG
+import twai_streetcav as SC
+import twai_streets as STR
 
 SG1_ON = True             # package switch SG1 (owner 17.11.: new switches default ON)
 SG1_DOORS_ON = True       # city.3 wall door blocks
@@ -40,6 +46,8 @@ SG1_FIRE_ON = True        # city.3/5/6 targets of the missiles below the wall (t
 SG1_WALLFIRE_ON = True    # city.5/6 missiles on the wall (twai_cityfire.wall_groups): attack orders only within range (SG1b)
 SG1_SOAK_OFF_ON = True    # city.6 fix 25.11.: no fire, only towers or ladders in range: fire at will off, on again after
 SG1_ATT_ON = True         # city.11 attacker without equipment (twai_cityatt)
+SG1_NEAR_ON = True        # SG1 fix 08.12.: the threat at hand first (no far gate or wall pull, passage kept, rear attacked)
+SG1_AXIS_ON = True        # SG1 fix 08.12.: a passage holder faces along the street axis towards the enemy side
 
 SG1_DOOR_WALL_M = 60.0    # TWAI guess: enemy on the wall, at a ladder or a dock this near a door top makes it a door to block
 SG1_DOOR_MAX = 3          # TWAI guess: at most this many door holders
@@ -50,6 +58,19 @@ SG1_DOOR_IN_M = 6.0       # the holder stands this far inside the door's ground 
 SG1_PAST_M = 20.0         # TWAI guess: an enemy at least this much closer to the square (street metres) is past a holder
 SG1_THROUGH_M = 60.0      # TWAI guess: an enemy past the first line this near one of its holders broke through
 SG1_LAST_M = 40.0         # a last stand holder attacks ground enemies this near (SIEGE_BLOCK_ENGAGE_M)
+SG1_BUSY_M = RG.RG_REAR_M         # a ground enemy inside this near a unit (or its passage) is its threat at hand (80 m)
+SG1_BUSY_KEEP_S = RG.RG_CLEAR_S   # ... and the unit stays busy this long after the last one (RG1 episode end, 8 s)
+SG1_CRIT_ON = True        # SG1 fix 08.12. (2): class order with the critical-spot exception only (tier, free)
+SG1_GATE_ON = True        # SG1 fix 08.12. (2): a gate gets a block only on a threat at that gate, never as a precaution
+SG1_REAR_M = 130.0        # TWAI guess (from the log): a passage holder keeps his passage for and attacks ground enemies
+                          # behind it this near its passage point (RG1: E1.4 128 m from A1.6's rear, 20261208_204318)
+SG1_FACE_M = 100.0        # the face point of a passage holder lies this far along the street axis
+SG1_CRIT_M = 40.0         # owner 08.12. (3): a ground enemy this near a unit: it holds, its spot is critical
+SG1_GATE_FOOT_M = 80.0    # owner 08.12. (3): enemy foot outside this near a gate makes it busy (was SIEGE_GATE_FOOT_M 150)
+SG1_BURN_ON = True        # owner 08.12. (5): a gate whose health falls (fire, ram) is busy before it opens
+SG1_BURN_DROP = 0.05      # TWAI guess: gate health fell at least this much ...
+SG1_BURN_S = 30.0         # ... within this many seconds = the gate is under attack (burning or rammed)
+SG1_FRONT_M = 80.0        # owner 08.12. (3): an enemy in front of a passage holder this near: its front is engaged
 LBL = "SG1: "
 
 GATE_ORDER = ("pike", "hoplite", "spear", "sword")
@@ -130,11 +151,15 @@ def pikes_free(tac, st, sr):
 
 def gate_holder(tac, pool, spot, strength):
     """Hook siege_assign: the gate block of city.4 (pike, hoplite, spear, sword), within one kind the old measure
-    (strength and distance). None: the old pick."""
+    (strength and street distance). SG1 fix 08.12. (2): the class order beats distance (owner); a unit at a critical
+    spot never reaches the pool (free). None: the old pick."""
     try:
         if not on(SG1_ORDER_ON) or not pool or not walled(tac):
             return None
-        best = min(pool, key=lambda u: (GATE_ORDER.index(kind(tac, u)), -(strength(u) * 10 - _d(_p(u), spot) / 20.0)))
+        walk = {u["id"]: _d(_p(u), spot) for u in pool}
+        if on(SG1_NEAR_ON):   # street metres decide within one class only
+            walk = {u["id"]: walk_m(tac, _p(u), spot) for u in pool}
+        best = min(pool, key=lambda u: (GATE_ORDER.index(kind(tac, u)), -(strength(u) * 10 - walk[u["id"]] / 20.0)))
         say(tac, "gate %s" % best["id"], "%s holds the gate block (%s; city.4 order pikes, hoplites, spears, swords)" % (
             best["id"], kind(tac, best)))
         return best
@@ -143,7 +168,7 @@ def gate_holder(tac, pool, spot, strength):
         return None
 
 
-def street_pool(tac, st, sr, pool, fighter_fn):
+def street_pool(tac, st, sr, pool, fighter_fn, spot=None):
     """Hook choke_assign: the holders of a street passage (city.4): the first kind of hoplites, spears, swords, pikes
     (pikes only when the gates have theirs) that the reserve has; the caller takes the nearest of them. None: the old
     pool (switch off, no walled city defence, error)."""
@@ -151,19 +176,277 @@ def street_pool(tac, st, sr, pool, fighter_fn):
         if not on(SG1_ORDER_ON) or not walled(tac):
             return None
         pool = [u for u in pool if fighter_fn(u) and fighter(tac, u)]
-        return tier(tac, st, sr, pool)
+        return tier(tac, st, sr, pool, spot)
     except Exception as e:  # noqa: BLE001
         _err(tac, "street_pool", e)
         return None
 
 
-def tier(tac, st, sr, pool):
+def tier(tac, st, sr, pool, spot=None):
     pk = pikes_free(tac, st, sr)
+    if on(SG1_NEAR_ON) and on(SG1_CRIT_ON) and walled(tac):   # SG1 fix 08.12. (2): a unit at a critical spot stays, the next class comes
+        ground = _ground(tac, st)       # (a unit within SG1_BUSY_M of the job spot does not leave its threat: free)
+        keep = [u for u in pool if (spot is None or _d(_p(u), tuple(spot)) >= SG1_BUSY_M)
+                and critical(tac, st, u, ground)]
+        for u in keep:
+            say(tac, "crit %s" % u["id"], "%s stays at its critical spot, the next melee unit by class order goes" % u["id"])
+        pool = [u for u in pool if u not in keep]
     for k in STREET_ORDER:
         got = [u for u in pool if kind(tac, u) == k]
         if got and (k != "pike" or pk):
             return got
     return []
+
+
+# ---------------------------------------------------------------- SG1 fix 08.12.: the threat at hand first
+def _ground(tac, st):
+    """Enemies on the ground inside the city (not on the wall, not routing)."""
+    return [e for e in tac.foes(st) if not e.get("routing") and tac.foe_in(e) and not tac.foe_on_wall(e)]
+
+
+def _near(ground, pts, r):
+    return [e for e in ground if any(_d(_p(e), q) < r for q in pts)]
+
+
+def busy(tac, st, u, ground=None):
+    """True while a ground enemy inside is within SG1_BUSY_M of the unit, and SG1_BUSY_KEEP_S after the last one."""
+    now = st["tick"]
+    seen = mem(tac).setdefault("busy", {})
+    if _near(_ground(tac, st) if ground is None else ground, [_p(u)], SG1_BUSY_M):
+        seen[u["id"]] = now
+        return True
+    return now - seen.get(u["id"], -1e9) <= SG1_BUSY_KEEP_S
+
+
+def critical(tac, st, u, ground=None):
+    """SG1 fix 08.12. (2), the only exception to the class order (owner): the unit's spot is critical. True while it
+    holds (a ground enemy within SG1_CRIT_M, fix (3)) or while the own units left within SG1_BUSY_M would not be strong
+    against the enemies there without it (twai_command ratio class, power from stats); a unit without an enemy at hand
+    stays critical SG1_BUSY_KEEP_S after the last one (busy)."""
+    ground = _ground(tac, st) if ground is None else ground
+    his = _near(ground, [_p(u)], SG1_BUSY_M)
+    if not busy(tac, st, u, ground):
+        return False
+    if not his:
+        return True     # the busy hysteresis
+    if any(_d(_p(e), _p(u)) < SG1_CRIT_M for e in his):
+        return True
+    own = [o for o in tac.own(st) if o["id"] != u["id"] and o.get("men", 0) > 0 and not o.get("routing")
+           and tac.elevated(o) is not True and _d(_p(o), _p(u)) < SG1_BUSY_M]
+    return CMD.ratio_class(sum(float(tac.power(o)) for o in own), sum(float(tac.power(e)) for e in his)) != "strong"
+
+
+def gate_burning(tac, st, g, now):
+    """Hook block_gates (owner 08.12. (5)): the reason text when the gate's health (bridge b= line, 0..1, every 5 s)
+    fell by SG1_BURN_DROP or more within SG1_BURN_S while it still stands (fire or a ram: at 0 it is open like a rammed
+    gate), else None. Memory tac._sg1_gate_hp {key: [(tick, health), ...]}. Never raises."""
+    try:
+        if not on(SG1_BURN_ON):
+            return None
+        b = (st.get("buildings") or {}).get(g.get("k"))
+        if not b or b.get("health") is None:
+            return None
+        mem = tac.__dict__.setdefault("_sg1_gate_hp", {})
+        h = float(b["health"])
+        seq = [x for x in mem.get(g.get("k"), []) if now - x[0] <= SG1_BURN_S]
+        seq.append((now, h))
+        mem[g.get("k")] = seq
+        top = max(x[1] for x in seq)
+        if top - h >= SG1_BURN_DROP:
+            return "gate under attack (health %.0f %% -> %.0f %% in %.0f s)" % (100 * top, 100 * h, SG1_BURN_S)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "gate_burning", e)
+    return None
+
+
+def gate_strict(tac, st, sectors):
+    """Hook block_gates: True = never a gate block as a precaution ("nearest enemy"), only the gate reasons count (a
+    ram or engine heading for the gate, enemy foot within SG1_GATE_FOOT_M, a broken gate with enemies within 150 m,
+    enemies inside or on the wall near it). Owner 08.12.: A1.6 went to the quiet South and North gates for nothing.
+    Fix 08.12. (3) (owner): also before the attack shows itself (the latch is always on)."""
+    try:
+        if not on(SG1_GATE_ON) or not walled(tac):
+            return False
+        say(tac, "gate strict", "gate blocks only on a threat at that gate (ram, foot within %.0f m, inside or on the "
+            "wall near it), never as a precaution" % SG1_GATE_FOOT_M)
+        return True
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "gate_strict", e)
+        return False
+
+
+def free(tac, st, pool, spot=None):
+    """Hook siege_assign (gate block and wall defender pools): without the units that fight a ground enemy at hand
+    (owner 08.12.: a street holder is not pulled across the city to a gate while enemies are next to it). A unit within
+    SG1_BUSY_M of the job spot stays in the pool (it does not leave its threat)."""
+    try:
+        if not on(SG1_NEAR_ON) or not pool or not walled(tac):
+            return pool
+        ground = _ground(tac, st)
+        out = [u for u in pool if (spot is not None and _d(_p(u), tuple(spot)) < SG1_BUSY_M)
+               or not (critical(tac, st, u, ground) if on(SG1_CRIT_ON) else busy(tac, st, u, ground))]
+        for u in pool:
+            if u not in out:
+                say(tac, "busy %s" % u["id"], "%s stays at its critical spot (ground enemy within %.0f m, holding or "
+                    "the others there not strong without it), no gate or wall job" % (u["id"], SG1_BUSY_M))
+        return out
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "free", e)
+        return pool
+
+
+def walk_m(tac, p, q):
+    """Street metres from p to q (straight metres off the street net)."""
+    try:
+        c = tac.city
+        src = SC._src(c, p)[1]
+        n = c.node_at(q[0], q[1], near_m=STR.SN_NODE_NEAR_M)
+        r = STR.path(c, src, n) if src and n is not None else None
+        if r:
+            return r[0] + _d(q, c.nodes[n]["c"])
+    except Exception:  # noqa: BLE001
+        pass
+    return _d(p, q)
+
+
+def choke_keep(tac, st, uid, job):
+    """Hook choke_assign: a passage holder keeps its passage while a ground enemy is within SG1_BUSY_M of it or of the
+    passage (the attack points come from the wall and the gates; an enemy already in the street is none)."""
+    try:
+        u = st["by_id"].get(uid)
+        if not on(SG1_NEAR_ON) or u is None or not walled(tac):
+            return False
+        ground = _ground(tac, st)
+        if _near(ground, [_p(u), tuple(job["pt"])], SG1_BUSY_M):
+            say(tac, "keep %s" % uid, "%s keeps the passage at (%.0f, %.0f): enemy on the ground within %.0f m" % (
+                uid, job["pt"][0], job["pt"][1], SG1_BUSY_M))
+            return True
+        rear = choke_rear(tac, u, job, ground)   # SG1 fix 08.12. (2): enemies behind it: keep it and attack them
+        if rear:
+            say(tac, "keep %s" % uid, "%s keeps the passage at (%.0f, %.0f): %s behind it within %.0f m" % (
+                uid, job["pt"][0], job["pt"][1], rear[0]["id"], SG1_REAR_M))
+            return True
+        return False
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "choke_keep", e)
+        return False
+
+
+def _axis(tac, job):
+    """Unit vector along the street centre line at the passage point, towards the enemy side (the line end nearer the
+    old face knot); None without a line."""
+    c = tac.city
+    e = next((x for x in STR.edges(c) if x["id"] == job["id"] and x.get("kind") == job.get("kind")), None)
+    line = [tuple(q) for q in (e.get("line") or [])] if e else []
+    if len(line) < 2:
+        return None
+    pt, fc = tuple(job["pt"]), tuple(job["face"])
+    k = min(range(len(line) - 1), key=lambda i: STR._seg_d(pt, line[i], line[i + 1]))
+    a, b = line[k], line[k + 1]
+    L = _d(a, b)
+    if L < 1.0:
+        return None
+    tx, tz = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    if _d(line[0], fc) < _d(line[-1], fc):     # the enemy side is the start of the line
+        tx, tz = -tx, -tz
+    return tx, tz
+
+
+def choke_targets(tac, u, job, inside_foes, near):
+    """Hook choke_group, fix 08.12. (3) (owner, like the village rear cover): the enemies a passage holder attacks. Its
+    front free: the near ones, else the ones behind it (choke_rear). Its front engaged (an enemy on the enemy side of
+    the street axis within SG1_FRONT_M of it or the passage): only the front ones; RG1
+    (twai_rearguard) sends another free melee foot unit to its rear and it keeps facing its street."""
+    try:
+        rear = choke_rear(tac, u, job, inside_foes)
+        if not on(SG1_NEAR_ON) or not walled(tac):
+            return near or rear
+        pt = tuple(job["pt"])
+        ax = _axis(tac, job) if on(SG1_AXIS_ON) else None
+        if ax is None:
+            fc = tuple(job["face"])
+            L = _d(fc, pt)
+            ax = ((fc[0] - pt[0]) / L, (fc[1] - pt[1]) / L) if L >= 1.0 else (0.0, 0.0)
+        front = [e for e in inside_foes if not e.get("routing") and not tac.foe_on_wall(e)
+                 and (e["x"] - pt[0]) * ax[0] + (e["z"] - pt[1]) * ax[1] >= 0.0
+                 and min(_d(_p(e), pt), _d(_p(e), _p(u))) < SG1_FRONT_M]
+        if not front:
+            return near or rear
+        ids = {e["id"] for e in rear}
+        if rear:
+            say(tac, "rear cover %s" % u["id"], "%s keeps facing its street (front engaged), %s behind it is for the "
+                "rear guard (RG1, a free melee foot unit)" % (u["id"], rear[0]["id"]))
+        return [e for e in near if e["id"] not in ids]
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "choke_targets", e)
+        return near or choke_rear(tac, u, job, inside_foes)
+
+
+def rear_melee(tac, u):
+    """Hook RG1 free_foot, fix 08.12. (3) (owner): in the walled city defence any melee foot unit (never cavalry,
+    missiles or the general) may cover the rear of a street block, not only spears and pikes."""
+    try:
+        lent = ((getattr(tac, "_cty1b", None) or {}).get("cur") or {}).get("lent") or ()   # CTY1b counter-attack keeps its own
+        return bool(on(SG1_NEAR_ON) and walled(tac) and fighter(tac, u) and u["id"] not in lent)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "rear_melee", e)
+        return False
+
+
+def rear_pick(tac, st, cands, pt):
+    """Hook RG1 _pick, fix 08.12. (3) (owner): the rear cover of a street block by the city.4 street order (hoplites,
+    spears, swords, pikes only when the gates have theirs), the nearest of the first class. None: RG1's own pick."""
+    try:
+        if not on(SG1_NEAR_ON) or not walled(tac):
+            return None
+        pool = [u for u in cands if fighter(tac, u)]
+        pk = pikes_free(tac, st, getattr(tac, "siege_roles", None) or {})
+        for k in STREET_ORDER:
+            got = [u for u in pool if kind(tac, u) == k]
+            if got and (k != "pike" or pk):
+                return min(got, key=lambda u: (_d(_p(u), tuple(pt)), u["id"]))
+        return None
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "rear_pick", e)
+        return None
+
+
+def choke_face(tac, job):
+    """Hook choke_group: the face point of a passage holder, along the street axis at the passage towards the enemy
+    side (owner 08.12.: the holder stood at an angle, the old face was the centre of the enemy-side knot)."""
+    old = tuple(job["face"])
+    try:
+        if not on(SG1_AXIS_ON) or not walled(tac):
+            return old
+        ax = _axis(tac, job)
+        if ax is None:
+            return old
+        pt = tuple(job["pt"])
+        return (pt[0] + ax[0] * SG1_FACE_M, pt[1] + ax[1] * SG1_FACE_M)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "choke_face", e)
+        return old
+
+
+def choke_rear(tac, u, job, inside_foes):
+    """Hook choke_group: ground enemies behind the passage (the square side of the street axis) within SG1_REAR_M of
+    the passage point: he turns and attacks them (owner 08.12.: enemies came down a tower behind the holder)."""
+    try:
+        if not on(SG1_NEAR_ON) or not walled(tac):
+            return []
+        pt = tuple(job["pt"])
+        ax = _axis(tac, job) if on(SG1_AXIS_ON) else None
+        if ax is None:
+            fc = tuple(job["face"])
+            L = _d(fc, pt)
+            if L < 1.0:
+                return []
+            ax = ((fc[0] - pt[0]) / L, (fc[1] - pt[1]) / L)
+        return [e for e in inside_foes if not e.get("routing") and not tac.foe_on_wall(e)
+                and _d(_p(e), pt) < SG1_REAR_M and (e["x"] - pt[0]) * ax[0] + (e["z"] - pt[1]) * ax[1] < 0.0]
+    except Exception as e:  # noqa: BLE001
+        _err(tac, "choke_rear", e)
+        return []
 
 
 # ---------------------------------------------------------------- city.3 wall doors
@@ -298,6 +581,9 @@ def choke_falls(tac, st, foes, why):
         if not on(SG1_CHOKE_ON) or not walled(tac):
             return why
         m, by = mem(tac), st["by_id"]
+        shr = SHR.trigger(tac, st, foes, why) if SHR.SHR1_ON else None   # SHR1: fewer units, ratio < 0.8, a block wavers
+        if shr:
+            return shr
         if m["first"] is None:
             m["first"] = sorted(uid for uid, (r, _g) in tac.siege_roles.items() if r in HOLD_ROLES and uid in by
                                 and tac.alive(by[uid]) and not by[uid].get("routing") and tac.elevated(by[uid]) is not True)
@@ -333,7 +619,7 @@ def choke_falls(tac, st, foes, why):
 
 def to_square(tac):
     """Hook fallback_line: True after a walk round (the first fall back line is the square)."""
-    return bool(on(SG1_CHOKE_ON) and mem(tac)["square"])
+    return bool(on(SG1_CHOKE_ON) and (mem(tac)["square"] or (SHR.SHR1_ON and SHR.to_square(tac))))
 
 
 def last_stand(tac, st, foes, groups, used):
@@ -373,6 +659,8 @@ def groups(tac, st, foes, groups_in, used):
             CF.wall_groups(tac, st, foes, groups_in, used)
         if SG1_CHOKE_ON:
             last_stand(tac, st, foes, groups_in, used)
+            if SHR.SHR1_ON:   # SHR1: the melee foot holds the street mouths of the square
+                SHR.groups(tac, st, foes, groups_in, used)
     except Exception as e:  # noqa: BLE001
         _err(tac, "groups", e)
     return groups_in

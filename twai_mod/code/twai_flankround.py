@@ -392,7 +392,7 @@ def order(ex, u, m, t, foes, st, gait):
                 route = key0 or routes(how, phi)[0]
             else:
                 import twai_flankfall as FF   # FR2: both ways blocked, target bound: attack an enemy in melee
-                o2 = FF.blocked(ex, u, m, t, st) if FF.FR2_ON else None
+                o2 = FF.blocked(ex, u, m, t, st, foes=foes, gait=gait) if FF.FR2_ON else None
                 if o2 is not None:
                     return o2
                 mem["go"] = False
@@ -436,6 +436,30 @@ def order(ex, u, m, t, foes, st, gait):
         _note(mem, uid, tid, "round %s %s" % (key, route[2]), "FR1: %s goes round %s %s to its %s%s (%.0f m away, "
               "%.0f deg off its front, no attack from the front)" % (uid, what, tid, side, via, d, abs(phi)))
         return o or ("move", p[0], p[1], gait, _bearing(p, _p(t)))
+    except Exception:  # noqa
+        return None
+
+
+def ways_blocked(db, u, t, st, how):
+    """LR1b: FR1's verdict for a new attack of u on t from how ("rear"/"flank") before it is given: the ids of the
+    enemy units that close every way round (order() would hold or hand over to FR2), else None. Same scope and
+    route test as order(); the block kind from the database (LR1 runs before the tick's publish)."""
+    try:
+        if not FR1_ON or not how or t is None or t.get("routing") or u.get("kind") not in ("inf", "cav", "other"):
+            return None
+        if not (_block(t, st) or kind_db(db, t.get("type"))):
+            return None
+        f, phi, here = _facing(t, st, None), angle(t, u, st, None), _p(u)
+        d, hw = _d(here, _p(t)), _half(t)
+        contact = _contact(t, u)
+        beside = abs(d * math.sin(math.radians(phi))) >= hw or d * math.cos(math.radians(phi)) <= -FR1_BEHIND_M
+        if contact and beside:
+            return None   # order(): in contact from the side, no way check
+        rad, others = hw + FR1_OFFSET_M, _others(u, t, st)
+        by = [blocker(t, f, here, phi, r, rad, others) for r in routes("rear" if how == "rear" else "flank", phi)]
+        if any(o is None for o in by) or _go("rear", phi, {}, contact, beside):
+            return None
+        return sorted(set(o["id"] for o in by))
     except Exception:  # noqa
         return None
 

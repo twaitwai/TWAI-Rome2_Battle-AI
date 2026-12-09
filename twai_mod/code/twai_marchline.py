@@ -15,8 +15,8 @@ Rule (switch PKW2_ON; PKW1's waits are off while it is on), `march` called from 
 - March speed per member (`speed`): its OBSERVED speed, the average over the last PKW2_OBS_S seconds of its position
   history (tac.poshist) on the steps it began with its slot more than PKW2_WALK_LAG_M ahead (it walked the whole
   second), kept per phalanx state (PH1/PH4 belief); a member standing at its slot raises its value PKW2_PROBE_K per
-  second (it may be faster). Before a measurement: db speed_walk, x PKW2_PHAL_K with the phalanx on. Never above the
-  db walk. So a block walking with the phalanx on advances at its real pace (no hold-and-go).
+  second (it may be faster; GOLIVE1: also from the phalanx start value). Before a measurement: db speed_walk, x
+  PKW2_PHAL_K with the phalanx on. Never above the db walk. So a block walking with the phalanx on advances at its real pace (no hold-and-go).
 - Counted: members within PKW1_CHASE_M of the most advanced one (a pike joining from line 2 or the reserve walks to its
   slot but does not hold the block), and not stuck: once the block has held CO1_STUCK_S, a lagging member that gained
   less than CO1_STUCK_M in CO1_STUCK_S (twai_formation.gain) no longer holds it while it gains that little (unless
@@ -39,8 +39,22 @@ PKW2_PROBE_K = 1.05       # chosen by us: a member at its slot may be faster: it
 PKW2_OBS_MIN = 0.1        # m/s: slower than this is no walk measurement (standing, turning)
 PKW2_PHAL_K = 0.6         # chosen by us: db walk factor with the phalanx on before a measurement (PH4 reads on below
                           # 0.70 of the walk, the DeI phalanx walks at about 0.55)
+PKW2_PROBE_START = True   # GOLIVE1: a member waiting at its slot also probes up from the PKW2_PHAL_K start value (else
+                          # a start value below the real pace is never measured: the member never lags)
 PKW2_SPEED_DEF = 1.0      # m/s walk when the db has no speed_walk (guessed, below every DeI foot walk)
 PKW2_GAP_S = 10           # a pass older than this (ticks) starts a new march (phase change, battle restart)
+# PKW2c (game test 20261206_000910 battle 2): A1.3 walked, slowed and stopped with its slot still ahead; the 5 s
+# average sank through 0.10 m/s, that value stayed stored (readings under PKW2_OBS_MIN were dropped, the probe needed
+# lag < 1 m, which the 5 m slot grid rarely gives) and the whole block marched at 0.10 m/s for minutes. Now: each 1 s
+# walk segment is one reading (standing, grid waits and reforms are no walk), the march speed is an upper quantile of
+# the last readings, floored at a share of the db phalanx walk unless all recent readings lie below it, and a member
+# without a new reading probes up whatever its lag.
+PKW2C_ON = True           # owner 17.11.: new switches on
+PKW2C_N = 8               # chosen by us: walk readings (1 s segments) kept per member and phalanx state
+PKW2C_Q = 0.75            # chosen by us: the march speed is this quantile of the kept readings (robust to stops)
+PKW2C_MOVE_K = 0.25       # chosen by us: a segment slower than this x db walk is standing (grid wait, reform, turn)
+PKW2C_FLOOR_K = 0.5       # brief 06.12.: never below this x the db phalanx walk (db x PKW2_PHAL_K, both belief keys)
+PKW2C_LOG_DV = 0.15       # m/s: a march speed change of at least this is logged ("PKW2c:")
 
 
 def _mod(name):
@@ -81,18 +95,31 @@ def _phal_on(tac, u):
         return False
 
 
+def _probe_start():
+    """GOLIVE1: the start value probe runs only with PKW2_PROBE_START and ABL1 on, so ABL1_ON = False alone gives the
+    old march. Never raises."""
+    try:
+        import twai_abillate
+        return bool(PKW2_PROBE_START and twai_abillate.ABL1_ON)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def observe(tac, m, u, now, lag):
     """Observed walk of u: over the last PKW2_OBS_S s of tac.poshist, the steps that started while its slot lay more
     than PKW2_WALK_LAG_M ahead (it had to walk the whole second): path / time, stored for its phalanx state. A member
-    at its slot (lag under 1 m) could go faster: its stored speed rises PKW2_PROBE_K per second up to the db walk."""
+    at its slot (lag under 1 m) could go faster: its stored speed rises PKW2_PROBE_K per second up to the db walk (with
+    the phalanx on also from the PKW2_PHAL_K start value, GOLIVE1 PKW2_PROBE_START)."""
     uid, on = u["id"], _phal_on(tac, u)
     wl = m["wl"].setdefault(uid, {})
     wl[now] = lag > PKW2_WALK_LAG_M
     for t in [t for t in wl if now - t > 2 * PKW2_OBS_S]:
         wl.pop(t)
     key = (uid, on)
-    if lag < 1.0 and key in m["obs"]:
-        m["obs"][key] = min(walk_speed(tac, u), m["obs"][key] * PKW2_PROBE_K)
+    if PKW2C_ON:
+        return _observe_c(tac, m, u, now, key, wl)
+    if lag < 1.0 and (key in m["obs"] or (on and _probe_start())):   # GOLIVE1: the phalanx start value probes too
+        m["obs"][key] = min(walk_speed(tac, u), m["obs"].get(key, walk_speed(tac, u) * PKW2_PHAL_K) * PKW2_PROBE_K)
     ph = (getattr(tac, "poshist", None) or {}).get(uid) or []
     win = [q for q in ph if 0 <= now - q[0] <= PKW2_OBS_S]
     segs = [(a, b) for a, b in zip(win, win[1:]) if wl.get(a[0]) and b[0] > a[0]]
@@ -103,6 +130,46 @@ def observe(tac, m, u, now, lag):
     v = path / float(sum(b[0] - a[0] for a, b in segs))
     if v >= PKW2_OBS_MIN:
         m["obs"][key] = v
+
+
+def _observe_c(tac, m, u, now, key, wl):
+    """PKW2c: readings = the 1 s segments of the last PKW2_OBS_S s of tac.poshist that began with the slot more than
+    PKW2_WALK_LAG_M ahead and really walked (at least PKW2C_MOVE_K x the db walk), each counted once, the last PKW2C_N
+    kept in m["rd"]. With 3 or more: march speed = their PKW2C_Q quantile, at least PKW2C_FLOOR_K x the db phalanx walk
+    unless PKW2C_N readings all lie below it, never above the db walk. A step without a new reading probes the stored
+    value up PKW2_PROBE_K (no lag gate: the 5 m slot grid rarely leaves a member within 1 m of the march depth)."""
+    db = walk_speed(tac, u)
+    rd = m.setdefault("rd", {}).setdefault(key, {})
+    ph = (getattr(tac, "poshist", None) or {}).get(key[0]) or []
+    win = [q for q in ph if 0 <= now - q[0] <= PKW2_OBS_S]
+    new = False
+    for a, b in zip(win, win[1:]):
+        if a[0] in rd or not wl.get(a[0]) or b[0] <= a[0]:
+            continue
+        v = ((b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2) ** 0.5 / float(b[0] - a[0])
+        if v >= PKW2C_MOVE_K * db:   # standing, a grid wait, a reform or a turn is no walk reading
+            rd[a[0]] = v
+            new = True
+    for t in sorted(rd)[:-PKW2C_N]:
+        rd.pop(t)
+    old = m["obs"].get(key)
+    if new and len(rd) >= 3:
+        vals = sorted(rd.values())
+        v = vals[int(round(PKW2C_Q * (len(vals) - 1)))]
+        floor = PKW2C_FLOOR_K * db * PKW2_PHAL_K
+        if not (len(vals) >= PKW2C_N and vals[-1] < floor):   # below the floor only when measured again and again
+            v = max(v, floor)
+        v = min(db, v)
+        m["obs"][key] = v
+        said = m.setdefault("saidc", {})
+        ref = said.get(key, old if old is not None else db * (PKW2_PHAL_K if key[1] else 1.0))
+        if abs(v - ref) >= PKW2C_LOG_DV:
+            said[key] = v
+            tac.log("PKW2c: %s march speed %.2f m/s (was %s, readings %s)" % (
+                key[0], v, ("%.2f" % old) if old is not None else "none",
+                " ".join("%.2f" % rd[t] for t in sorted(rd))))
+    elif not new and (old is not None or (key[1] and _probe_start())):
+        m["obs"][key] = min(db, (old if old is not None else db * PKW2_PHAL_K) * PKW2_PROBE_K)
 
 
 def speed(tac, m, u):

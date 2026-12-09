@@ -26,12 +26,16 @@ FL1 part (same switch): fl1_wait, called from twai_flankrule.gate, lets a foot f
 phalanx unit too) inside the 60 deg front of free (unbound) pikes wait facing them from at least FL1_CONTACT_M
 instead of the frontal attack, as FL1c does for elephants (beside or behind them the straight hit is a side attack and
 goes on).
+PK5 (twai_pikewait, switch PK5_ON, owner A2b and E 04.12.) is asked at three points: a frontal and winning unit stays;
+a side or rear hitter no longer sends the unit back in, it waits at the hold spot plus PK5_EXTRA_M; the pikes turn
+while bound: it attacks their open flank. PK5 off: everything as above.
 State tac._pk4. Log lines "PK4: ...". Never raises. No import of twai_tactics at load time.
 """
 import math
 import sys
 
 import twai_pikes as PK
+import twai_pikewait as PW   # PK5: bound pikes: wait at the stand-off plus 3 m, flank them when they turn
 
 PK4_ON = True             # PK4 (owner 01.12.: new switches on): no foot grind into a pike front
 PK4_GRACE_S = 2           # chosen by us: front contact this long before the pull (a brief touch passes)
@@ -186,6 +190,12 @@ def _apply(tac, st, groups, foes):
         if uid in skip or uid in holders or not _foot(tac, u, T) or _bf1(tac, uid):
             m["pull"].pop(uid, None)
             continue
+        fk = PW.flank_keep(tac, st, u, by, groups, gof, now, lambda: _arb(tac, uid, now))   # PK5: flank attack
+        if fk is True:
+            m["pull"].pop(uid, None)
+            continue
+        if fk:   # PK5: the pikes face it again while still bound: back to the wait
+            m["pull"][uid] = {"P": fk[0], "t": now, "n": 0, "b": fk[1]}
         cur = m["pull"].get(uid)
         P = by.get(cur["P"]) if cur else _front_pike(tac, u, pikes)
         if P is None:
@@ -202,7 +212,10 @@ def _apply(tac, st, groups, foes):
                 c0 = m["c0"][uid] = (P["id"], now)
             if now - c0[1] < PK4_GRACE_S:
                 continue
-            w = _hitter(tac, own, u, P) or _due(tac, m, own, u, P, gof, now)
+            v = PW.ask(tac, own, u, P, foes, now)   # PK5: "stay" (frontal and winning), a binder (wait), None
+            if v == "stay":
+                continue
+            w = None if v else (_hitter(tac, own, u, P) or _due(tac, m, own, u, P, gof, now))
             fl = _flanked(tac, u, P, foes, T)
             if w is not None or fl or not _arb(tac, uid, now):
                 if w is not None or fl:
@@ -211,22 +224,31 @@ def _apply(tac, st, groups, foes):
                 continue
             cur = m["pull"][uid] = {"P": P["id"], "t": now, "n": 0}
             m["c0"].pop(uid, None)
-            tac.log("PK4: %s pulls back from the front of the pikes %s (no own unit in their side or rear, no flanker "
-                    "within %d s): holds %d m off" % (uid, P["id"], PK4_DUE_S, hold_m - T.CONTACT))
+            if v:   # PK5: the pikes are bound in their side or rear: the wait (PK5 logs it)
+                PW.binder(tac, st, own, u, P, cur, now, hold_m)
+            else:
+                tac.log("PK4: %s pulls back from the front of the pikes %s (no own unit in their side or rear, no "
+                        "flanker within %d s): holds %d m off" % (uid, P["id"], PK4_DUE_S, hold_m - T.CONTACT))
         else:   # a running pull: still needed?
             why = None
+            b = PW.binder(tac, st, own, u, P, cur, now, hold_m)   # PK5: an own unit binds P in its side or rear
             if not PK._front(P, u):
+                if b and PW.turned(tac, u, P, b, groups, gof, now, _arb(tac, uid, now)):   # PK5: the open flank
+                    m["pull"].pop(uid, None)
+                    continue
                 why = "is free: the pikes %s turned away" % P["id"]
             elif PK._d(PK._p(u), PK._p(P)) > hold_m + PK.PK1_SIDE_M:
                 why = "is free: far from the pikes %s" % P["id"]
             else:
-                w = _hitter(tac, own, u, P) or _due(tac, m, own, u, P, gof, now)
+                w = None if b else (_hitter(tac, own, u, P) or _due(tac, m, own, u, P, gof, now))
                 if w is not None:
                     why = "attacks the pikes %s again: %s comes into their side or rear" % (P["id"], w["id"])
                 elif inc:
                     fl = _flanked(tac, u, P, foes, T)
                     if fl:
                         why = "fights on against the pikes %s (%s)" % (P["id"], fl)
+                    elif PW.stay(tac, u, P, foes, now):   # PK5: frontal and winning (the loss window is 6 s)
+                        why = "stays in the frontal melee with the pikes %s (winning)" % P["id"]
                     elif now - cur["t"] >= PK4_STUCK_S:   # owner 01.12.: try again to get away, again and again
                         cur["t"], cur["n"] = now, cur.get("n", 0) + 1
                         tac.log("PK4: %s still in the pike front of %s, pulls again (%d)" % (uid, P["id"], cur["n"]))
@@ -235,16 +257,19 @@ def _apply(tac, st, groups, foes):
             if why:
                 _release(tac, m, uid, why, now)
                 continue
+        wait = hold_m + PW.extra(cur)   # PK5: the stand-off plus 3 m while the pikes are bound
         d = PK._d(PK._p(u), PK._p(P))
-        run = d < hold_m - PK.PK1_GIVE_M
-        g = CC._move(NAME_BACK if run else NAME_HOLD, uid, PK._spot(P, u, hold_m), PK._p(P), run)
+        run = d < wait - PK.PK1_GIVE_M
+        to = __import__("twai_exitpoint").path(tac, st, u, PW.spot(P, u, wait, cur), now, "PK4", [P["id"]], P)   # ARB7c
+        g = CC._move(NAME_BACK if run else NAME_HOLD, uid, to, PK._p(P), run)
         __import__("twai_arbiter").tag(g, "PK4")   # FX3: the meter names PK4, not PK1
         CC._put(groups, gof, uid, g)
         _write(tac, uid, g["name"], now)
         tac.pk1_free.add(uid)   # NR1, MK1, RP1 let it go, PH1 drops a phalanx
+        __import__("twai_ladder").note(tac, uid, "PK4", "pull", now)   # LAD1: plan-time R row (record only)
         try:
             tac.notes[uid] = "PK4: pulled back off the pikes %s front (%d m), waits for a flanker" % (
-                P["id"], hold_m - T.CONTACT)
+                P["id"], wait - T.CONTACT)
         except Exception:  # noqa
             pass
     for uid in list(m["c0"]):

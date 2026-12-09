@@ -213,31 +213,57 @@ def escort_groups(tac, st, foes, used):
                 or uid in (getattr(tac, "relief", None) or {}).values()
                 or uid in (getattr(tac, "retreating", None) or {})):
             return []
-        gp = _xz(g)
-        e = m["threats"][0][1] if m["threats"] else None
-        busy = tac.contacts(u, [f for f in foes if e is None or f["id"] != e["id"]])
-        if busy:
-            return []                              # in melee with another enemy: the tactician's reflexes lead it
-        if e is not None and (_d(_xz(e), gp) <= GE4_ENGAGE_M or tac.contacts(u, [e])):
-            grp = {"name": NAME % uid, "units": [uid], "task": "attack", "target": e["id"], "run": True,
-                   "on_target_lost": "halt"}
-            tac.notes[uid] = "GE4 escort: attacks %s at the general" % e["id"]
-        else:
-            tp = _xz(e) if e is not None else m["tp"]
-            if tp is None:
-                return []
-            dn = _d(tp, gp)
-            k = GE4_ESCORT_M / dn if dn > 1.0 else 0.0
-            p = tac.clamp_to_map((gp[0] + (tp[0] - gp[0]) * k, gp[1] + (tp[1] - gp[1]) * k))
-            grp = {"name": NAME % uid, "units": [uid], "task": "move", "to": [p[0], p[1]], "shape": "free",
-                   "positions": [{"unit": uid, "x": p[0], "z": p[1]}], "face": [tp[0], tp[1]], "run": True}
-            tac.notes[uid] = "GE4 escort: shields the general against %s" % (
-                e["id"] if e is not None else "the last threat")
+        r = _escort_group(tac, m, u, g, foes)
+        if r is None:
+            return []
+        tac.notes[uid] = r[1]
         used.add(uid)
-        return [grp]
+        return [r[0]]
     except Exception as ex:  # a running battle must not stop because of one rule
         _err(tac, ex)
         return []
+
+
+def _escort_group(tac, m, u, g, foes):
+    """(group, note) of the bound escort u at the general g (GE4 part B), or None (busy with another enemy, no threat
+    point). No side effect."""
+    uid, gp = u["id"], _xz(g)
+    e = m["threats"][0][1] if m["threats"] else None
+    busy = tac.contacts(u, [f for f in foes if e is None or f["id"] != e["id"]])
+    if busy:
+        return None                                # in melee with another enemy: the tactician's reflexes lead it
+    if e is not None and (_d(_xz(e), gp) <= GE4_ENGAGE_M or tac.contacts(u, [e])):
+        grp = {"name": NAME % uid, "units": [uid], "task": "attack", "target": e["id"], "run": True,
+               "on_target_lost": "halt"}
+        return grp, "GE4 escort: attacks %s at the general" % e["id"]
+    tp = _xz(e) if e is not None else m["tp"]
+    if tp is None:
+        return None
+    dn = _d(tp, gp)
+    k = GE4_ESCORT_M / dn if dn > 1.0 else 0.0
+    p = tac.clamp_to_map((gp[0] + (tp[0] - gp[0]) * k, gp[1] + (tp[1] - gp[1]) * k))
+    grp = {"name": NAME % uid, "units": [uid], "task": "move", "to": [p[0], p[1]], "shape": "free",
+           "positions": [{"unit": uid, "x": p[0], "z": p[1]}], "face": [tp[0], tp[1]], "run": True}
+    return grp, "GE4 escort: shields the general against %s" % (e["id"] if e is not None else "the last threat")
+
+
+def escort_job(tac, st, foes, uid):
+    """ARB5b (twai_arb5b): the group GE4 gives the start plan escort uid in this tick, whichever job holds it now, or
+    None (GE4 did not run this tick, the escort is not needed, uid is not the escort, it retreats or is gone).
+    Reads GE4's state of this tick only: no update, no note, no used. Never raises."""
+    try:
+        m = tac.__dict__.get("ge4")
+        if not on(tac) or not isinstance(m, dict) or m.get("upd") != st.get("tick") or not m.get("need"):
+            return None
+        u, g = st["by_id"].get(uid), _general(tac, st)
+        if (u is None or g is None or uid != _escort_id(tac) or u["id"] == g["id"] or not tac.alive(u)
+                or uid in (getattr(tac, "retreating", None) or {})):
+            return None
+        r = _escort_group(tac, m, u, g, foes)
+        return r[0] if r else None
+    except Exception as ex:  # noqa
+        _err(tac, ex)
+        return None
 
 
 # ---------------------------------------------------------------- Part A: slot behind the centre

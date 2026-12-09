@@ -4,7 +4,7 @@ missile rider leaves its charge.
 Finding: the bridge sets melee mode only with attack lines (`attack,E,melee` on, `attack,E,fire` off, set_melee in
 twai_battle4f.lua exec "attack"); move and skirmish lines leave it as it is. After HC1, SP1, PJ1 or the engage reflex
 sent a rider into melee, melee mode stayed on through the later moves and the skirmish, and the rider stopped throwing.
-Owner rules 19.11.: melee mode only for a wanted melee (about 30 to 40 m before arrival, HC1 does it at 40 m); it stays
+Owner rules 19.11.: melee mode only for a wanted melee (about 30 to 40 m before arrival, HC1 does it at HC_MELEE_M); it stays
 on until the unit stops hammering, pulls back or leaves the contact task otherwise. With ammunition 0 the game has it on
 anyway (nothing to switch). Missile riders with ammunition otherwise always in missile mode.
 Bridge (MM1 Lua, needs the pack rebuilt): o=ID,melee,0|1 = set_melee under its own crash guard, cap "melee".

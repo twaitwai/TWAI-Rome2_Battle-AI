@@ -18,6 +18,8 @@ import twai_gen4 as G4
 import twai_skirmevade as SV
 import twai_spearguard as SPG
 import twai_tactics as T
+import twai_exitpoint as EP  # noqa: E402
+EP.ARB7C_MODE = "off"   # ARB7c pin: GEN4 F6 pull_point is under test (ARB7c live retires it)
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(os.path.dirname(MOD_CODE), "data", "twai_units_dei.json"))

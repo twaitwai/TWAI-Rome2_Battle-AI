@@ -16,7 +16,7 @@ import twai_tactics as T
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-SESSION = os.path.join(os.path.dirname(HERE), "sitzungen", "20261129_172557")
+SESSION = os.path.join(os.path.dirname(HERE), "sessions", "20261129_172557")
 fails = []
 N = [0]
 LEVY, HAS, TRI, CAV, GEN = ("AOR_10_Greek_Colonist_Levies", "Rom_Hastati", "Rom_Triarii", "AOR_9_Campanian_Cav",
@@ -185,7 +185,7 @@ if os.path.isdir(SESSION):
           == [(28, 19, 26, 24), (10, 8, 9, 13)], [(x["dg1"], x["dg1_no_loss"], x["dg1_undone"], x["pkw1_waits"])
                                                     for x in r])
 else:
-    check("5a: session folder present (twai_dev/sitzungen is not in every copy): skipped", True)
+    check("5a: session folder present (twai_dev/sessions is not in every copy): skipped", True)
 
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

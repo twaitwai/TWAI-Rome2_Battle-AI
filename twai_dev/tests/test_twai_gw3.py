@@ -11,6 +11,8 @@ import twai_genclaude as GC
 import twai_genradius as GR
 import twai_genstay as GW
 import twai_tactics as T
+import twai_retreat as _RT_PIN   # noqa: E402
+_RT_PIN.CLAUDE_WD_BAL, _RT_PIN.CLAUDE_WD_LOSS = 100.0, 0.0   # owner 08.12.: Claude's withdraw plausibility check pinned open here
 __import__("twai_advhint").ADV45_ON = False   # ADV45 (on since FX1 01.12.): A1.5's rider attack becomes TWAI's rear
 #   job "Flank A1.5"; this file checks the locked "Claude:" group beside the general (hints: test_twai_adv45)
 

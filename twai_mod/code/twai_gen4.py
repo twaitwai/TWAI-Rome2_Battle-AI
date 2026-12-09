@@ -431,7 +431,7 @@ def pull_point(tac, st, g, on, p, foes=None):
     in its front sector (GEN4_FRONT_DEG either side of its bearing) within GEN4_PULL_M, a point straight away from that
     front GEN4_PULL_M from it (in its front sector: along its facing, else straight away from its centre), clamped to
     the map. The pull is stored and held (pull_on) until he is out. GEN4 off: p."""
-    if not GEN4_ON:
+    if not GEN4_ON or __import__("twai_exitpoint").live(tac, st):   # ARB7c live: the shared exit point decided
         return p
     try:
         now = st.get("tick") or 0

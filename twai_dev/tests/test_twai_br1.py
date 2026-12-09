@@ -23,9 +23,10 @@ def check(name, ok, info=""):
         fails.append(name)
 
 
-check("default: BR1_ON and BR1B_ON are False (owner 01.12.2026 after game test)", not BRC.BR1_ON and not BRC.BR1B_ON)
-_KEEP_BR = (BRC.BR1_ON, BRC.BR1B_ON)
-BRC.BR1_ON = BRC.BR1B_ON = True   # the module checks below run with both switches on
+check("default: BR1_ON True, BR1B_ON False, BR1_REFORM_ON False, REFORM_MELEE_ON False (BR1 fix 09.12.: owner)",
+      BRC.BR1_ON and not BRC.BR1B_ON and not BRC.BR1_REFORM_ON and not T.REFORM_MELEE_ON)
+_KEEP_BR = (BRC.BR1_ON, BRC.BR1B_ON, BRC.BR1_REFORM_ON)
+BRC.BR1_ON = BRC.BR1B_ON = BRC.BR1_REFORM_ON = True   # the module checks below run with all switches on (the old BR1 incl. its reform line)
 
 
 # A1.2 plain spears; A1.3 hoplites; A1.4 pikes; A1.6 axes; E1.1 cavalry (speed_run 7.5); E1.2 axes (speed_run 3.2)
@@ -254,9 +255,45 @@ def full(on):
 check("Tactician.step: a charging rider gives 'SW1 A1.3 takes the charge' and one Reform the Line (off: neither)",
       any(HALT3 in g for g in on) and [x for _, x in l_on].count(REF) == 1 and not any(HALT3 in g for g in off)
       and REF not in [x for _, x in l_off], (on, l_on, off, l_off))
-check("Tactician.step: the phalanx stays on through the brace and the impact (no phalanx line after the start)",
-      not [x for tk, x in l_on if tk > 100 and x.endswith("dylans_test_2")], l_on)
+PH_ON = [tk for tk, x in l_on if x.endswith("dylans_test_2")]   # GOLIVE1: ABL1 on, PHX1 switches it one tick later
+check("Tactician.step: the phalanx stays on through the brace and the impact (one phalanx line at the start, t=100 or "
+      "t=101 with ABL1 on (GOLIVE1), none after)", len(PH_ON) <= 1 and all(tk <= 101 for tk in PH_ON), l_on)
 
-BRC.BR1_ON, BRC.BR1B_ON = _KEEP_BR
+print("--- 6. BR1 fix 09.12. (owner): halt and turn only, no Reform the Line, none in melee")
+BRC.BR1_REFORM_ON = False
+t = tactician()
+logs6 = []
+t.log = logs6.append
+run(t, dict(BASE, **{"E1.1": (0, 90)}), 100, L3)
+gs, st = run(t, dict(BASE, **{"E1.1": (0, 80)}), 101, L3)
+check("BR1 on, BR1_REFORM_ON False: hoplites halt for the charge, no steady_retreat line, reform_t untouched",
+      name(holder(gs, "A1.3")) == HALT3 and not BRC.lines(t) and "A1.3" not in t.reform_t, (name(holder(gs, "A1.3")), t.reform_t))
+BRC.BR1_REFORM_ON = True
+t = tactician()
+run(t, dict(BASE, **{"E1.1": (0, 90)}), 100, L3)
+run(t, dict(BASE, **{"E1.1": (0, 80)}), 101, L3)
+check("BR1_REFORM_ON True: the old reform line is back", BRC.lines(t) == [REF], BRC.lines(t))
+BRC.BR1_REFORM_ON = False
+
+
+def melee_lines(flag):
+    keep = T.REFORM_MELEE_ON
+    T.REFORM_MELEE_ON = flag
+    try:
+        t = tactician()
+        real = t.db.get
+        t.db.get = lambda ty: dict(real(ty) or {}, active_abilities=["steady_retreat"])
+        st = scene({"A1.1": (0, -300), "A1.6": (0, 0), "E1.2": (0, 5)}, 500)
+        return t.abilities(st, [{"name": "Line 1", "units": ["A1.6"], "task": "line"}], t.foes(st))
+    finally:
+        T.REFORM_MELEE_ON = keep
+
+
+check("REFORM_MELEE_ON False: a unit in melee gets no steady_retreat", "o=A1.6,ability,steady_retreat" not in melee_lines(False),
+      melee_lines(False))
+check("REFORM_MELEE_ON True: the old every-30-s melee reform is back", "o=A1.6,ability,steady_retreat" in melee_lines(True),
+      melee_lines(True))
+
+BRC.BR1_ON, BRC.BR1B_ON, BRC.BR1_REFORM_ON = _KEEP_BR
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

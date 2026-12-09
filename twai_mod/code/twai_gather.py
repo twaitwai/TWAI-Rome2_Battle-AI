@@ -34,6 +34,8 @@ State tac._gather1. Switch GATHER1_ON (False: no state, anchor and roles as befo
 """
 import math
 
+import twai_reararrive as RA  # REAR1: arrivals behind his lines skip the gather (RA.skip)
+
 GATHER1_ON = True             # owner 17.11.: new switches on
 GATHER1_SPLIT_M = 250.0       # guessed, owner to tune: the arrived part stands this far from the main army
 GATHER1_SAFE_K = 2.0          # guessed, owner to tune: join ETA x this under his ETA (covers his run at twice his walk)
@@ -287,7 +289,8 @@ def _update(tac, st):
 
 
 def _start(tac, st, s, now, own, his):
-    arrived = [u for u in own if u["id"] not in s["base"] and u["id"] not in s["done"]]
+    arrived = [u for u in own if u["id"] not in s["base"] and u["id"] not in s["done"]
+               and not RA.skip(tac, u["id"])]   # REAR1: arrivals behind his lines attack, they do not gather
     if len(arrived) < GATHER1_MIN_UNITS:
         return
     main = [u for u in own if u["id"] in s["base"]]
@@ -361,6 +364,7 @@ def _run(tac, st, s, now, own, his):
     part = [by[i] for i in ep["ids"] if i in by]
     if part:   # later arrivals near the part join it
         new = [u for u in own if u["id"] not in s["base"] and u["id"] not in s["done"] and u["id"] not in ep["ids"]
+               and not RA.skip(tac, u["id"])   # REAR1: no rear arrival joins the gather
                and min(_d(_p(u), _p(v)) for v in part) <= GATHER1_CLUSTER_M]
         if new:
             ep["ids"] |= {u["id"] for u in new}

@@ -2,6 +2,7 @@
 general_hunt, line order, hold for the start plan, directives 30 to 90 s). Synthetic situations after the field battle
 of 2026-11-10 08:10 (Rome against Epirus). Start: PYTHONPATH=. python3 test_twai_s.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_basecall").LV6B_ON = False   # pin 07.12. (LV6b): this test checks the old Package S start hold, which LV6b replaces at levels 2 and 3
 import twai_grouporder as _GO   # ADV7b/c/p: this test checks the per-unit Claude interface
 _GO.ADV7_ON = False
 import json
@@ -224,6 +225,7 @@ th.flank_order(stc, stc["by_id"]["A1.5"], th.foes(stc), 1, fwd, lat)
 check("cavalry_first: his bound cavalry E1.5 before the bound foot", th.assign["A1.5"][0] == "E1.5", th.assign)
 check("cavalry_first: E1.1 only once his other cavalry is gone",
       SP.focus_bonus(th, stc["by_id"]["A1.5"], stc["by_id"]["E1.1"], th.foes(stc)) == 0.0)
+__import__("twai_missiletarget").MTP1_ON = False   # MTP1 (owner 06.12.) counts the general 40 m nearer without the hunt: E1.1 before and after
 tm = tactician()
 tm.set_plan(None, scene(11, dict(START, **{"A1.6": (60, -190)})))
 tm.roles["A1.6"] = "missile"
@@ -238,6 +240,7 @@ gm = tm.missile_groups(stm, tm.foes(stm), [stm["by_id"]["A1.2"]], tm.anchor, *tm
 t_after = next(g for g in gm if "A1.6" in g["units"]).get("target")
 check("general_hunt missiles: the archers shoot E1.1 in reach instead of the nearer E1.4", t_before == "E1.4"
       and t_after == "E1.1", (t_before, t_after))
+__import__("twai_missiletarget").MTP1_ON = True
 
 print("--- 6. escort and the general")
 te = tactician()

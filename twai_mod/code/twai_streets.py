@@ -29,6 +29,10 @@ SN_GATE_FREE_M = 40.0     # capture gate: until the gate is taken and no enemy i
 SN_GATE_PASS_M = 70.0     # a way round that passes this close to a closed gate's inner side sends one unit to capture it
 SN_GATE_AT_M = 30.0       # the capturer stands at the gate within this distance
 SN_CAP_MAX_S = 150        # a second gate not taken this long after the capturer arrived is given up
+SN_VIL_ON = True          # SN fix 09.12. (owner): TWAI attacks a village: the foot inside the ring walks the street net like in a
+#                           walled city (VilAttack, Spread), the village has no wall: the entries are all its gaps (VIL1)
+SN_VIL_OUT_M = 40.0       # a gap's "outside" point lies this far out along its outward direction (the riders' spots)
+SN_VIL_HOLD_M = 60.0      # chosen: mass attack gap ranking: a gap his whole foot holds costs this much way more (stats share)
 
 
 def dist(a, b):
@@ -205,7 +209,9 @@ class Spread:
         import twai_route as RT      # here, not at the top: twai_route imports this module
         import twai_cavroute as CR   # SN4: cavalry ways by score (switch twai_cavroute.CR_ON)
         import twai_cavapproach as CA   # SN4b: final approach, lurk (switch twai_cavapproach.CA_ON)
+        import twai_siegecav as SCV     # SCV1: riders never ahead alone (switch twai_siegecav.SCV1_ON)
         self.RT, self.CR, self.CA, self.walker, self.cl_bad = RT, CR, CA, walker or RT.Walker(), {}
+        self.SCV = SCV
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
@@ -269,8 +275,10 @@ class Spread:
         """The order of a unit on its way round (one short stretch per order). Returns the walker's result."""
         tac = sa.tac
         shun = (lambda f: self.spear(tac, f)) if r.get("cav") else None
+        scv = bool(r.get("cav")) and self.SCV.SCV1_ON     # SCV1: no way through a blockade, strike only near and in force
         return self.walker.order(tac, st, u, live, add, ("Cavalry %s" if r.get("cav") else "Round %s") % u["id"],
-                                 self.speed(tac, u), shun=shun, final=self.CA.final if r.get("cav") else None)
+                                 self.speed(tac, u), shun=self.SCV.shun(tac, st, u, shun, r.get("eids")) if scv else shun,
+                                 final=self.CA.final if r.get("cav") else None, guard=self.SCV.guard(self, sa) if scv else None)
 
     def keep(self, sa, st, cand, by, add, cav=False):
         """Running ways round go on; returns {(front key, side): units on that side}. Ended: target gone, the time is up,
@@ -404,7 +412,7 @@ class Spread:
                 and u["id"] not in (team or ()) and (c.is_inside(u["x"], u["z"]) is True or entry is not None)}
         n_all = len(cand)
         count = self.keep(sa, st, cand, by, add)
-        hv_n = HV.keep(self, sa, st, cand, live, add, count) if HV.HEAVYFOOT_ON else 0   # HV1: refused heavy foot keeps its job
+        hv_n = HV.keep(self, sa, st, cand, live, add, count) if HV.on(sa) else 0   # HV1: refused heavy foot keeps its job
         F = fronts(c, live)
         if not F or not cand:
             return
@@ -446,7 +454,7 @@ class Spread:
                     else:
                         left.append((u, key))
                     continue
-                if HV.HEAVYFOOT_ON and HV.veto(self, sa, st, u, HV.metres(w, "L2", extra), live, add, pre, (key, w["end"])):
+                if HV.on(sa) and HV.veto(self, sa, st, u, HV.metres(w, "L2", extra), live, add, pre, (key, w["end"])):
                     count[(key, w["end"])] = count.get((key, w["end"]), 0) + 1   # as if it went (gate capture stays)
                     hv_n += 1
                     continue      # HV1: heavy slow foot attacks directly or waits as reserve
@@ -478,7 +486,7 @@ class Spread:
             if best is None or best[0]["L"] - d0 > SN_MAX_EXTRA_M:
                 continue
             w, k2, f2 = best
-            if HV.HEAVYFOOT_ON and HV.veto(self, sa, st, u, w["L"], live, add, pre, (k2, w["end"])):
+            if HV.on(sa) and HV.veto(self, sa, st, u, w["L"], live, add, pre, (k2, w["end"])):
                 count[(k2, w["end"])] = count.get((k2, w["end"]), 0) + 1
                 hv_n += 1
                 continue      # HV1: heavy slow foot attacks directly or waits as reserve
@@ -507,6 +515,8 @@ class Spread:
         foot = [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing")]
         pinned = [fr for fr in F.values() if any(dist(pos(u), pos(f)) <= SN_CONTACT_M for u in foot for f in fr["foes"])]
         pinned = self.CA.fit(self, tac, st, pinned, bool(cand))     # SN4b: spears pinned 5 s and still
+        scv, pk = self.SCV.SCV1_ON, {fr["key"] for fr in pinned}    # SCV1: blockades closed, class 1 only when pinned
+        closed |= self.SCV.blockade(tac, st, F) if scv else set()
         from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general")
         for uid, u in sorted(cand.items()):
             if self.CA.lurk(self, tac, st, u, by, add):    # SN4b: lurks after a dropped way
@@ -518,11 +528,12 @@ class Spread:
             if self.block.get(uid, -1) <= now:
                 for k, fr in F.items():       # 1. soft targets on a front without spears
                     soft = self.CA.pick(self, uid, [f for f in fr["foes"] if from_role(f)], by, now)
-                    if sp[k] or not soft:
+                    if sp[k] or not soft or (scv and k not in pk):
                         continue
+                    cl = closed - front_edges(c, fr) if scv else closed
                     ends = [fr["node"]] if fr["edge"] is None else [fr["edge"]["a"], fr["edge"]["b"]]
-                    rs = self.CR.front_ways(tac, st, fr, soft, src, closed) if self.CR.CR_ON else [
-                        (r[0], r[0], r[1], fr["edge"] is not None) for r in (path(c, src, n, closed) for n in ends) if r]
+                    rs = self.CR.front_ways(tac, st, fr, soft, src, cl) if self.CR.CR_ON else [
+                        (r[0], r[0], r[1], fr["edge"] is not None) for r in (path(c, src, n, cl) for n in ends) if r]
                     if rs:                    # (score, metres, edges, last node); SN4: score = ride + side penalties
                         S, L, es, last = min(rs, key=lambda r: r[0])
                         if best is None or S < best[0]:
@@ -539,11 +550,19 @@ class Spread:
                 continue
             if best is not None:
                 r = self.launch(sa, u, ("cav", uid), best[2], best[1], pre, best[4], now, cav=True)
+                if scv and not self.SCV.ride_ok(self, sa, st, u, live):     # SCV1: force check before the ride
+                    self.plan.pop(uid, None)
+                    self.walker.drop(uid)
+                    self.SCV.wait(sa, st, u, entry, add, "force check", foes)
+                    continue
                 tac.log("Siege attack: street net: cavalry %s rides by the streets at %s (%s, %.0f m over %d street knots, "
                         "no spears on the way)" % (uid, ", ".join(r["eids"]), best[3], best[1].get("L2", best[1].get("L")),
                                                      len(r["knots"])))
                 if self.go(sa, st, u, r, live, add) in ("gone", "stuck"):
                     self.plan.pop(uid, None)
+                continue
+            if scv:                           # SCV1: no open way to a pinned enemy: waits (no ride to the square)
+                self.SCV.wait(sa, st, u, entry, add, "no open way to a pinned enemy", foes)
                 continue
             out = c.is_inside(u["x"], u["z"]) is not True
             wps = [q for q in pre if out and dist(pos(u), q) > 20.0]
@@ -556,3 +575,101 @@ class Spread:
             else:
                 self.march(add, "Cavalry %s" % uid, uid, sa.inner_target(entry), wps, "street net: waits inside %s (every "
                            "street ahead is held by spears or blocked)" % entry["name"])
+
+
+# ---------------------------------------------------------------- SN fix 09.12.: village attack (twai_village._attack)
+class _TacView:
+    """The Tactician as the street net sees it in a village attack: the same object, but tac.city is the village model
+    (the Tactician has no city map there) and the log lines say "VIL1 attack" instead of "Siege attack". Attribute reads,
+    writes, tac.__dict__ and vars(tac) all go to the real Tactician (SPD1, forecast and CMD memories live there)."""
+    __slots__ = ("_t", "city")
+
+    def __init__(self, tac, m):
+        object.__setattr__(self, "_t", tac)
+        object.__setattr__(self, "city", m)
+
+    def __getattr__(self, k):
+        return getattr(self._t, k)
+
+    def __setattr__(self, k, v):
+        setattr(self._t, k, v)
+
+    @property
+    def __dict__(self):
+        return self._t.__dict__
+
+    def log(self, msg, *a):
+        return self._t.log(str(msg).replace("Siege attack:", "VIL1 attack:", 1), *a)
+
+
+class VilAttack:
+    """The `sa` of Spread, SCV1 and HV1 for a village attack (no SiegeAttack, no gates). Entries are the village's gaps
+    (gap_entry), not gates: the units come in from every side. One per battle (vil_adapter)."""
+    village = True
+
+    def __init__(self, tac, m):
+        self.tac, self.m, self.spread = _TacView(tac, m), m, Spread()
+        if getattr(m, "gates", None) is None:
+            m.gates = []       # a village has none (some maps carry no attribute): Spread.gate_step loops over them
+        self.holder, self.gate_taker, self.sector = None, None, None
+        nodes = getattr(m, "nodes", None) or {}
+        self.ok = bool(nodes) and all("c" in n for n in nodes.values()) and all(
+            all(k in e for k in ("id", "a", "b", "len", "pt")) and e["a"] in nodes and e["b"] in nodes for e in edges(m))
+
+    def inner_target(self, entry):
+        return tuple(entry["inner"])
+
+    def way_in(self, entry):
+        return [tuple(entry["pos"]), tuple(entry["inner"])]
+
+    def gate_open(self, st, g):
+        return True
+
+    def gate_broken(self, st, g):
+        return False
+
+
+def vil_adapter(tac, m):
+    """The VilAttack of this battle and village map (kept on the Tactician, new when the map changes)."""
+    a = tac.__dict__.get("_vilsa")
+    if a is None or a.m is not m:
+        a = tac.__dict__["_vilsa"] = VilAttack(tac, m)
+    return a
+
+
+def gap_entry(m, g):
+    """A gap as the entry dict Spread and SCV1 know from a gate: name, pos (gap point), outside (SN_VIL_OUT_M out),
+    inner (the gap's inner point when it lies inside the ring, else the nearest point inward that does)."""
+    pt, out = tuple(g["pt"]), g["out"]
+    inner = tuple(g["inner"])
+    if m.is_inside(inner[0], inner[1]) is not True:
+        inner = next(((pt[0] - out[0] * k, pt[1] - out[1] * k) for k in (25.0, 15.0, 5.0)
+                      if m.is_inside(pt[0] - out[0] * k, pt[1] - out[1] * k) is True), pt)
+    return {"name": g["name"], "pos": pt, "outside": (pt[0] + out[0] * SN_VIL_OUT_M, pt[1] + out[1] * SN_VIL_OUT_M),
+            "inner": inner}
+
+
+def vil_foot(tac, m, st, foes, units, used, add):
+    """Village attack, foot inside the ring: the street net's foot step (Spread.step, no gate, no entry): enemies on the
+    same street or area are one front, a side takes as many units as the width allows, the surplus walks round by other
+    streets knot by knot (HV1: heavy slow foot not far). Returns the ids that got an order (the rest keeps VIL1's old
+    attack orders). add(group, why) writes one group."""
+    got = set()
+
+    def add2(g, why):
+        got.update(g["units"])
+        add(g, why)
+    sa = vil_adapter(tac, m)
+    if not sa.ok:
+        return got        # a map without a usable street net (test or broken map): the old attack orders
+    sa.spread.step(sa, st, foes, units, used, add2, None, None, None)
+    return got
+
+
+def vil_hold_m(his, g, power, near_m):
+    """Mass attack gap ranking: SN_VIL_HOLD_M x the share of his foot (by stats, power(unit)) that stands within near_m
+    of gap g (near_m = VIL1_QUIET_M). A gap he holds is a longer way in. 0 when SN_VIL_ON is off or he has no foot."""
+    if not SN_VIL_ON or not his:
+        return 0.0
+    tot = sum(power(e) for e in his) or 1.0
+    return SN_VIL_HOLD_M * sum(power(e) for e in his if dist(pos(e), g["pt"]) <= near_m) / tot

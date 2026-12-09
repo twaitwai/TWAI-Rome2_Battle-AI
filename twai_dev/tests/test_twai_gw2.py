@@ -12,6 +12,8 @@ import twai_exec as X
 import twai_genclaude as GC
 import twai_genstay as GW
 import twai_tactics as T
+import twai_retreat as _RT_PIN   # noqa: E402
+_RT_PIN.CLAUDE_WD_BAL, _RT_PIN.CLAUDE_WD_LOSS = 100.0, 0.0   # owner 08.12.: Claude's withdraw plausibility check pinned open here
 
 GC.GW3_ON = False   # GW3 (Claude's withdraw only as the last resort) has its own test; here the old withdraw is pinned
 

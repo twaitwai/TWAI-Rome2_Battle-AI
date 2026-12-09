@@ -6,6 +6,8 @@ order until melee (late pass in twai_general2.Commander.tick, PHX1 phalanx kept 
 a block member keeps the enemy in front of its slot. DD1b (twai_detail.DD1B_ON): no pike or hoplite in the holding
 line, the pair rejoins within 100 m or on the near bearing. SPG1b (twai_spearsongen.SPG1B_ON): no pike on the general.
 Synthetic positions in metres (the line faces +z). Section E runs the real Commander over a SceneSim (full step).
+Section F (BA2c, fix 05.12.2026, game test 20261205_130221, twai_blocktarget.BA2C_ON): full step, the hoplite A1.6
+beside the pike is never braced against an enemy walking in 32 m beside its slot edge (BA2 gives it the one ahead).
 Start: python twai_dev\\tests\\test_twai_ws1b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import math
@@ -15,6 +17,7 @@ import twai_scene as S   # sets TWAI_GAME to a fresh temp folder before any runt
 
 S.ensure_hashseed()
 
+import twai_blocktarget as BT  # noqa: E402
 import twai_brace as BRC  # noqa: E402
 import twai_detail as DD  # noqa: E402
 import twai_exec as X  # noqa: E402
@@ -281,6 +284,58 @@ check("E3: switch on: no move line in the first 5 s of the melee either (NR1 hol
 check("E4 control: switch off: the old fault, the pikes get move lines and turn (realign) inside 55 m",
       all(v is not None for v in r_off.values()) and sum(v["moves"] for v in r_off.values()) >= 3
       and max(v["turn"] for v in r_off.values()) >= 45, r_off)
+
+print("--- F. full step BA2c: an enemy walks in beside the block's flank (game test 20261205_130221)")
+
+
+def lane_walk(x, reach=20.0):
+    """E1.6 walks straight down its lane past the block; attacks an own unit that comes within reach."""
+    def s(sim, e):
+        near = [a for a in sim.live("A") if not a.routing and math.dist(a.pos(), e.pos()) <= reach]
+        e.order = ("attack", min(near, key=lambda a: math.dist(a.pos(), e.pos())).id, "melee") if near else (
+            "move", x, -400.0, False, None)
+        return True
+    return s
+
+
+def f_run():
+    """Block A1.6 (hoplite), A1.2 (pike), A1.3 (hoplite) in BO1 order, A1.8 beside it, A1.7 behind. E1.4, E1.3, E1.7
+    stand in front of the slots; E1.6 walks in 32 m beyond A1.6's slot edge (BA2: A1.6 on E1.4). Returns (outward
+    drift of A1.6 from E1.6 within 75 m until its first melee, logs)."""
+    u = S.unit
+    lane = -78.0 - 18.7 - 32.0
+    A = [u("A1.1", "Rom_General", 0, -300), u("A1.6", HOPL, -26.35, -100, width=21.5),
+         u("A1.2", PIKE, 0, -100, width=31.2), u("A1.3", HOPL, 26.35, -100, width=21.5), u("A1.8", SWORD, 60, -100),
+         u("A1.7", SWORD, 0, -140)]
+    E = [u("E1.1", "Car_General", 0, 400), u("E1.6", "Rom_Hastati", lane, 250, width=26),
+         u("E1.4", "Rom_Hastati", -78, 60, width=26), u("E1.3", "Rom_Hastati", -20, 60, width=26),
+         u("E1.7", "Rom_Hastati", 38, 60, width=26)]
+    sim = S.SceneSim(A + E, {"E1.6": lane_walk(lane), "E1.4": S.hold(30), "E1.3": S.hold(30), "E1.7": S.hold(30)})
+    rows = []
+
+    def probe(sim):
+        a, e6 = sim.units["A1.6"], sim.units["E1.6"]
+        melee = min(math.dist(a.pos(), e.pos()) for e in sim.live("E") if not e.routing) <= 12.0
+        rows.append((a.x, math.dist(a.pos(), e6.pos()), melee))
+    logs = run_sim(sim, 160, "AI defender", probe)
+    k0 = next((k for k, r in enumerate(rows) if r[1] <= 75.0), None)
+    if k0 is None:
+        return None, logs
+    k1 = next((k for k in range(k0, len(rows)) if rows[k][2]), len(rows) - 1)
+    return rows[k0][0] - min(r[0] for r in rows[k0:k1 + 1]), logs
+
+
+d_on, lf_on = f_run()
+d_off, lf_off = with_switch(BT, "BA2C_ON", False, f_run)
+check("F1: switch on: A1.6 is not braced against E1.6 beside its slot, 'BA2c: A1.6 does not take E1.6 (WS1b brace)' "
+      "logged, it walks at most 5 m outward before its melee (2 m)", d_on is not None and d_on <= 5.0
+      and not any(l.startswith("WS1b: A1.6 braced against E1.6") for l in lf_on)
+      and any(l.startswith("BA2c: A1.6 does not take E1.6 (WS1b brace)") for l in lf_on),
+      (d_on, [l for l in lf_on if l.startswith(("BA2", "WS1b: A1.6"))]))
+check("F2 control: BA2C_ON off: the game fault, A1.6 braced against E1.6 walks at least 15 m outward (22 m, gap "
+      "beside the pike)", d_off is not None and d_off >= 15.0
+      and any(l.startswith("WS1b: A1.6 braced against E1.6") for l in lf_off),
+      (d_off, [l for l in lf_off if l.startswith(("BA2", "WS1b: A1.6"))]))
 
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

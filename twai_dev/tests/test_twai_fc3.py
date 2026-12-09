@@ -7,6 +7,7 @@ more mass (FLD7 hook point), the switch off, FC2 first, attack posture, errors. 
 z north), types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_fc3.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): exact arc scenes of FC3 (apex, dead band, wing timing) measured on cost
 import math
 import os
 
@@ -204,7 +205,7 @@ check("5a: right flank on forest (TR1): not turned back despite the riders, the 
       ({u: spot(g) for u, g in a5.items()}, [x for x in la if "FC3" in x]))
 
 
-print("--- 6. a foreseen encirclement makes a ring, general and missiles inside")
+print("--- 6. a clear encirclement makes a ring, general and missiles inside")
 
 
 def ring_scene(tick, side_x, cav=0):
@@ -228,12 +229,17 @@ st6 = ring_scene(100, 440)
 t6 = tactician(lr, st6, roles=ring_roles(st6))
 gr6 = run(st6, t6)
 no_ring = not [g for g in gr6 if g["name"].startswith("FC3 ")]
-gr6b = run(ring_scene(101, 430), t6)
+gr6x = run(ring_scene(101, 430), t6)   # FC3 fix 08.12.: coming only (foreseen), not clear: no ring
+gr6y = run(ring_scene(102, 165), t6)   # closed in on the left, right and front: clear, held 0 s
+early = [t for t in range(103, 111) if [g for g in run(ring_scene(t, 165), t6) if g["name"].startswith("FC3 ring")]]
+gr6b = t6.last_groups
 ring = fc3(gr6b, "FC3 ring ")
 inside = fc3(gr6b, "FC3 inside ")
 check("6a: his flank groups 440 m off and not seen moving: no ring yet", no_ring, [g["name"] for g in gr6])
-check("6b: next second they close in at 10 m/s (foreseen within 350 m in 20 s): ring of all 6 foot units",
-      sorted(ring) == ids, ([g["name"] for g in gr6b], [x for x in lr if "FC3" in x]))
+check("6a2 (FC3 fix): they close in at 10 m/s, foreseen within 350 m but not clear: no ring",
+      not [g for g in gr6x + gr6y if g["name"].startswith("FC3 ring")], [g["name"] for g in gr6x + gr6y])
+check("6b (FC3 fix): closed in within 40 m on 3 sides: ring only after 8 s, of all 6 foot units",
+      early == [110] and sorted(ring) == ids, (early, [g["name"] for g in gr6b], [x for x in lr if "FC3" in x]))
 cen = t6._fc3.get("ring_c") or (0.0, 0.0)
 rad = [math.hypot(spot(g)[0] - cen[0], spot(g)[1] - cen[1]) for g in ring.values()]
 out = all(math.cos(math.radians(fdir(g) - bear((spot(g)[0] - cen[0], spot(g)[1] - cen[1])))) > 0.95

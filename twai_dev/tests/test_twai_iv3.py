@@ -3,6 +3,8 @@ on the simulator through the field scenes with the repo switch defaults, again, 
 scene 2 with LH1 off; checks crashes, invariant bounds, the closed line, the bait pike, switch restore, determinism.
 Start: python twai_dev\\tests\\test_twai_iv3.py (re-runs itself with PYTHONHASHSEED=0; about 30 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_ON = False   # STR1 07.12.: the switches-off control counts were calibrated with the old cost forecast (re-baseline in STR1b)
+__import__("twai_reply").REPLY1_ON = False   # REPLY1 pin 07.12.: switches-off control scene 4 at 26 (limit 25) by the course of fx1's scene 4
 import json
 import os
 import subprocess
@@ -61,7 +63,12 @@ off_pairs = S.resolve(OFF)
 before = {(m, a): getattr(importlib.import_module(m), a) for m, a in off_pairs}
 D = S.run_all()
 D2 = S.run_all()
+EPX = importlib.import_module("twai_exitpoint")   # ARB7c (04.12.) is a later wave too: off in the off run
+_ep, EPX.ARB7C_MODE = EPX.ARB7C_MODE, "off"
+ZRX = importlib.import_module("twai_z15row")   # ZR2 (05.12.) is a later wave too: off in the off run
+_zr, ZRX.ZR2_ON = ZRX.ZR2_ON, False
 O = S.run_all(off=OFF)
+EPX.ARB7C_MODE, ZRX.ZR2_ON = _ep, _zr
 after = {(m, a): getattr(importlib.import_module(m), a) for m, a in off_pairs}
 D3 = S.run_all()
 L = S.run_all([2], off=["LH1_ON", "twai_alone.ALN1_ON"])   # ALN1 (30.11.) also walks a lone bait pike back: off in

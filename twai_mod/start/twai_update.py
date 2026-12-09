@@ -14,8 +14,8 @@ right after the pre-check.
    TWAI_Rome2/, twai_tactics.py inside, no absolute paths, no "..", else nothing changes), back up every file that
    will change to <root>\\_update_backup\\<old version>_<yyyymmdd_hhmmss>\\ (same relative paths), then copy the new
    files over the folder. An existing twai_mod\\config.json is kept. No file is ever deleted.
-   Game pack: <game>\\data\\TWAI_Claude_Rome2.pack is replaced only when it is byte-equal to the old shipped
-   twai_mod\\pack\\TWAI_Claude_Rome2.pack (backup first) and Rome 2 is not running. Another pack there stays.
+   Game pack: like the install (twai_install.copy_pack): <game>\\data\\TWAI_Claude_Rome2.pack is always replaced when it
+   differs from the shipped one (old one kept as .bak_<date>), unless Rome 2 is running (message).
 Switch UPD1_ON (off: no check, exit 0). Every side effect is injectable (main keyword arguments) for the test.
 Start: python twai_mod\\start\\twai_update.py --root <TWAI folder> --game <game folder>
 Exit code: 0 nothing to do (offline, newest, declined, refused, or the update changed no file / git pulled nothing, so a
@@ -36,6 +36,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import twai_install as I     # noqa: E402  INST1: copy_pack reused (same pack rule as the install)
 import twai_uninstall as U   # noqa: E402  UNINST1 helpers reused: dev_copy, game_running, YES
 
 UPD1_ON = True
@@ -223,31 +224,29 @@ def safe_name(text):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text or "unknown").strip("_.") or "unknown"
 
 
-def update_pack(game, old_pack, new_pack, bdir, running, say):
-    """Game pack step after the file copy: replace <game>\\data\\TWAI_Claude_Rome2.pack only when it is the old shipped
-    pack, the new one differs and Rome 2 is not running. Never fails the update."""
-    if not game or new_pack is None:
-        return
-    data_pack = os.path.join(game, "data", PACK)
-    cur = read_bytes(data_pack)
-    if cur is None or cur == new_pack:
-        return
-    if old_pack is None or cur != old_pack:
-        say("Game pack %s is not the one TWAI shipped (Steam Workshop or own copy): left as it is." % data_pack)
+def update_pack(game, src_pack, new_pack, running, say):
+    """Game pack step after the file copy. INST1 fix 09.12.: behaves like the install (twai_install.copy_pack): a pack in
+    <game>\\data that differs from the shipped one is replaced, the old one kept as <pack>.bak_<date>; a locked file gives
+    a message. src_pack = the shipped pack file in twai_mod\\pack (just updated). Never fails the update."""
+    if not game or new_pack is None or not os.path.isfile(src_pack):
         return
     manual = "Copy twai_mod\\pack\\%s into %s yourself." % (PACK, os.path.join(game, "data"))
-    if running():
+    dst = os.path.join(game, "data", PACK)
+    if running() and os.path.isfile(dst) and not I.same_file(src_pack, dst):
         say("Rome 2 is running: the game pack was not replaced. Close Rome 2, then: " + manual)
         return
+    info = {}
     try:
-        b = os.path.join(bdir, "game_data", PACK)
-        os.makedirs(os.path.dirname(b), exist_ok=True)
-        shutil.copy2(data_pack, b)
-        with open(data_pack, "wb") as f:
-            f.write(new_pack)
-        say("Game pack replaced: %s (old pack in %s)" % (data_pack, b))
+        res = I.copy_pack(game, [src_pack], info=info)
     except OSError as e:
         say("Game pack not replaced (%s). %s" % (e, manual))
+        return
+    if res == "replaced":
+        say("Game pack replaced: %s (old pack in %s)" % (os.path.join(game, "data", PACK), info.get("backup")))
+    elif res == "copied":
+        say("Game pack copied into %s" % os.path.join(game, "data"))
+    elif res == "locked":
+        say("Game pack not replaced (file in use, Rome 2 running?). Close Rome 2, then: " + manual)
 
 
 def zip_update(root, game, url, local, download_fn, running, now, say):
@@ -274,7 +273,6 @@ def zip_update(root, game, url, local, download_fn, running, now, say):
         if not todo:   # nothing differs (e.g. a release without a numeric version.txt): no restart loop
             say("Your TWAI files already match the newest release. Nothing changed.")
             return 0
-        old_pack = read_bytes(os.path.join(root, *PACK_REL.split("/")))
         bdir = os.path.join(root, BACKUP_DIR, "%s_%s" % (safe_name(local), now().strftime("%Y%m%d_%H%M%S")))
         try:
             for rel, dest, _data, exists in todo:
@@ -294,7 +292,7 @@ def zip_update(root, game, url, local, download_fn, running, now, say):
                 say("Update stopped at %s (%s). Your old files are in %s" % (rel, e, bdir))
                 return EXIT_FAILED
         say("%d files updated, old files backed up in %s" % (len(todo), bdir))
-        update_pack(game, old_pack, new_pack, bdir, running, say)
+        update_pack(game, os.path.join(root, *PACK_REL.split("/")), new_pack, running, say)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)   # only the own download folder
     say(DONE)

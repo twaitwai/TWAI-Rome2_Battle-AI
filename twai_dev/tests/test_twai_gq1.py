@@ -232,6 +232,8 @@ else:
 
     # ------------------------------------------------------------ C. GQ1b: riders and the general (session 20261201_182202)
     print("--- C. GQ1b: riders and the general only through a free gate, one at a time")
+    import twai_siegecav as SCV
+    SCV_OLD, SCV.SCV1_ON = SCV.SCV1_ON, False   # SCV1 on: no enemy inside is pinned, so no rider is admitted (2 of 11 checks red, "gate free ... one rider admitted")
     RID = [un("A1.20", "Rom_Equites", -300, 150, 80, kind="cav"), un("A1.21", "Rom_Equites", -320, 170, 80, kind="cav")]
     INF = [un("A1.6", SPEAR, -46, 124, 144, 9.0)]          # the foot is inside already: no foot waits at the gate
     arm2 = [arm[0]] + INF + RID
@@ -317,6 +319,7 @@ else:
           inward(gs, "A1.20") and inward(gs, "A1.21") and why_of(gs, "A1.1")
           and math.dist(why_of(gs, "A1.1")[0]["to"], WG.get("outside") or WG["pos"]) < 1.0, gs[-4:])
     SG.ATT_GATE_QUEUE = True
+    SCV.SCV1_ON = SCV_OLD
 
 if fails:
     print("RESULT gq1: %d FAILED: %s" % (len(fails), "; ".join(fails)))

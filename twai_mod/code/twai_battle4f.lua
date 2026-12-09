@@ -1,11 +1,16 @@
+-- LND2probe 2026-12-09 (12): way B2 off (attack_location(v, true) crashed the game). (11): B2 attack_location (owner go): way A skipped (no create_ship_controller in Rome II), way B2
+-- after way B: uc:attack_location on the beach point as (v) and (v, true), then on the land point inland, each 20 s.
+-- LND1 fix 2026-12-08 (9) (owner go for this Lua change): o=ID,land,<qx>,<qz>,<lx>,<lz> = ship landing probe for one ship,
+-- no release (q = beach point on the map's landing hint line, l = land point behind it). Ways per ship in this order, the
+-- probe stops at the kind flip ship -> inf: A web ship_controller (army:create_ship_controller, add_ships, take_control,
+-- goto), B e3 waypoints (Beach_Ship pattern, final goto inland, dismount once), C planner in Python (o=ID,defend) with a
+-- per-tick retake of every scripted controller (lnd2.retake). Other orders for the ship wait while A and B run. Log
+-- "LND2probe:". Crash guard twai_shipland_trying.txt -> twai_shipland_bad.txt, off with twai_shipland_off.txt (cap shipland).
 -- GAL2 2026-12-01 (owner go): o=ID,drop first calls change_behaviour_active("drop_siege_equipment", true): game test
 -- 01.12. refused both special ability names ("invalid special ability name"); drop_siege_equipment is a toggle of the
 -- UI ability bar like skirmish and fire_at_will. The two special ability names stay as fallbacks.
--- DPL1 2026-11-30 (owner go): deployables probe (section "DPL1 deployables probe"). The script interface has no list of
--- the battlefield deployables (stakes, spike traps, caltrops, barricades, sharp stones, brimstone, fire pits), so the
--- bridge writes every item of bm:buildings() to twai_log.txt (lines "DPL1 ..."): a count at the first tick, all items at
--- the battle start (first tick with phase battle) and again 10 s later. Getters only, each in pcall; crash guard
--- twai_dplprobe_trying.txt -> twai_dplprobe_bad.txt, off with twai_dplprobe_off.txt. No state or order change.
+-- DPL1 removed 2026-12-05 (owner): the deployables probe found nothing readable (Nachtrag_DPL1) and stopped the
+-- bridge at the battle start where its off file was missing; twai_dplprobe_*.txt files are no longer read.
 -- GAL1 2026-11-26 (owner go): o=ID,drop = the unit lets go of the siege vehicle it holds (gallery, tower, ladder) and
 -- is a normal unit again: unitcontroller:perform_special_ability("drop_siege_equipment"), the game's button "Drop siege
 -- equipment" (key in the special ability list of empire.retail.dll next to dismount and board_ship, English text of
@@ -644,7 +649,7 @@ end
 
 -- Z13y: new kinds of calls, each with its own crash guard (see the header). A kind whose first 3 calls all raise an error
 -- is off for the rest of the battle (Python sees it in the cap= line and falls back to the old orders).
-local NEW_KINDS = {"zone", "fire", "skirmish", "guard", "planner", "teleport", "sa", "withdraw", "rout", "melee", "drop"}   -- Z26a: teleport; Z13z4: sa; Z13z7: withdraw; R1: rout; MM1: melee; GAL1: drop
+local NEW_KINDS = {"zone", "fire", "skirmish", "guard", "planner", "teleport", "sa", "withdraw", "rout", "melee", "drop", "shipland"}   -- Z26a: teleport; Z13z4: sa; Z13z7: withdraw; R1: rout; MM1: melee; GAL1: drop; LND1 fix 08.12. (4): shipland
 local newk = {}
 
 local function newk_setup()
@@ -733,15 +738,32 @@ sa_read = function(id, u)
 	return string.sub(t, 1, 60)
 end
 
--- Z13y: game AI planners (wall mode "planner" in Python): one planner per unit, created on its first defend order
+-- Z13y: game AI planner (wall mode "planner" in Python). Fix 09.12.: ONE planner for the AI alliance, created on the
+-- first defend order and reused (add_units per unit, remove_units on drop). Session 20261208_111206 made about 6 planners
+-- and every own land unit walked to a game AI point. planners[id] = true while the unit is with the planner.
 local planners = {}
+local the_planner = nil
+local retake_bad = false
+
+-- after every planner call: each unit TWAI still scripts (ctrl[], not with the planner) is taken back by its controller
+local function planner_retake()
+	for cid, c in pairs(ctrl) do
+		if not planners[cid] then
+			local ok, err = pcall(function() c:take_control() end)
+			if not ok and not retake_bad then
+				retake_bad = true
+				log("planner: take_control back failed on " .. tostring(cid) .. ": " .. tostring(err))
+			end
+		end
+	end
+end
 
 local function planner_drop(id)
-	local p = planners[id]
-	if not p then return end
+	if not planners[id] then return end
 	planners[id] = nil
 	local _, u = find(id)
-	if u then pcall(function() p:remove_units(u) end) end
+	if u and the_planner then pcall(function() the_planner:remove_units(u) end) end
+	planner_retake()
 	log("planner " .. id .. ": back to TWAI")
 end
 
@@ -769,14 +791,17 @@ local function planner_defend(id, uc, x, z, r)
 	local _, u = find(id)
 	if not u then return "unknown unit" end
 	return newcall("planner", id, "planner defend_position", function()
-		local p = planners[id]
-		if not p then
-			p = bm:alliances():item(ai_idx):create_ai_unit_planner()
-			uc:take_control()
-			p:add_units(u)
-			planners[id] = p
+		if not the_planner then
+			the_planner = bm:alliances():item(ai_idx):create_ai_unit_planner()
+			log("planner: one AI unit planner for the alliance created (first unit " .. id .. ")")
 		end
-		p:defend_position(zvec(x, z), r)
+		if not planners[id] then
+			uc:take_control()
+			the_planner:add_units(u)
+			planners[id] = true
+		end
+		the_planner:defend_position(zvec(x, z), r)
+		planner_retake()
 	end)
 end
 
@@ -936,14 +961,322 @@ local function f6_note(id, key)
 		numstr(safe_call(u, "number_of_men_alive")), type(y) == "number" and string.format("%.1f", y) or "nil"))
 end
 
+-- LND1 fix 2026-12-08 (9) (owner 08.12.: all three landing ways in one pack, per ship in the order A, B, C, the probe stops
+-- at the first landing = kind flip ship -> inf; a ship is never released). Way A, the web snippet (expected to fail, to be
+-- proven in the game): army:ships() once (info only), army:create_ship_controller(), sc:add_ships(ship) (else
+-- sc:add_units(ship)), sc:take_control(), sc:goto_location(land point, true); any error ends way A at once, else it is
+-- watched lnd2.a_s s. Way B, the E3 pattern (Rome II e3_common.lua Beach_Ship, twai_dev/docs/ATTILA_LANDING.md): the ship's
+-- own unit controller takes it back, loose_formation(false) where it exists, lnd2.wp_n sea waypoints on the ship's line to
+-- the beach point (the next one within lnd2.wp_r m, at most half a leg, or when the ship stops, or after lnd2.wp_s s), then
+-- a run goto lnd2.inland m inland behind the beach point, wait for is_idle() or lnd2.idle_s s (place every 5 s, passed the
+-- old lnd2.stop_m m stop or not, 20261208_182349), then the behaviour dismount once and lnd2.after_s s for the flip. Way C is
+-- Python's (twai_landing LND1_PROBE_PLANNER_ON): the ship alone to the game AI planner (o=ID,defend); lnd2.retake calls
+-- take_control on every scripted controller every tick while any unit is with the planner. lnd2.max_s caps A and B
+-- together; Python waits LND1_PROBE_S = LND1_PROBE_MAX_S + 15 s (twai_landing.py): keep both in step. Earlier evidence
+-- (fix (4), (7)): perform_special_ability refused "dismount", plain gotos stopped 81 m off the beach. One local table (the
+-- main chunk is near Lua's local limit).
+-- LND2probe 2026-12-08 (11): B2 attack_location (owner 08.12.: the player's beach landing may be an attack-type order).
+-- Way A is skipped (create_ship_controller does not exist in Rome II, game test 20261208_201253); its code stays unused.
+-- Way B2 runs only when way B did not land: the ship's own unit controller, dismount off, then one try after the other,
+-- each in pcall under the crash guard and watched lnd2.b2_s s: attack_location(beach point) as (v), as (v, true), then
+-- attack_location(land point lnd2.inland m inland) with the form that worked ((v) first); a refused try goes on at once.
+-- The flip ship -> inf ends it (lnd2.tick). No enemy unit or building target, never an own unit. lnd2.max_s now caps
+-- B (3 x 15 + 40 + 10 = 95 s) and B2 (3 x 20 = 60 s) together, plus 5 s slack: 160 s; twai_landing LND1_PROBE_MAX_S is kept in step.
+local lnd2 = {on = {}, a_s = 30, wp_n = 3, wp_r = 40, wp_s = 15, inland = 25, idle_s = 40, after_s = 10, b2_s = 20,
+	max_s = 100, stop_m = 81}
+
+lnd2.dist = function(ax, az, bx, bz)
+	return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2)
+end
+
+lnd2.dismount = function(uc)
+	pcall(function() uc:change_behaviour_active("dismount", false) end)   -- a toggle that is on already would not fire
+	uc:change_behaviour_active("dismount", true)
+end
+
+lnd2.info = function(id, p)
+	local e = roster[id]
+	if not e or not e.u then return "unit gone" end
+	local x, z = pos_of(e.u)
+	local moved, dq = -1, -1
+	if x and z then
+		moved = lnd2.dist(x, z, p.px, p.pz)
+		dq = lnd2.dist(x, z, p.qx, p.qz)
+	end
+	return string.format("at (%.0f, %.0f), moved %.0f m in this way, kind %s, has_ships %s, dismounted %s, behaviour "
+		.. "dismount %s, moving %s, idle %s, %.0f m from the beach point", x or 0, z or 0, moved, tostring(e.kind),
+		tostring(safe_call(e.u, "has_ships")), tostring(safe_call(e.u, "is_dismounted_ships")),
+		tostring(safe_call(e.u, "is_behaviour_active", "dismount")), tostring(safe_call(e.u, "is_moving")),
+		tostring(safe_call(e.u, "is_idle")), dq)
+end
+
+-- one engine call of a way under the crash guard (twai_shipland_trying.txt names the call), logged with its result
+lnd2.call = function(id, way, label, fn)
+	newk_mark("shipland", "way " .. way .. " " .. label .. " on " .. id)
+	local ok, r = pcall(fn)
+	newk_mark("shipland", "")
+	local txt = "ok"
+	if not ok then txt = "error " .. tostring(r)
+	elseif type(r) == "string" or type(r) == "number" then txt = "ok " .. tostring(r) end
+	log(string.format("LND2probe: %s way %s %s -> %s", id, way, label, txt))
+	return ok, r
+end
+
+-- way A, the web snippet: false at the first error (way B next)
+lnd2.way_a = function(id, p)
+	p.way, p.t, p.log5 = "A", tick, tick
+	local army, u = find(id)
+	if not army or not u then
+		log("LND2probe: " .. id .. " way A: army or ship not found")
+		return false
+	end
+	lnd2.call(id, "A", "army:ships()", function()   -- info only (count): its result does not end way A
+		local s = army:ships()
+		local okc, n = pcall(function() return s:count() end)
+		if okc then return "count " .. tostring(n) end
+		return tostring(s)
+	end)
+	local ok, sc = lnd2.call(id, "A", "create_ship_controller", function()
+		local c = army:create_ship_controller()
+		if c == nil then error("returned nil") end
+		return c
+	end)
+	if not ok then return false end
+	p.sc = sc   -- never released (owner 08.12.: no release); way B takes the ship back with its own unit controller
+	if not lnd2.call(id, "A", "add_ships", function() sc:add_ships(u) end)
+		and not lnd2.call(id, "A", "add_units", function() sc:add_units(u) end) then return false end
+	if not lnd2.call(id, "A", "take_control", function() sc:take_control() end) then return false end
+	return (lnd2.call(id, "A", string.format("goto_location land point (%.0f, %.0f) run", p.lx, p.lz), function()
+		sc:goto_location(zvec(p.lx, p.lz), true)
+	end))
+end
+
+-- way B: the next sea waypoint, after the last one the final goto inland; false when the goto is refused
+lnd2.b_next = function(id, p)
+	p.k, p.tk = p.k + 1, tick
+	local w = p.wp[p.k]
+	local label, tx, tz = "final goto inland run", p.fin[1], p.fin[2]
+	if w then label, tx, tz = "goto sea waypoint " .. p.k .. " run", w[1], w[2] end
+	return (lnd2.call(id, "B", string.format("%s (%.0f, %.0f)", label, tx, tz), function()
+		p.uc:goto_location(zvec(tx, tz), true)
+	end))
+end
+
+-- way B, the E3 pattern (Beach_Ship): false when its first goto is refused
+lnd2.way_b = function(id, p)
+	p.way, p.t, p.log5, p.dm = "B", tick, tick, false
+	local e = roster[id]
+	local x, z = nil, nil
+	if e and e.u then x, z = pos_of(e.u) end
+	x, z = x or p.px, z or p.pz
+	p.px, p.pz = x, z
+	lnd2.call(id, "B", "take_control (own unit controller back)", function() p.uc:take_control() end)
+	lnd2.call(id, "B", "loose_formation(false)", function() p.uc:loose_formation(false) end)
+	pcall(function() p.uc:change_behaviour_active("dismount", false) end)   -- fix 08.12. (7): an active dismount held the gotos
+	local d = lnd2.dist(x, z, p.qx, p.qz)
+	local ux, uz = 0, 0
+	if d > 1 then ux, uz = (p.qx - x) / d, (p.qz - z) / d end
+	p.wp = {}
+	for k = 1, lnd2.wp_n do   -- evenly on the ship's line to the beach point, the last one a quarter of the way off it
+		local r = d * (lnd2.wp_n + 1 - k) / (lnd2.wp_n + 1)
+		p.wp[k] = {p.qx - ux * r, p.qz - uz * r}
+	end
+	local dl = lnd2.dist(p.qx, p.qz, p.lx, p.lz)
+	local ix, iz = ux, uz
+	if dl > 1 then ix, iz = (p.lx - p.qx) / dl, (p.lz - p.qz) / dl end
+	p.fin = {p.qx + ix * lnd2.inland, p.qz + iz * lnd2.inland}
+	p.wr = math.min(lnd2.wp_r, 0.5 * d / (lnd2.wp_n + 1))
+	p.k, p.minq = 0, d
+	log(string.format("LND2probe: %s way B e3 waypoints from (%.0f, %.0f), %.0f m from the beach point: %d sea waypoints, "
+		.. "the next within %.0f m, final goto (%.0f, %.0f) %d m inland", id, x, z, d, lnd2.wp_n, p.wr, p.fin[1], p.fin[2],
+		lnd2.inland))
+	return lnd2.b_next(id, p)
+end
+
+-- way B2 (fix 08.12. (11)): the next attack_location try; a refused one goes on at once, after the last one way C
+lnd2.b2_next = function(id, p)
+	while true do
+		p.b2k = p.b2k + 1
+		local k, tx, tz, where, two = p.b2k, p.qx, p.qz, "beach point", false
+		if k == 2 then two = true
+		elseif k == 3 then tx, tz, where, two = p.fin[1], p.fin[2], "land point " .. lnd2.inland .. " m inland", p.b2two == true
+		elseif k > 3 then
+			lnd2.c(id, p, "way B2 attack_location did not land the ship")
+			return
+		end
+		local e = roster[id]
+		local x, z = nil, nil
+		if e and e.u then x, z = pos_of(e.u) end
+		p.px, p.pz, p.tk, p.log5 = x or p.px, z or p.pz, tick, tick
+		local ok = lnd2.call(id, "B2", string.format("attack_location %s (%.0f, %.0f) %s", where, tx, tz,
+			two and "(v, true)" or "(v)"), function()
+			if two then p.uc:attack_location(zvec(tx, tz), true) else p.uc:attack_location(zvec(tx, tz)) end
+		end)
+		if ok then
+			if k == 1 then p.b2v = true elseif k == 2 and not p.b2v then p.b2two = true end
+			return
+		end
+	end
+end
+
+-- way B2 starts when way B ended without a landing
+-- (12) 09.12.: way B2 is off. attack_location(v, true) crashed the game every time about 1 s after "ok" (game tests
+-- 20261208_232317 23:31, 20261209 00:49 and 00:56: the last log line each time); attack_location(v) moved the ship 0 m.
+-- A pcall does not catch a crash inside the engine. After way B the probe ends and way C (Python, planner) follows.
+lnd2.way_b2 = function(id, p, why)
+	log(string.format("LND2probe: %s way B did not land (%s); way B2 is off (attack_location(v, true) crashed the game, "
+		.. "(v) moved 0 m: game tests 08./09.12.)", id, why))
+	lnd2.c(id, p, "way B did not land the ship")
+end
+
+lnd2.b2_tick = function(id, p, e)
+	if tick - p.log5 >= 5 then
+		p.log5 = tick
+		log("LND2probe: " .. id .. " way B2 try " .. p.b2k .. " " .. lnd2.info(id, p))
+	end
+	if tick - p.tk >= lnd2.b2_s then
+		log(string.format("LND2probe: %s way B2 try %d no landing after %d s -> %s", id, p.b2k, tick - p.tk,
+			lnd2.info(id, p)))
+		lnd2.b2_next(id, p)
+	end
+end
+
+-- the probe ends without a landing: way C is Python's (planner), the ship stays under TWAI (no release)
+lnd2.c = function(id, p, why)
+	log(string.format("LND2probe: %s %s: ways B and B2 did not land the ship in %d s; way C next: Python hands the ship alone "
+		.. "to the game AI planner (o=ID,defend, LND1_PROBE_PLANNER_ON; off: it stays at sea), no release", id, why,
+		tick - p.t0))
+	lnd2.on[id] = nil
+end
+
+lnd2.b_tick = function(id, p, e)
+	local x, z = pos_of(e.u)
+	local moving = safe_call(e.u, "is_moving")
+	if x and z then
+		local dq = lnd2.dist(x, z, p.qx, p.qz)
+		if dq < p.minq then p.minq = dq end
+		if tick - p.log5 >= 5 then
+			p.log5 = tick
+			log(string.format("LND2probe: %s way B %s: at (%.0f, %.0f), %.0f m from the beach point (closest %.0f m, %s the "
+				.. "old %d m stop), moving %s", id, p.k <= lnd2.wp_n and ("sea waypoint " .. p.k) or
+				(p.dm and "after the dismount" or "final goto"), x, z, dq, p.minq,
+				p.minq < lnd2.stop_m and "passed" or "not past", lnd2.stop_m, tostring(moving)))
+		end
+	end
+	if p.k <= lnd2.wp_n then
+		local w = p.wp[p.k]
+		local near = x and z and lnd2.dist(x, z, w[1], w[2]) <= p.wr
+		local stopped = tick - p.tk >= 3 and moving == false
+		if near or stopped or tick - p.tk >= lnd2.wp_s then
+			log(string.format("LND2probe: %s way B sea waypoint %d %s after %d s", id, p.k,
+				near and "reached" or (stopped and "not reached, the ship stopped" or "not reached, time over"), tick - p.tk))
+			if not lnd2.b_next(id, p) then lnd2.way_b2(id, p, "a way B goto was refused") end
+		end
+	elseif not p.dm then
+		local idle = tick - p.tk >= 3 and safe_call(e.u, "is_idle") == true
+		if idle or tick - p.tk >= lnd2.idle_s then
+			log(string.format("LND2probe: %s way B final goto %s after %d s -> %s", id, idle and "idle" or "time over",
+				tick - p.tk, lnd2.info(id, p)))
+			p.dm, p.tk = true, tick
+			lnd2.call(id, "B", 'change_behaviour_active("dismount", true) once', function() lnd2.dismount(p.uc) end)
+		end
+	elseif tick - p.tk >= lnd2.after_s then
+		lnd2.way_b2(id, p, string.format("way B dismount without a flip in %d s (closest %.0f m to the beach point)",
+			lnd2.after_s, p.minq))
+	end
+end
+
+lnd2.start = function(id, uc, f)
+	local qx, qz, lx, lz = tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), tonumber(f[6])
+	if not qx or not qz or not lx or not lz then return "bad coords" end
+	return newcall("shipland", id, "ship landing probe", function()
+		local e = roster[id]
+		if not e or e.kind ~= "ship" then error("not a ship") end
+		local x, z = pos_of(e.u)
+		local p = {uc = uc, qx = qx, qz = qz, lx = lx, lz = lz, px = x or qx, pz = z or qz, t0 = tick, t = tick, way = "B",
+			log5 = tick, held = false}
+		lnd2.on[id] = p
+		log(string.format("LND2probe: %s start at (%.0f, %.0f): beach point (%.0f, %.0f), land point (%.0f, %.0f); ways B "
+			.. "e3 waypoints, B2 attack_location, then C planner in Python; up to %d s", id, x or 0, z or 0, qx, qz, lx, lz,
+			lnd2.max_s))
+		log("LND2probe: " .. id .. " way A skipped (create_ship_controller does not exist in Rome II, game test "
+			.. "20261208_201253)")
+		if not lnd2.way_b(id, p) then lnd2.way_b2(id, p, "a way B goto was refused") end
+	end)
+end
+
+-- while the probe leads a ship, other orders for it wait (one log line); a release ends the probe
+lnd2.hold = function(id, cmd)
+	local p = lnd2.on[id]
+	if not p.held then
+		p.held = true
+		log("LND2probe: " .. id .. " holds back " .. tostring(cmd) .. " lines while the probe runs (later ones not logged)")
+	end
+	return "ok"
+end
+
+-- way C (PULL_ANALYSIS_0812 measure 3): while any unit is with the game AI planner, every scripted controller (ctrl[],
+-- not planners[]) takes its unit back every tick (planner_retake, pcall each); one log line on, one off
+lnd2.retake = function()
+	local who = next(planners)
+	if not who then
+		if lnd2.rt then
+			log(string.format("LND2probe: way C per-tick retake off (no unit with the planner) after %d ticks", lnd2.rt.n))
+			lnd2.rt = nil
+		end
+		return
+	end
+	if not lnd2.rt then
+		lnd2.rt = {n = 0}
+		log("LND2probe: way C per-tick retake on: " .. tostring(who) .. " is with the game AI planner, take_control on "
+			.. "every scripted controller every tick")
+	end
+	planner_retake()
+	lnd2.rt.n = lnd2.rt.n + 1
+end
+
+-- every tick after write_state (kind read) and before read_orders: the flip or the probe's end frees the ship at once
+lnd2.tick = function()
+	pcall(lnd2.retake)
+	for id, p in pairs(lnd2.on) do
+		local e = roster[id]
+		if not e or not e.u then
+			log("LND2probe: " .. id .. " is gone, probe ended")
+			lnd2.on[id] = nil
+		elseif e.kind ~= "ship" then
+			log(string.format("LND2probe: %s ship -> %s in way %s (%d s in this way, %d s in all)", id, tostring(e.kind),
+				p.way, tick - p.t, tick - p.t0))
+			lnd2.on[id] = nil
+		elseif tick - p.t0 >= lnd2.max_s then
+			lnd2.c(id, p, "probe time over in way " .. p.way)
+		elseif p.way == "B2" then
+			lnd2.b2_tick(id, p, e)
+		elseif p.way == "A" then
+			if tick - p.log5 >= 5 then
+				p.log5 = tick
+				log("LND2probe: " .. id .. " way A " .. lnd2.info(id, p))
+			end
+			if tick - p.t >= lnd2.a_s then
+				log(string.format("LND2probe: %s way A watched %d s without a landing, way B next", id, lnd2.a_s))
+				if not lnd2.way_b(id, p) then lnd2.c(id, p, "a way B goto was refused") end
+			end
+		else
+			lnd2.b_tick(id, p, e)
+		end
+	end
+end
+
 local function exec(f)
 	local id, cmd = f[1], f[2]
 	if record then return "ok" end
 	if probe_busy[id] then return "ok" end
+	if lnd2.on[id] and cmd ~= "release" then return lnd2.hold(id, cmd) end   -- LND1 fix 08.12. (4): the probe leads the ship
 	if planners[id] and (PLANNER_OUT[cmd] or cmd == "release") then planner_drop(id) end
 	if cmd == "release" then
+		lnd2.on[id] = nil
 		if ctrl[id] then pcall(function() ctrl[id]:release_control() end); ctrl[id] = nil end
 		melee_state[id] = nil
+		planner_retake()   -- 2026-12-09 release: the game AI must not take the other scripted units (owner test 20261208_140208)
 		return "ok"
 	end
 	local uc = get_ctrl(id)
@@ -1043,6 +1376,9 @@ local function exec(f)
 		end)
 		if r == "ok" then log("drop " .. id .. " (" .. tostring(used) .. ")") end
 		return r
+	elseif cmd == "land" then
+		-- LND1 fix 08.12. (4): o=A1.20,land,<qx>,<qz>,<lx>,<lz> = ship landing probe (lnd2 above)
+		return lnd2.start(id, uc, f)
 	elseif cmd == "teleport" then
 		-- Z26a: o=A1.5,teleport,<x>,<z>[,<angle>[,<width>]]: only during the deployment
 		return do_teleport(id, uc, f)
@@ -2464,257 +2800,6 @@ function twai_siege_tick()
 	end
 end
 
--- ---------------------------------------------------------------- DPL1 deployables probe
--- DPL1 2026-11-30 (owner go): which battlefield deployables (stakes, spike traps, caltrops, barricades, sharp stones,
--- brimstone, fire pits) stand on the field, where and whose. The script interface has no deployables list
--- (empire.retail.dll: the battle, alliance and army tables have none, the unitcontroller only the actions
--- interact_with_deployable and select_deployable_object; PLACED_DEPLOYABLE_LIST lives in the battle setup, not in a
--- script table; the game's battle scripts never name a deployable). So the probe writes bm:buildings() to twai_log.txt:
---   first tick    "DPL1 baseline count=<n>" (map buildings; the player has placed nothing yet)
---   battle start  (first tick with phase battle: Deployed event or movement fallback; without a phase line the first
---                 tick, label start_nophase) every item as one line "DPL1 start i=<k> str=... name=... position=x/z/y
---                 ...", then "DPL1 start count=...", the getter line and the functions line
---   10 s later    every item again ("DPL1 plus10s ...") and its count line
--- Per item only getters (GETTERS) are called: lookup on item 1 first, then a call without arguments, each in pcall.
--- Found list functions (CALL) are called once without arguments, all other names are only looked up. Crash guard: the
--- first call of each getter and list function runs under twai_dplprobe_trying.txt; a marker left over at the next
--- battle goes to twai_dplprobe_bad.txt and that step is skipped from then on (a stop inside the item loop, marker
--- "dump ...", switches the probe off). Off with twai_dplprobe_off.txt. Runs after the state and the orders of the tick.
--- twai_dev/tools/twai_dplprobe.py makes a table of the lines.
-local dpl = {setup = false, off = false, why = nil, skip = {}, tried = {}, base = false, start = nil, plus = false,
-	have = nil, label = "", MAX = 3000, FLUSH = 100}
-dpl.GETTERS = {"name", "key", "type", "building_type", "model", "unique_ui_id", "unique_id", "id", "position",
-	"central_position", "alliance_owner_id", "army", "owner", "health", "is_destroyed", "is_garrisoned",
-	"currently_garrisoned", "capacity"}
-dpl.LOOK = {
-	{"bm", {"deployables", "deployable_count", "deployable_item", "placed_deployables", "obstacles", "barricades", "traps"}},
-	{"buildings", {"count", "item", "garrisonable_count", "garrisonable_item", "deployable_count", "deployable_item"}},
-	{"alliance", {"deployables", "deployable_count", "has_deployables", "placed_deployables"}},
-	{"army", {"deployables", "deployable_count", "available_deployables", "placed_deployables", "deployable_item"}},
-	{"unitcontroller", {"interact_with_deployable", "select_deployable_object", "deployables"}}}
-dpl.CALL = {deployables = true, deployable_count = true, placed_deployables = true, obstacles = true, barricades = true,
-	traps = true, has_deployables = true, available_deployables = true}
-dpl.LIKE = {"stake", "spike", "caltrop", "barricade", "trap", "sharp_stone", "brimstone", "fireball", "fire_pit",
-	"deployable", "pavis"}
-
-function dpl.mark(txt)
-	pcall(function() local w = open("twai_dplprobe_trying.txt", "w"); if w then w:write(txt); w:close() end end)
-end
-
--- several lines into twai_log.txt with one open (the item lines of a dump)
-function dpl.out(lines)
-	pcall(function()
-		local f = open("twai_log.txt", "a")
-		if not f then return end
-		local ts = os.date("%H:%M:%S ") .. "[battle4f] "
-		for _, s in ipairs(lines) do f:write(ts .. s .. "\n") end
-		f:close()
-	end)
-end
-
-function dpl.init()
-	dpl.setup = true
-	pcall(function()
-		local r = open("twai_dplprobe_off.txt", "r")
-		if r then r:close(); dpl.off = true; dpl.why = "twai_dplprobe_off.txt" end
-	end)
-	if dpl.off then log("DPL1: deployables probe off (" .. dpl.why .. ")"); return end
-	pcall(function()
-		local r = open("twai_dplprobe_trying.txt", "r")
-		if not r then return end
-		local t = string.gsub(r:read("*a") or "", "%s+$", "")
-		r:close()
-		if t ~= "" then
-			local a = open("twai_dplprobe_bad.txt", "a")
-			if a then a:write(t .. "\n"); a:close() end
-			dpl.mark("")
-			log("DPL1: the last battle stopped during '" .. t .. "': skipped from now on (twai_dplprobe_bad.txt)")
-		end
-	end)
-	pcall(function()
-		local r = open("twai_dplprobe_bad.txt", "r")
-		if not r then return end
-		local all = r:read("*a") or ""
-		r:close()
-		for line in string.gmatch(all, "[^\r\n]+") do
-			dpl.skip[line] = true
-			if string.sub(line, 1, 5) == "dump " then dpl.off = true; dpl.why = "the item loop stopped the bridge: " .. line end
-		end
-	end)
-	if dpl.off then log("DPL1: deployables probe off (" .. dpl.why .. ")"); return end
-	local sk = {}
-	for k, _ in pairs(dpl.skip) do sk[#sk + 1] = k end
-	log("DPL1: deployables probe on (count now, every building at the battle start and 10 s later)" ..
-		(#sk > 0 and (", skipped: " .. table.concat(sk, "; ")) or ""))
-end
-
--- fn under the crash guard of step key; after its first call the marker goes back to the current dump (or empty)
-function dpl.guard(key, fn)
-	if dpl.skip[key] then return false, "skipped (twai_dplprobe_bad.txt)" end
-	local fresh = not dpl.tried[key]
-	if fresh then dpl.mark(key) end
-	local ok, v = pcall(fn)
-	if fresh then dpl.tried[key] = true; dpl.mark(dpl.label) end
-	return ok, v
-end
-
--- one value as text without blanks, commas or "=" (numbers, booleans, strings, vectors x/z/y, other objects by tostring)
-function dpl.val(v)
-	if v == nil then return "nil" end
-	local t = type(v)
-	if t == "number" then
-		if v == math.floor(v) and math.abs(v) < 1e9 then return string.format("%d", v) end
-		return string.format("%.3f", v)
-	end
-	if t == "boolean" then return tostring(v) end
-	if t == "string" then return (string.gsub(v, "[%s,;=]", "_")) end
-	local x, z, y = safe_call(v, "get_x"), safe_call(v, "get_z"), safe_call(v, "get_y")
-	if type(x) == "number" and type(z) == "number" then
-		return string.format("%.1f/%.1f/%s", x, z, type(y) == "number" and string.format("%.1f", y) or "nil")
-	end
-	local ok, s = pcall(tostring, v)
-	if ok and type(s) == "string" then return (string.gsub(s, "[%s,;=]", "_")) end
-	return "<" .. t .. ">"
-end
-
-function dpl.like(s)
-	if type(s) ~= "string" then return false end
-	local l = string.lower(s)
-	for _, w in ipairs(dpl.LIKE) do if string.find(l, w, 1, true) then return true end end
-	return false
-end
-
--- which getters item 1 has (lookup only); the same table serves every item
-function dpl.getters_of(b)
-	local have, miss, skipped = {}, {}, {}
-	for _, g in ipairs(dpl.GETTERS) do
-		if dpl.skip["getter " .. g] then skipped[#skipped + 1] = g
-		elseif has_fn(b, g) then have[#have + 1] = g
-		else miss[#miss + 1] = g end
-	end
-	dpl.have = have
-	return "DPL1 getters on item 1: " .. (#have > 0 and table.concat(have, " ") or "-") .. " | absent: " ..
-		(#miss > 0 and table.concat(miss, " ") or "-") .. (#skipped > 0 and (" | skipped: " .. table.concat(skipped, " ")) or "")
-end
-
-function dpl.dump(label)
-	local t0 = clock()
-	dpl.label = "dump " .. label
-	dpl.mark(dpl.label)
-	local bs = nil
-	pcall(function() bs = bm:buildings() end)
-	local n = bs and safe_call(bs, "count")
-	if type(n) ~= "number" then
-		dpl.label = ""; dpl.mark("")
-		dpl.out({"DPL1 " .. label .. " count=nil (bm:buildings() not readable) tick=" .. tick})
-		return
-	end
-	local buf, like, likes, listed, gline = {}, {}, 0, 0, nil
-	local lim = math.min(n, dpl.MAX)
-	for i = 1, lim do
-		local b = nil
-		pcall(function() b = bs:item(i) end)
-		if b then
-			if not dpl.have then gline = dpl.getters_of(b) end
-			local parts = {"DPL1 " .. label .. " i=" .. i}
-			local okS, s = pcall(tostring, b)
-			if not okS or type(s) ~= "string" then s = nil end
-			parts[2] = "str=" .. (s and dpl.val(s) or "nil")
-			local nm = nil
-			for _, g in ipairs(dpl.have) do
-				local ok, v = dpl.guard("getter " .. g, function() return b[g](b) end)
-				parts[#parts + 1] = g .. "=" .. (ok and dpl.val(v) or "fail")
-				if ok and g == "name" and type(v) == "string" then nm = v end
-			end
-			if dpl.like(nm) or dpl.like(s) then
-				parts[#parts + 1] = "like=1"
-				likes = likes + 1
-				local k = dpl.val(nm or s)
-				like[k] = (like[k] or 0) + 1
-			end
-			buf[#buf + 1] = table.concat(parts, " ")
-			listed = listed + 1
-		else
-			buf[#buf + 1] = "DPL1 " .. label .. " i=" .. i .. " item=nil"
-		end
-		if #buf >= dpl.FLUSH then dpl.out(buf); buf = {} end
-	end
-	local tail = {}
-	for k, c in pairs(like) do tail[#tail + 1] = k .. "x" .. c end
-	buf[#buf + 1] = string.format("DPL1 %s count=%d listed=%d like=%d tick=%d phase=%s ai_alliance=%s player_alliance=%s%s ms=%.0f",
-		label, math.floor(n), listed, likes, tick, tostring(bphase), tostring(ai_idx), tostring(pl_idx),
-		n > lim and (" cut=" .. lim) or "", (clock() - t0) * 1000)
-	if #tail > 0 then buf[#buf + 1] = "DPL1 " .. label .. " like: " .. table.concat(tail, " ") end
-	if gline then buf[#buf + 1] = gline end
-	dpl.out(buf)
-	dpl.label = ""
-	dpl.mark("")
-end
-
--- deployable or obstacle list functions on the battle, the buildings list, an alliance, an army, a unitcontroller
-function dpl.functions()
-	local objs = {bm = bm}
-	pcall(function() objs.buildings = bm:buildings() end)
-	pcall(function() objs.alliance = bm:alliances():item(ai_idx or 1) end)
-	pcall(function() objs.army = bm:alliances():item(ai_idx or 1):armies():item(1) end)
-	for _, uc in pairs(ctrl) do objs.unitcontroller = uc; break end
-	local parts, calls = {}, {}
-	for _, e in ipairs(dpl.LOOK) do
-		local o, found = objs[e[1]], {}
-		if o then
-			for _, f in ipairs(e[2]) do
-				if has_fn(o, f) then
-					found[#found + 1] = f
-					if dpl.CALL[f] then calls[#calls + 1] = {e[1], f, o} end
-				end
-			end
-		end
-		parts[#parts + 1] = e[1] .. ": " .. (o and (#found > 0 and table.concat(found, " ") or "-") or "no object")
-	end
-	local out = {"DPL1 functions " .. table.concat(parts, " | ")}
-	for _, c in ipairs(calls) do
-		local key = "fn " .. c[1] .. ":" .. c[2]
-		local ok, v = dpl.guard(key, function() return c[3][c[2]](c[3]) end)
-		local cnt = ok and safe_call(v, "count") or nil
-		out[#out + 1] = "DPL1 call " .. c[1] .. ":" .. c[2] .. "() -> " .. (ok and dpl.val(v) or ("fail " .. dpl.val(tostring(v)))) ..
-			(type(cnt) == "number" and (" count=" .. cnt) or "")
-		if type(cnt) == "number" then
-			for i = 1, math.min(cnt, 20) do
-				local it = nil
-				pcall(function() it = v:item(i) end)
-				out[#out + 1] = "DPL1 call " .. c[1] .. ":" .. c[2] .. " i=" .. i .. " str=" .. dpl.val(it) ..
-					" position=" .. dpl.val(it and safe_call(it, "position"))
-			end
-		end
-	end
-	dpl.out(out)
-end
-
-function twai_dpl_tick()
-	if not dpl.setup then dpl.init() end
-	if dpl.off then return end
-	if not dpl.base then
-		dpl.base = true
-		local ok, n = dpl.guard("baseline", function() return bm:buildings():count() end)
-		dpl.out({"DPL1 baseline count=" .. (ok and dpl.val(n) or "nil") .. " tick=" .. tick .. " phase=" .. tostring(bphase)})
-	end
-	if not dpl.start then
-		if bphase == "deploy" then return end
-		dpl.start = tick
-		local label = (bphase == "battle") and "start" or "start_nophase"
-		local ok, err = pcall(dpl.dump, label)
-		if not ok then dpl.label = ""; dpl.mark(""); log("DPL1 " .. label .. " stopped: " .. tostring(err)) end
-		local okf, errf = pcall(dpl.functions)
-		if not okf then dpl.label = ""; dpl.mark(""); log("DPL1 functions stopped: " .. tostring(errf)) end
-		return
-	end
-	if not dpl.plus and tick >= dpl.start + 10 then
-		dpl.plus = true
-		local ok, err = pcall(dpl.dump, "plus10s")
-		if not ok then dpl.label = ""; dpl.mark(""); log("DPL1 plus10s stopped: " .. tostring(err)) end
-	end
-end
-
 function twai_bridge_tick()
 	local start = clock()
 	local ok, err = pcall(function()
@@ -2728,6 +2813,8 @@ function twai_bridge_tick()
 		local okt, errt = pcall(teleport_report)
 		if not okt then log("ERR teleport report " .. tick .. ": " .. tostring(errt)) end
 		write_state()
+		local okq, errq = pcall(lnd2.tick)   -- LND1 fix 08.12. (4): ship landing probe
+		if not okq then log("ERR LND2probe " .. tick .. ": " .. tostring(errq)) end
 		t0 = clock()
 		read_orders()
 		add("orders", t0)
@@ -2741,8 +2828,6 @@ function twai_bridge_tick()
 	if not oks then log("ERR siege " .. tick .. ": " .. tostring(errs)) end
 	local oke, erre = pcall(twai_engine_tick)
 	if not oke then log("ERR engine " .. tick .. ": " .. tostring(erre)) end
-	local okd, errd = pcall(twai_dpl_tick)   -- DPL1: deployables probe, after the state and the orders of this tick
-	if not okd then log("ERR dpl " .. tick .. ": " .. tostring(errd)) end
 	-- UI3: nothing after the pcalls may raise into the engine (kept from UI2).
 	pcall(function()
 		local dt = clock() - start
@@ -2751,7 +2836,7 @@ function twai_bridge_tick()
 	end)
 end
 
-log("twai_battle4f.lua loaded (version 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-30 DPL1: deployables probe, bm:buildings() at the battle start and 10 s later; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles)")
+log("twai_battle4f.lua loaded (version 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles)")
 pcall(function()
 	local r = open("twai_record.txt", "r")
 	if r then r:close(); record = true end

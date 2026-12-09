@@ -29,6 +29,8 @@ import math
 import sys
 
 SPG1_ON = True
+SPG1D_ON = True          # fix 06.12. (game test 20261206_000910 battle 2, owner rule PKW1 "no side jobs"): a PKW1 block
+                         # member (hoplites too) never leaves the block for his general; spears outside the block as before
 SPG1B_ON = True          # fix 02.12.2026 (game test 20261202_003728): pikes never attack his general (A1.2 left the
                          # pike block for E1.10); hoplites and spears as before
 SPG1_NEAR_M = 80.0       # his general this close to our foot ...
@@ -41,6 +43,9 @@ SPG1_FREE_M = 30.0       # a candidate with another enemy this close is not free
 SPG1_PATH_M = 20.0       # another enemy this close to the straight way blocks it (unless it stands this close to him)
 SPG1_HELP_M = 50.0       # his units this close to him count against the spears
 SPG1_END_M = 100.0       # a job ends when he stands farther from the spear unit
+SPG1C_ON = True          # fix 06.12. (game test 20261206_000910 B2, A1.6 started and ended 5 times in 5 s at 115 to
+                         # 118 m): a candidate must stand SPG1C_BAND_M inside SPG1_END_M, so a new job never ends at once
+SPG1C_BAND_M = 15.0
 SPG1_MAX_S = 60          # a job ends after this long
 SPG1_HOLD_S = 5          # claim time, refreshed every step
 SPG1_LOSE_LEVEL = 3      # fallback: H1 level of a losing rider (wavering)
@@ -161,6 +166,7 @@ def _holder(groups, uid):
 
 def _put(tac, groups, uid, grp, cls_src, why, now, until):
     """uid out of every other group and into grp; the ARB1 claim (written only when ARB1 is active)."""
+    _mod("twai_arb5b").note(tac, uid, cls_src, grp, now)   # ARB5b: SPG1's or SPG1f's job group for the resolver
     for i in range(len(groups) - 1, -1, -1):
         x = groups[i]
         if x is grp or uid not in (x.get("units") or []):
@@ -218,14 +224,24 @@ def _blocked(u, g, foes):
     return None
 
 
+def _in_block(tac, st, u):
+    """SPG1d: u is a member of the last PKW1 block (twai_pikewall.block_ids; empty when that pass is old)."""
+    try:
+        return u["id"] in _mod("twai_pikewall").block_ids(tac, st)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _free(tac, st, groups, foes, u, g, now, used_job):
     if not _alive(u) or u["id"] in used_job or not _spear(tac, u):
         return False
-    if SPG1B_ON and _mod("twai_linekeep").is_pike(tac, u):   # SPG1b: the pikes stay in the block
-        return False
+    stay = (SPG1B_ON and _mod("twai_linekeep").is_pike(tac, u)) or (SPG1D_ON and _in_block(tac, st, u))
+    if _mod("twai_bracefirst").exempt(tac, st, u, stay, "SPG1"):
+        return False   # SPG1b: the pikes stay in the block; SPG1d: block members too; ARB7d: a braced unit waits
     if u["id"] in (getattr(tac, "withdrawn", None) or ()) or u["id"] in (getattr(tac, "retreating", None) or {}):
         return False
-    if _touch(u, foes) or _d(u, g) > SPG1_REACH_M:
+    reach = min(SPG1_REACH_M, SPG1_END_M - SPG1C_BAND_M) if SPG1C_ON else SPG1_REACH_M   # SPG1c: no start/end flip
+    if _touch(u, foes) or _d(u, g) > reach:
         return False
     if any(e["id"] != g["id"] and _alive(e) and _d(e, u) <= SPG1_FREE_M and _d(e, g) > SPG1_HELP_M for e in foes):
         return False
@@ -383,6 +399,7 @@ def _fallback(tac, st, groups, foes, own, m, now):
             continue
         m["fall"][uid] = {"sid": s["id"], "eid": e["id"], "t0": now}
         tac.log("SPG1: %s losing against %s falls back behind the spears %s" % (uid, e["id"], s["id"]))
+        _mod("twai_cavbreak").note_exit(tac, uid, [x["id"] for x in riders], now)   # BK2: no straight re-charge
     for uid, j in m["fall"].items():
         u, s, e = by[uid], by[j["sid"]], by.get(j["eid"])
         p = _point(s, e if _alive(e) else u)

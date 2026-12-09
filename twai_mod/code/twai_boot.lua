@@ -120,12 +120,25 @@ local function match(keys)
 	return false
 end
 
+-- name of the running campaign and where it came from: the global CampaignName, model:campaign_name over NAME_KEYS,
+-- else (PACK2 fix 08.12.: also when the model works but the key is not in NAME_KEYS, e.g. a DLC campaign) the
+-- campaign folder on package.path
 local function campaign_label()
 	local okn, cn = pcall(function() return CampaignName end)
-	if okn and type(cn) == "string" and cn ~= "" then return cn end
+	if okn and type(cn) == "string" and cn ~= "" then return cn, "global" end
 	local ok, key = pcall(match, NAME_KEYS)
-	if ok and key then return key end
-	return "name unknown"
+	if ok and key then return key, "model" end
+	local okp, cur = pcall(path_campaign)
+	if okp and cur then return cur, "path" end
+	return "name unknown", "none"
+end
+
+-- PACK2 fix 08.12.: twai_campaign.txt in the exchange folder (name, source) for the Python side (its time = file time)
+local function write_campaign(label, source)
+	pcall(function()
+		local f = open("twai_campaign.txt", "w")
+		if f then f:write(tostring(label) .. "\n" .. tostring(source) .. "\n"); f:close() end
+	end)
 end
 
 -- GT1 (2026-11-29, game test 20261129_163307): a save loaded at the pre-battle screen opens popup_pre_battle BEFORE
@@ -202,7 +215,9 @@ local function on_ui_created(context)
 		local okr, err = pcall(mod.register_battlefield)
 		reg = okr and "register_battlefield called" or ("ERR register: " .. tostring(err))
 	end
-	log("campaign UI (" .. campaign_label() .. "): twai_campaign3 started, " .. reg)
+	local label, lsrc = campaign_label()
+	write_campaign(label, lsrc)
+	log("campaign UI (" .. label .. "): twai_campaign3 started, " .. reg)
 	if early_panel then   -- GT1: the pre-battle window of a loaded save opened before the campaign UI
 		local win = early_panel
 		early_panel = nil

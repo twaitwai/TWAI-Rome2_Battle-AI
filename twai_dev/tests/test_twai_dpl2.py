@@ -58,7 +58,7 @@ check("08 subculture row beats culture row",
                                {"stance": "S", "effect_bundle": "b_any"}]}, "S", "f") == "b_sc")
 
 # 9-13: situations
-own = os.path.join(ROOT, "twai_dev", "sitzungen", "20261130_220542", "twai_prebattle.txt")
+own = os.path.join(ROOT, "twai_dev", "sessions", "20261130_220542", "twai_prebattle.txt")
 if os.path.exists(own):
     with open(own, "r", encoding="utf-8", errors="replace") as f:
         ex = D.expect(DATA, D.kv_of(f.read().splitlines()))

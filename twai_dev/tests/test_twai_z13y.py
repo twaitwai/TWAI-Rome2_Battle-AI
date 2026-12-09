@@ -410,8 +410,11 @@ check("SG1b: West wall archers with an attack order stay on the wall every tick 
       % len(sa), not ts.sim_walked, ts.sim_walked[:4])
 aside = [s for _t, s in SLOG if "move along the walkway" in s]
 check("West wall archers step aside along the walkway before the deck fills (%d)" % len(aside), len(aside) >= 2, aside[:2])
-check("the quiet West gate gives up its block (owner rule: no idle phalanx at a quiet gate)",
-      any("gives up the block at West gate" in s for _t, s in SLOG) and ts.siege_roles.get("A1.3", ("",))[0] != "block")
+check("the quiet West gate gives up its block or never gets one (owner rule: no idle phalanx at a quiet gate; "
+      "SG1 fix 08.12. (2): no precaution block)",
+      (any("gives up the block at West gate" in s for _t, s in SLOG) or not any("blocks West gate" in s for _t, s in SLOG))
+      and ts.siege_roles.get("A1.3", ("",))[0] != "block"
+      and ("block", "West gate") not in ts.siege_roles.values())
 check("the South gate keeps its block against the ram", any(r == ("block", "South gate") for r in ts.siege_roles.values()),
       ts.siege_roles)
 ph = [s for _t, s in SLOG if s.startswith("Phalanx:")]

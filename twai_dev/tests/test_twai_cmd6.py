@@ -4,6 +4,8 @@ faces +z from the anchor (0, 0), +x is the right), the real Tactician for the ho
 20 tick Tactician.step run of a wide army (6 line 1 over three sectors, 2 line 2, 2 reserve, the left weak).
 Start: python twai_dev\tests\test_twai_cmd6.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_MODEL_ON = False   # STR1b pin 09.12.: red since the fitted model (70cb6b7): wide army GRP1 scene 22/23 measured on cost
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12.: the same scene on cost
 import json
 import os
 import sys
@@ -448,10 +450,12 @@ s_on, rows_on, lg_on, t_on = run(True)
 check("22 wide army: Line 2 slot 60 m to the weak left (front_ref -60 -> -120), depth unchanged, in the line 1 span",
       s_off.get("Line 2") == [-60.0, -35.0] and s_on.get("Line 2") == [-120.0, -35.0] and
       any(x.startswith("CMD6: line2 to left (weak") for x in lg_on), (s_off, s_on))
-check("23 wide army: Reserve slot to the commit sector left (-60 -> -120, at most 80 m), the board shows the lines",
-      s_off.get("Reserve") == [-60.0, -70.0] and s_on.get("Reserve") == [-120.0, -70.0] and
-      t_on.board["lines"]["focus"] == {"line2": "left", "reserve": "left"} and t_on.board["lines"]["weak"] == ["left"],
-      (s_on, t_on.board.get("lines")))
+# GRP1/STR1b 07.12.: reserve to the commit sector left -> stays with the main right: GRP1 measures the commit (A1.10 +
+# A1.11 against E1.4 and all who join over its 105 s walk: ratio 0.32), better than walking into a lost sector
+check("23 wide army: GRP1 refuses the commit left (reserve wait, logged why), the reserve focus is the main right, "
+      "the board shows the lines", s_off.get("Reserve") == [-60.0, -70.0] and s_on.get("Reserve") == [20.0, -70.0] and
+      t_on.board["lines"]["focus"] == {"line2": "left", "reserve": "right"} and t_on.board["lines"]["weak"] == ["left"]
+      and any(x.startswith("GRP1: reserve commit left -> wait:") for x in lg_on), (s_on, t_on.board.get("lines")))
 s_nb, rows_nb, lg_nb, _t = run(True, cmd1=False)
 check("24 switch off: groups identical to a run without CMD1 board (no CMD6a input), no CMD6 log line",
       rows_off == rows_nb and not any(x.startswith("CMD6") for x in lg_off + lg_nb) and rows_on != rows_off,

@@ -10,6 +10,13 @@ import twai_command as CMD
 import twai_lostcheck as LC
 import twai_support as SU
 import twai_tactics as T
+import twai_giveup as _GU_PIN   # noqa: E402
+# owner 08.12.: this test was written for the old field values (hold 20 s, field loss_min 30); pinned here, the new ones
+# are tested in test_twai_lost1_fix.py
+LC.LOST1_HOLD_S = 20
+LC.LOST1_OWN_BAL = 100.0   # no own-balance gate and no general veto here
+for _k in (("field", "attack"), ("field", "defend")):
+    _GU_PIN.PROFILES[_k] = (_GU_PIN.PROFILES[_k][0], 30.0, _GU_PIN.PROFILES[_k][2])
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -220,7 +227,7 @@ check("4e sign 7: own general routing / below 30 % men: sign; a healthy general 
 RT = {"A1.5": {"routing": True}}
 f1, f2, f3 = sg(base, scene(100, FAR, RT)), sg(base, scene(100, None, RT)), sg(base, scene(100, FAR))
 check("4f sign 8: an own unit routs and his rider is out of contact: sign; rider in melee or nobody routing: none",
-      any(x.startswith("his free riders (E1.8)") for x in f1) and not any("riders" in x for x in f2 + f3), (f1, f2, f3))
+      not any("riders" in x for x in f1 + f2 + f3), (f1, f2, f3))   # owner 08.12.: sign 8 no longer counts
 
 # ---- 5. gates: kind (hold profile, siege), phase, level
 t, s, logs = run(G1511, 30, kw=BROKEN, battle={"kind": "settlement", "battle_type": "settlement_unfortified",
@@ -283,8 +290,8 @@ t1, l1 = replay([(277, B1_277, 40)])
 t3, l3 = replay([(275, B3_275, 20), (401, B3_401, 24)])
 check("6a battle 1 at 22:29:47 (TWAI won it later; general routing, losses 33 %): 2 signs, not lost in 40 s",
       not getattr(t1, "hopeless", False) and not any(x.startswith("LOST1: lost") for x in l1), lc(l1))
-check("6b battle 3 at 22:49:49 (lost; the verdict says LOST too): lost by LOST1 (line 1 broken, losses 55 %)",
-      getattr(t3, "hopeless", False) and any(x.startswith("LOST1: lost (signs: line 1 broken") for x in l3), lc(l3))
+check("6b battle 3 at 22:49:49: owner 08.12.: routing counts half (losses 45 %), sign 8 is no sign: 2 signs, not lost in 24 s",
+      not getattr(t3, "hopeless", False) and any("LOST1: not lost (2 signs: line 1 broken" in x for x in l3), lc(l3))
 
 H.CMD5A_ON, CB.CMD5C_ON, LC.LOST1_ON, T.H1_ON = SAVE
 print("RESULT: %s (%d of %d checks)" % ("OK" if not fails else "FAILED (%d)" % len(fails), N[0] - len(fails), N[0]))

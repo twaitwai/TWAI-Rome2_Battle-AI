@@ -42,6 +42,8 @@ CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
 ESCORT_PLAN_ROLES = ("reserve", "line2")
 MS1_ARB_ON = True          # ARB2 (Plan_ARB.md): MS1 asks twai_arbclaim before it takes an escort or a missile unit and
                            # writes its claim (src MS1, class safety); False = as before
+FORT1F_MS1_ON = True       # FORT1f (game test 20261207_114542 battle A): MS1 / ML1 leave FORT1 plan groups alone
+#                            (ML1 took fort missiles out of the palisade to stand behind units outside)
 
 
 def _d(a, b):
@@ -108,6 +110,16 @@ def _arb_free(tac, uids):
                 A.release(tac, uid)
     except Exception:  # noqa
         pass
+
+
+def _vil4b_keeps(g):
+    """VIL4b (twai_village.VIL4B_ON): a "VIL1 missiles" group stays VIL1's; MS1 and ML1 skip it. FORT1f
+    (FORT1F_MS1_ON): a FORT1 group of the fort plan (VIL4f plan_owned) stays FORT1's too, its missiles stay behind the
+    walls (owner 26.11.). Never raises."""
+    V = sys.modules.get("twai_village")
+    n = str(g.get("name") or "")
+    return bool(V is not None and ((getattr(V, "VIL4B_ON", False) and n.startswith("VIL1 missiles "))
+                                   or (FORT1F_MS1_ON and n.startswith("FORT1 ") and V.plan_owned(g))))
 
 
 def _take_out(groups, uid):
@@ -179,7 +191,8 @@ def _cover_groups(tac, st, groups, foes, contact):
         g = by_unit.get(uid)
         if (g is None or u.get("kind") == "cav" or role(u) not in MISSILE_FOOT or uid in wd
                 or g["task"] not in ("attack", "move", "halt") or g["task"] == "withdraw"
-                or str(g.get("name") or "").startswith("AM1 ")):   # AM1: strike missiles shoot at once (ambush.3), line ones hold
+                or str(g.get("name") or "").startswith("AM1 ")   # AM1: strike missiles shoot at once (ambush.3), line ones hold
+                or _vil4b_keeps(g)):   # VIL4b: VIL1 leads its missiles in a village (claim prio 70), ML1 never moves them
             continue
         if u.get("ammo") is not None and u["ammo"] <= 0:
             escorts.pop(uid, None)
@@ -190,6 +203,8 @@ def _cover_groups(tac, st, groups, foes, contact):
             sp = ML.place(tac, st, groups, by_unit, u, g, sp, __import__("twai_cmdskirm").ml1_cav(tac, st, u, sp, cav), cover)   # CMD7b relax
             if sp is None:
                 continue
+        if __import__("twai_skirmfoot").holds(tac, uid):   # SK2 fix 09.12.: a skirmishing unit's escort goes to where it is
+            sp = _p(u)
         near_foot = [e for e in foot if _d(_p(e), sp) < MC_THREAT_FOOT_M]
         threat = min(cav + near_foot, key=lambda e: _d(_p(e), sp)) if (cav or near_foot) else None
         esc_id = escorts.get(uid)
@@ -200,6 +215,8 @@ def _cover_groups(tac, st, groups, foes, contact):
                 say(uid, "free", "Missiles %s: covered again, escort %s goes back to its place" % (uid, esc_id))
             else:
                 told.pop(uid, None)
+            if threat is None:   # MTP1: never out of cover, also without a threat (switch inside)
+                __import__("twai_missiletarget").cover(tac, st, groups, by_unit, u, g, sp, cover, foes, reach)
             continue
         # not covered: escort
         esc = st["by_id"].get(esc_id) if esc_id else None
@@ -237,6 +254,7 @@ def _cover_groups(tac, st, groups, foes, contact):
             groups.append(ng)
             by_unit[esc["id"]] = ng
             _arb_mark(tac, esc["id"], "MS1 escort of %s" % uid, now)   # ARB2
+            __import__("twai_ladder").note(tac, esc["id"], "MS1", "escort", now)   # LAD1: plan-time R row (record only)
             tac.notes[esc["id"]] = "Escort: covers the missiles %s against %s" % (uid, threat["id"])
             if _d(_p(esc), sp) <= MC_COVER_M or _d(_p(esc), _p(u)) <= MC_COVER_M * 0.5:
                 continue                  # the escort is there: the missiles go and shoot
@@ -248,6 +266,7 @@ def _cover_groups(tac, st, groups, foes, contact):
                 groups.append(ng)
                 by_unit[uid] = ng
                 _arb_mark(tac, uid, "MS1 waits for %s" % esc["id"], now)   # ARB2
+                __import__("twai_ladder").note(tac, uid, "MS1", "wait", now)   # LAD1: plan-time R row (record only)
                 tac.notes[uid] = "waits for its escort %s" % esc["id"]
                 continue
         # no escort (or it is still far and the unit stands in the open): behind the nearest own melee foot
@@ -262,6 +281,7 @@ def _cover_groups(tac, st, groups, foes, contact):
         groups.append(ng)
         by_unit[uid] = ng
         _arb_mark(tac, uid, "MS1 covered behind %s" % c["id"], now)   # ARB2
+        __import__("twai_ladder").note(tac, uid, "MS1", "cover", now)   # LAD1: plan-time R row (record only)
         tac.notes[uid] = "no cover in front: stays behind %s (%s %s threatens the firing place)" % (
             c["id"], "cavalry" if threat in cav else "foot", threat["id"])
         if esc is None:

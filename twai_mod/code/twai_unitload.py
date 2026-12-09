@@ -17,9 +17,9 @@ Z30 adds on top. prepare() is called by twai_general2.load_units at the start an
     E604 and the last good set (twai_unitload_state.json in the data folder), else the default set, else the old file,
     and a broken set is rebuilt once in the background; a failed build keeps the last good files (twai_autobuild);
   - it logs one line whenever it changes: "Unit data: built from 3 packs (...), 6232 types, cache fresh (set dei)".
-Vanilla Rome 2 is the case without battle mods: the set "vanilla" (twai_autobuild.auto_name) built from data.pack and
-local_en.pack. data_rome2.pack is not read: the game's manifest.txt does not list it, and its battle tables are the same
-files as in data.pack (checked 25.11.: 719 equal paths, the 21 different files are no battle tables).
+Vanilla Rome 2 is the case without battle mods: the set "vanilla" (twai_autobuild.auto_name) built from the game packs
+(twai_autobuild.base_packs). PACK2 fix 08.12.: data_rome2.pack is read too, before data.pack (patch before release):
+on the beta update data.pack holds no db tables and the old shortcut "data_rome2.pack is the same" gave an empty set.
 No unit value is written here: the values come only from the set files (CLAUDE.md rule 4).
 """
 import json
@@ -83,8 +83,8 @@ def unit_types(path):
 def source_packs(man, name):
     """Packs that gave the values of a set, in load order: its battle packs and the game packs."""
     s = ((man or {}).get("sets") or {}).get(name) or {}
-    keep = {p.lower() for p in s.get("battle_packs") or []} | {p.lower() for p in AB.BASE_PACKS}
-    return [p for p in s.get("packs") or [] if p.lower() in keep]
+    keep = {p.lower() for p in s.get("battle_packs") or []}
+    return [p for p in s.get("packs") or [] if p.lower() in keep or AB.is_game_pack(p)]   # PACK2 fix: data_rome2 too
 
 
 def order_changed(ch, man):

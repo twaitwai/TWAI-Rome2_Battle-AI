@@ -2,6 +2,9 @@
 general_groups and twai_relief2.choose_foot). Scene of the game 17.11. 21:11:23 to 21:11:58 (positions in metres,
 types from twai_units.json). H1 is a stub here. Start: python test_twai_su1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+# REPLY1 pin: E1.1 finishes the 26 men A1.3 next door and joins in 21 s (rule 3b and the hopping scene measure the
+# old forecast without that joiner)
+__import__("twai_reply").REPLY1_ON = False
 import os
 
 import twai_genplus as GNP

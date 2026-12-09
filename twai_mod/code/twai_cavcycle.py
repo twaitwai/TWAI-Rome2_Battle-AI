@@ -23,6 +23,8 @@ twai_tactics.py). Owner rules 17.11. (twai_dev/docs/Entscheidungen_BlockA.md "F5
    F5_FOOT_NEAR_M becomes a walk back to the spot where its melee began (engage reflex F5_FOOT_NEAR_M). A move or halt
    of its own group stays. The NR1 gate (Commander.tick) runs after the executor and keeps the last word.
 MCAV1 (twai_meleecav, owner 29.11.): melee cavalry (melee_cav) skips the F5_CONTACT_S pull out, it stays in the melee.
+F5T1 (twai_ridertable): the contact rows (SP2 5 s, F5_CONTACT_S, MCAV1) come from the rider table; the 15 s contact
+time ends only F5's own jobs (a task, safety or higher claim or group of another writer, CMD4 and CS1 too, keeps it).
 ARB2 (F5_ARB_ON): every F5 move (counter, out, back) asks twai_arbclaim.may_take as F5 (class cycle 40) first. A unit
 held by a higher claim of another module keeps its job (its running pull out is dropped, it stays led, so the executor
 cycle stays off). A move writes F5's claim (why: the group name); F5's claims of units it no longer moves are released.
@@ -43,6 +45,7 @@ import twai_pikefront as PF   # PIKE1: an out move off a pike front is a safety 
 import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee, no "time" pull out (MCV.MCAV1_ON)
 import twai_cavexit as CX   # CX1: a losing rider gets out, one exit point per exit (CX.CX1_ON)
 import twai_riderexit as RX   # RX1: after a hammer the way in, else a free way (RX.RX1_ON)
+import twai_ridertable as RT   # F5T1: the rider melee policy table (RT.F5T1_ON)
 
 F5_CONTACT_S = 15        # owner: cavalry pulls out of a melee after this long in contact ...
 F5_BREAK = 60            # ... or at once when its own H1 break score is at or above this
@@ -336,9 +339,13 @@ def _cav(tac, st, groups, gof, foes, own, mem, now, skip):
                 if to is not None:
                     why, face, extra = "cav", _p(ec), "enemy cavalry %s closes in at %.0f m, to %s" % (
                         ec["id"], T.dist(_p(u), _p(ec)), h)
-            if why is None and CSP.spear_out(tac, st, u, near, now):   # SP2: 5 s on spears or pikes, then out
+            r5 = RT.contact_out(tac, st, u, near, rec[0], now, g) if why is None else RT.OLD   # F5T1: contact rows
+            if r5 is not RT.OLD:   # F5T1: night rule 2 (only F5's own jobs), SP2 5 s, hammer 15 s, MCAV1
+                why, extra = r5 or (None, extra)
+            if why is None and r5 is RT.OLD and CSP.spear_out(tac, st, u, near, now):   # SP2: 5 s on spears or pikes
                 why, extra = "time", "%d s in contact with spears or pikes" % CSP.SP2_CONTACT_S
-            if why is None and now - rec[0] >= F5_CONTACT_S and not MCV.holds(tac, u, near, now - rec[0], rec[0]):
+            if why is None and r5 is RT.OLD and now - rec[0] >= F5_CONTACT_S and not MCV.holds(
+                    tac, u, near, now - rec[0], rec[0]):
                 why, extra = "time", "%d s in contact" % (now - rec[0])
             if why is None and sc is not None and sc >= F5_BREAK:
                 why, extra = "break", "break score %d" % sc
@@ -362,6 +369,9 @@ def _cav(tac, st, groups, gof, foes, own, mem, now, skip):
                     uid, ", ".join(e["id"] for e in near), extra, to[0], to[1]))
             continue
         if nc is not None and turns_back(u, g, nc):
+            RP = sys.modules.get("twai_reply") or __import__("twai_reply")   # REPLY1 (c): a safe ESC1 run stays
+            if RP.REPLY1_ON and RP.run_holds(tac, st, u, g, nc, foes, own, now):
+                continue
             if not _arb_put(tac, groups, gof, uid, _counter(uid, nc), mem, now):   # ARB2: held
                 continue
             tac.notes[uid] = "F5: counter-charges %s, no back to cavalry" % nc["id"]

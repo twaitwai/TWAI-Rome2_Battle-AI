@@ -31,6 +31,7 @@ Switch CMD5A_ON False: refuse and lent False, no board key, tac._cmd5 removed. N
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+import twai_reliefhold as RH   # H4c: Claude's attack on the relief's enemy is no take of an H4 loan (RH.H4C_ON)
 
 CMD5A_ON = True
 CMD5_FIT_MIN = 0.8          # SU1_GANG_MIN (owner 7a: one unit score)
@@ -238,6 +239,9 @@ def _why(tac, st, u, writer, m, now):
             return "cover MC1 of %s kept" % k[0]
     if _threatened(tac, st, m, u, now):
         return "missile rider without cover"
+    open_ = _mod("twai_reply").leaves_open(tac, st, u, now) if writer != "MC1" else None   # REPLY1b: the place it leaves
+    if open_:
+        return open_
     core = _core(tac, uid, writer, now)
     if core:
         return core
@@ -365,8 +369,9 @@ def _end_why(tac, m, rec, by, mem, now):
         return "the helper is gone or routs"
     if (_level(tac, rec["unit"]) or 0) >= CMD5_ABORT_LEVEL:
         return "the helper wavers"
-    owner = (mem.get(rec["unit"], (None, {}))[1] or {}).get("owner")
-    if owner in TAKERS:
+    ent = mem.get(rec["unit"], (None, {}))[1] or {}
+    owner = ent.get("owner")
+    if owner in TAKERS and not RH.same_take(tac, rec, ent, by):   # H4c: Claude's attack on the relief's enemy: no take
         return "taken by %s" % owner
     if now >= rec["until"]:
         return "cap %d s (the job runs on unprotected)" % (rec["until"] - rec["since"])

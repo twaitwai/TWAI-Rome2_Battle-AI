@@ -578,6 +578,12 @@ def apply(tac, st, groups, foes=None):
             P2 = _mod("twai_pursuit2")   # PU2: the cavalry leader rides down routers (switch twai_pursuit2.PU2_ON)
             if P2.PU2_ON:
                 P2.apply(tac, st, groups, foes)
+            HX = _mod("twai_cmdharass")   # CMD4e: stand-off sorties of the missile riders (twai_cmdharass.CMD4E_ON)
+            if HX.CMD4E_ON:
+                HX.apply(tac, st, groups, foes)
+            BT = _mod("twai_cmdbait")   # CMD4f: the bait plan's strike waiters (twai_cmdbait.CMD4F_ON)
+            if BT.CMD4F_ON:
+                BT.apply(tac, st, groups, foes)
         m["tick"] = now
     except Exception as e:  # noqa: BLE001
         _err(tac, m, e)
@@ -618,6 +624,9 @@ def _apply(tac, st, groups, foes, m, now):
         og = _name(next((x for x in groups if m["core"] in (x.get("units") or ())), None))
         cu = ctx.by.get(m["core"])
         dissolve = "core %s under %s" % (m["core"], og) if og and cu is not None and _skirm(tac, cu) else dissolve
+    CS = _mod("twai_cmdstay")   # CMD4c: no fall back while the general helps a member in melee (switch CS.CMD4C_ON)
+    if CS.CMD4C_ON and CS.stay(ctx, groups, m, core, gu, gg, dissolve, now):
+        return
     G4 = _mod("twai_gen4")
     if G4.core_evades(ctx, core):   # GEN4 F1: no general round an evading core; in mode gen the group falls back
         gen_in, with_g = False, team_s

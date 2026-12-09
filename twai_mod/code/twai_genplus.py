@@ -23,6 +23,8 @@ GN1_HUNT_FREE_M, GN1_HUNT_CAV_M, GN1_HUNT_R_M, GN1_MISSILE_M = 60.0, 150.0, 300.
 GN1_HUNT_S, GN1_HUNT_REST_S, GN1_PIKE_S, GN1_PIKE_REST_S = 40, 20, 10, 30   # hunt 40 s, rest; pinned pikes: 1 strike
 REACH_TXT = ("%s keeps out of reach", "%s out of reach or hit 10 s ago (GN1)")   # SU1 end text, switch off / on
 GN1_MATE_S, GN1_ON_HIM_REST_S = 5, 30   # (b) ends this long after the mate left the enemy rider; rest after ON_HIM
+GN1F_ON = True            # GN1f (game test 06.12.): a pinned target is hit straight in, no orbiting rear run-up
+GN1F_RUNUP_S, GN1F_FLANK_S, GN1F_WAVER_LEVEL = 5, 10, 4   # run-up longer than straight in; flanking at most; H1 wavering
 INF, ON_HIM, RANK = 1e9, "another enemy is on him", {"cav": 0, "duel": 1, "hunt": 2}
 NAMES = {"cav": "General GN1 2 against 1", "duel": "General GN1 enemy general", "hunt": "General GN1 hunt"}
 NR = F2 = GS = CC = CSP = SPG = PK = FC = None
@@ -102,7 +104,7 @@ def reach_lost(tac, g, e, rec, now=None, hit_s=GN1_SU1_HIT_S):
         r["away"], r["d"] = ((now if r["away"] is None else r["away"]) if away else None), d
         if r["hit"] is not None:   # hit_s (SU1 strike): over this long after the impact, as H5
             return hit_s is not None and now - r["hit"] >= hit_s
-        return now - rec["t0"] >= GN1_NOHIT_S or (r["away"] is not None and now - r["away"] >= GN1_AWAY_S)
+        return now - rec.get("nohit_t0", rec["t0"]) >= GN1_NOHIT_S or (r["away"] is not None and now - r["away"] >= GN1_AWAY_S)
     except Exception as ex:  # noqa
         _err(tac, ex)
         return False
@@ -210,7 +212,11 @@ def _keep(tac, st, g, foes, own, j, now):
     r = gang(tac, g, x, foes, own, (j["for"],) if j["for"] and j["lost"] is None else ())
     if r < GN1_END_R:
         return "no advantage any more, ratio %.1f" % r
-    return "%s keeps out of reach" % x["id"] if reach_lost(tac, g, x, j, now, None) else None
+    if not reach_lost(tac, g, x, j, now, None):
+        return None
+    away = (_mem(tac)["reach"].get((j["foe"], j["t0"])) or {}).get("away") is not None   # GN1f: true reason
+    return ("%s keeps out of reach" % x["id"] if away or not GN1F_ON
+            else "no impact on %s in %d s" % (x["id"], GN1_NOHIT_S))
 
 
 def _end(tac, m, j, why, now, rest=True):
@@ -258,6 +264,47 @@ def _start(tac, st, g, foes, own, now, below):
     return None
 
 
+def _runup_s(tac, st, g, x):
+    """GN1f: seconds the executor's rear run-up (flank_point: flank point, rear point FLANK_OFFSET behind the target,
+    facing towards the nearest own unit but the general) costs over straight in, or None without a speed."""
+    EX, v = __import__("twai_exec"), NR.speed(tac, g)
+    if not v:
+        return None
+    f, off, cont = EX.facing_of(x, st, exclude=(g["id"],)), EX.FLANK_OFFSET, EX.FLANK_CONTACT
+    here, tp = (g["x"], g["z"]), (x["x"], x["z"])
+    rel, lat = (here[0] - tp[0], here[1] - tp[1]), (-f[1], f[0])
+    side = 1 if rel[0] * lat[0] + rel[1] * lat[1] >= 0 else -1
+    flank = (tp[0] + lat[0] * side * off, tp[1] + lat[1] * side * off)
+    rear = (tp[0] - f[0] * off, tp[1] - f[1] * off)
+    hyp = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])   # noqa: E731
+    path = (hyp(here, flank) + hyp(flank, rear) if rel[0] * f[0] + rel[1] * f[1] > 0 else hyp(here, rear)) + off - cont
+    return (path - max(0.0, hyp(here, tp) - cont)) / v
+
+
+def _straight(tac, st, g, own, j, now):
+    """GN1f (owner 06.12.): a target in melee with an own unit is hit straight in (as GE3's rescue and the guard
+    helpers' GUARD_DIRECT) when the friend is losing (CMD3 request or H1 wavering), the rear run-up costs more than
+    GN1F_RUNUP_S, he is within the run-up distance (the run-up point turns with the target: no orbit) or he flanked
+    GN1F_FLANK_S. Once straight in, the job stays so; GN1_NOHIT_S counts from then. Logged once per job."""
+    x = st["by_id"].get(j["foe"])
+    pins = [] if not _alive(x) else [m["id"] for m in tac.contacts(x, own) if m["id"] != g["id"] and not m.get("routing")]
+    if not pins:
+        return
+    EX = __import__("twai_exec")
+    asks = {r.get("unit") for r in (((getattr(tac, "board", None) or {}).get("msgs") or {}).get("requests") or [])}
+    run, d = _runup_s(tac, st, g, x), _d(g, x)
+    why = next((w for ok, w in (
+        (any(p in asks for p in pins), "%s is losing (CMD3 request)" % next((p for p in pins if p in asks), "")),
+        (any(_level(tac, p) >= GN1F_WAVER_LEVEL for p in pins), "%s wavering" % next(
+            (p for p in pins if _level(tac, p) >= GN1F_WAVER_LEVEL), "")),
+        (run is not None and run > GN1F_RUNUP_S, "run-up %.0f s longer" % (run or 0)),
+        (d <= EX.FLANK_OFFSET + EX.FLANK_REACHED, "within the run-up distance, %.0f m" % d),
+        (now - j["t0"] >= GN1F_FLANK_S, "flanked %d s" % (now - j["t0"]))) if ok), None)
+    if why:
+        j["rear"], j["nohit_t0"] = False, now
+        tac.log("GN1f: %s goes straight in on %s (pinned by %s, %s)" % (g["id"], x["id"], ",".join(pins), why))
+
+
 def _general(tac, st, g, foes, m):
     now = st["tick"]
     gap, m["last"] = m["last"] is not None and now - m["last"] > SPD.window(tac, 2), now   # SPD1
@@ -282,6 +329,8 @@ def _general(tac, st, g, foes, m):
             tac.gen_strike = None    # H5 ends its strike ("interrupted") when it runs next
     if not j:
         return None
+    if j["rear"] and GN1F_ON:   # GN1f: a pinned target straight in, no orbiting rear run-up
+        _straight(tac, st, g, own, j, now)
     grp = {"name": NAMES[j["kind"]], "units": [g["id"]], "task": "attack", "target": j["foe"], "run": True,
            "on_target_lost": "halt", "cycle": False}
     if j["rear"]:

@@ -32,6 +32,12 @@ H5_BACK_MAX_S = 30       # ... or after this long
 H5_COOL_S = 30           # pause after the back phase, only when there is danger for the general then
 H5_MISSILE_M = 150.0     # missile range when neither the state nor the json gives one
 FRONT_ROLES = ("line1", "line2", "reserve")
+# H5 fix 09.12. (game test 20261208_111206 B2 11:41:54: strike on E1.5 at break 61; the way to its rear ran past the
+# fighting foot E1.12 and the general fell into melee with it at 11:42:21). H5 had no ratio gate at all, only the break
+# score; with stats ratios (STR1) the line wins more often and more H5 strikes start. Re-anchored 09.12. for stats:
+H5_WAY_ON = True         # False = H5 starts and runs as before this fix
+H5_WAY_CLEAR_M = 30.0    # no non-routing enemy foot (not the target) this close to his way to the strike side
+H5_FC_ON = True          # new strike only when the forecast (twai_forecast, GRP1 path joiners) reaches FC_ALONE_R
 
 PASS = object()          # general_strike_target: no H5 decision, the old rules decide
 
@@ -56,6 +62,7 @@ class State:
         self.since = 0       # tick the strike / back phase began
         self.until = 0       # end tick of the cooldown
         self.last = None     # last tick seen (a smaller tick = new battle: reset)
+        self.side = None     # H5 fix 09.12.: the GS1 side with the clear way (GS1 rides it, see SL.prefer_side)
 
 
 def state(tac):
@@ -155,6 +162,67 @@ def candidates(tac, g, foes, own):
     return out
 
 
+def _ways(tac, g, t, own):
+    """H5 fix 09.12.: [(side, points)] of his way to the strike, one per free GS1 side, shortest first: general,
+    waypoint, run-up, edge. [(None, [general, target])] when GS1 is off or no side is free."""
+    gp = _pos(g)
+    if SL.GS1_ON:
+        free = sorted((s["len"], n, s) for n, s in SL.evaluate(tac, g, t, own)["sides"].items() if s["free"])
+        if free:
+            return [(n, [gp] + ([s["way"]] if s["way"] else []) + [s["run"], s["edge"]]) for _l, n, s in free]
+    return [(None, [gp, _pos(t)])]
+
+
+def _blocker_on(tac, t, foes, pts):
+    """Id of a non-routing enemy foot unit (not the target) within H5_WAY_CLEAR_M of the way pts, or None."""
+    for f in foes:
+        if f["id"] == t["id"] or f.get("routing") or not tac.alive(f) or not _seen(f) or f.get("kind") == "cav":
+            continue
+        if _T(tac).is_cav(tac.db.role_of(f)):
+            continue      # riders are free_cav_near's business
+        p = _pos(f)
+        if min(SL._seg_dist(p, a, b) for a, b in zip(pts, pts[1:])) < H5_WAY_CLEAR_M:
+            return f["id"]
+    return None
+
+
+def way_side(tac, g, t, foes, own):
+    """H5 fix 09.12.: (side, None) = the first free GS1 side (by length) whose way is clear; (None, blocker id) when
+    every way is blocked; (None, None) = straight way, clear (GS1 off)."""
+    first = None
+    for name, pts in _ways(tac, g, t, own):
+        b = _blocker_on(tac, t, foes, pts)
+        if b is None:
+            return name, None
+        first = first or b
+    return None, first
+
+
+def way_blocker(tac, g, t, foes, own, side=None):
+    """Blocker id on the way (on the given side when side is set and free, else on any way: None when one is clear)."""
+    if side is not None:
+        for name, pts in _ways(tac, g, t, own):
+            if name == side:
+                return _blocker_on(tac, t, foes, pts)
+    return way_side(tac, g, t, foes, own)[1]
+
+
+def safe(tac, st, g, t, foes, own):
+    """H5 fix 09.12.: None when a new strike on t may start, else the reason (logged by the caller)."""
+    state(tac).side_try = None
+    if H5_WAY_ON:
+        side, b = way_side(tac, g, t, foes, own)
+        if b:
+            return "%s fights within %.0f m of his way" % (b, H5_WAY_CLEAR_M)
+        state(tac).side_try = side
+    if H5_FC_ON:
+        FC = sys.modules.get("twai_forecast") or __import__("twai_forecast")
+        go, r = FC.decide(tac, st, g, t, foes, own, who="H5")
+        if not go or r < FC.FC_ALONE_R:
+            return "forecast %.1f under %.1f" % (r, FC.FC_ALONE_R)
+    return None
+
+
 def behind_line(tac, st, g, foes):
     """The general stands H5_BACK_M behind the front (front_ref, else the first line, else the anchor), out of melee."""
     T = _T(tac)
@@ -223,6 +291,8 @@ def target(tac, st, g, foes, own):
             why = "general under %d %% men" % int(H5_MEN_MIN * 100)
         elif SL.GS1_ON and not SL.ok(tac, g, t, own):
             why = "no free strike side (GS1)"
+        elif H5_WAY_ON and hit is None and way_blocker(tac, g, t, foes, own, s.side):
+            why = "%s fights near his way (fix 09.12.)" % way_blocker(tac, g, t, foes, own, s.side)
         if why:
             _end(tac, s, now, why)
             return None
@@ -247,10 +317,20 @@ def target(tac, st, g, foes, own):
     if not cands:
         return PASS
     sc, t = max(cands, key=lambda c: (c[0], -_dist(_pos(c[1]), _pos(g))))
+    why = safe(tac, st, g, t, foes, own)
+    if why:
+        if getattr(s, "said", None) != (t["id"], why[:6]) or now - getattr(s, "said_t", -99) >= 30:
+            s.said, s.said_t = (t["id"], why[:6]), now
+            _log(tac, "general %s no rear strike on %s: %s (fix 09.12.)" % (g["id"], t["id"], why))
+        return PASS
     s.mode, s.tid, s.since, s.hit = "strike", t["id"], now, None
+    s.side = getattr(s, "side_try", None) if SL.GS1_ON else None
+    if s.side:
+        SL.prefer_side(tac, g["id"], t["id"], s.side)     # the movement rides the side that was checked
     tac.gen_strike, tac.gen_hold = (t["id"], now), None
-    _log(tac, "general %s rear strike on %s (break %d, %.0f m), at most %d s" % (
-        g["id"], t["id"], sc, _dist(_pos(t), _pos(g)), H5_STRIKE_S))
+    _log(tac, "general %s rear strike on %s (break %d, %.0f m), at most %d s%s" % (
+        g["id"], t["id"], sc, _dist(_pos(t), _pos(g)), H5_STRIKE_S,
+        (" by the %s side" % s.side) if s.side else ""))
     return t
 
 

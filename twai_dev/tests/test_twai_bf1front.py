@@ -6,6 +6,7 @@ Part A drives Tactician.step on a static copy of the block (switch on), part B t
 pick), part C checks single rules on built groups. Types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_bf1front.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): A5 scene measured on cost (extra line 1 unit walks round E1.2)
 import copy
 import os
 import sys

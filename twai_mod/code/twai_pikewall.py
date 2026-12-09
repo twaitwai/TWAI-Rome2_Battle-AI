@@ -46,6 +46,7 @@ and A1.8 fought 30 to 70 m to its left; hoplites are used like pikes). Switch PH
   holding, off only for a march farther away (PH1's belief and toggle logic is reused; keys from the json).
 - CO1 (twai_formation) takes the block as the anchor of the line (block_line).
 """
+import sys
 import twai_linekeep as LK
 import twai_marchline as MLN   # PKW2: one common march depth for the block (switch MLN.PKW2_ON)
 
@@ -213,13 +214,13 @@ def phalanx_wish(tac, u, g, foes, st):
             return "on", "braced against %s (WS1b)" % bf
         if u["id"] not in block_ids(tac, st):
             return None
-        if _ba().running(tac, st):
+        if _ba().running(tac, st) and LK._mod("twai_abillate").ba1_far(st):   # ABL1: far BA1 start, no phalanx
             return "on", "block attack (BA1)"
         near = min(foes, key=lambda e: LK.d_(LK.p_(e), LK.p_(u))) if foes else None
         d = LK.d_(LK.p_(near), LK.p_(u)) if near is not None else None
         if d is not None and d <= PHX1_FORM_M:
             return "on", "phalanx block, %s %d m away" % (near["id"], round(d))
-        need = tac.job_need(u, g or {}, st)
+        need = LK._mod("twai_abillate").march_need(tac, u, g, st)   # ABL1: the goal before the late writers too
         if need <= LK.T().FORM_MOVE_M and getattr(tac, "phase", None) != "advance":
             return "on", "phalanx block holds"
         return "off", "marches %.0f m (phalanx block, the enemy %s)" % (
@@ -252,6 +253,9 @@ def _sort(tac, st, groups, foes, m):
         uid, g = u["id"], gof.get(u["id"])
         own, cls = LK.owner(g) if g is not None else ("none", "role")
         name = str((g or {}).get("name") or "")
+        if LK._mod("twai_village").plan_owned(g):   # VIL4f (own switch): the village or fort plan owns this unit
+            exempt[uid] = "VIL4f"
+            continue
         if LK._mod("twai_elesupport").keeps(tac, st, u, g):   # EL5 (own switch): an elephant's backup for a while
             exempt[uid] = "melee" if LK.melee(u, foes) else "EL5"
             continue
@@ -270,6 +274,9 @@ def _sort(tac, st, groups, foes, m):
                 uid, gen["id"], own, round(LK.d_(LK.p_(u), LK.p_(gen)))))
         else:
             hop = not LK.is_pike(tac, u)   # PHX1: a hoplite in the block
+            if own == "Claude" and sys.modules.get("twai_vilbrief") and sys.modules["twai_vilbrief"].pike_post(tac, uid):
+                exempt[uid] = "VIL2j"   # owner 07.12.: in a village Claude may post pikes at a named gap (move only)
+                continue
             if own == "Claude":
                 if not _ba().wants(tac, st, uid, g):   # BA1 (own switch): an attack order moves the whole block
                     (getattr(tac, "directives", None) or {}).pop(uid, None)

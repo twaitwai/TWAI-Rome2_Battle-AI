@@ -231,13 +231,16 @@ def formation_tasks(tac, st, board, goal, main):
             if free_mine and _missile_rider(tac, st, F):
                 t = "cover"   # orchestrator 23.11.: protect a threatened missile rider before the hammer (battle 1, A1.5)
             elif att and main:
-                t = "hammer " + main
+                RP = __import__("twai_reply")   # REPLY1 (b): no hammer while its riders there are outnumbered
+                t = "hammer " + main if not RP.REPLY1_ON or RP.wing_ok(tac, st, board, main) else "cover"
             elif free_any and not att:
                 t = "screen"
             else:
                 t = "wait"
+            t = __import__("twai_cmdharass").task(tac, st, F, goal, main, t)   # CMD4e: stand-off "skirmish"
+            t = __import__("twai_cmdbait").task(tac, st, board, F, goal, t)   # CMD4f: "bait <sector>" (superiority)
         elif f == "missiles":
-            t = "support " + (main or "centre")
+            t = __import__("twai_cmdshoot").task(goal, main, "support " + (main or "centre"))   # CMD7c: stand-off "shoot"
         elif f in LARGE:
             t = "fall back" if goal == "save the army" else ("break " + (main or "centre")) if att                 else "hold" if f == "elephants" else "wait"
         else:
@@ -254,10 +257,11 @@ def compute(tac, st, board):
     now = board["tick"]
     goal, why = army_goal(tac, now, board)
     main, mwhy = main_sector(tac, board, goal)
+    GRP = __import__("twai_grpcheck")   # GRP1: a moving formation task is checked where it goes and what it leaves
     if GO.ADV7_ON and GO.active(tac):   # ADV7c: Claude's group hints (main sector, sector and formation tasks)
-        return GO.cmd2(tac, st, board, goal, why, main, mwhy)
-    return {"army": goal, "main": main, "why": "%s; %s" % (why, mwhy),
-            "sectors": sector_tasks(board, goal, main), "formations": formation_tasks(tac, st, board, goal, main)}
+        return GRP.gate(tac, st, board, GO.cmd2(tac, st, board, goal, why, main, mwhy))
+    return GRP.gate(tac, st, board, {"army": goal, "main": main, "why": "%s; %s" % (why, mwhy),
+                    "sectors": sector_tasks(board, goal, main), "formations": formation_tasks(tac, st, board, goal, main)})
 
 
 def key(g):

@@ -208,7 +208,9 @@ call(t, 10, base())
 r, _st = call(t, 11, base(gen=(0, 46)))
 check("running: at the rear of E1.2 he stays on it; drop() takes E1.2 out of his escape and guard lists",
       tid(r) == "E1.2" and GR3.drop(t, [{"id": "E1.2"}, {"id": "E1.1"}]) == [{"id": "E1.1"}], tid(r))
+GR3.GEN3C_ON = False   # GEN3c (fix 05.12.) keeps a hit strike for this 20 s rider: today's rule pinned here
 r, _st = call(t, 12, base(gen=(0, 46), rider=(60, 120)))
+GR3.GEN3C_ON = True
 check("running: his free rider E1.1 comes close: the strike ends, he rides back (None, log 'ends the rear strike')",
       r is None and t.gen_strike is None and any("ends the rear strike on E1.2 (E1.1 free" in x for x in logs),
       (tid(r), logs[-2:]))

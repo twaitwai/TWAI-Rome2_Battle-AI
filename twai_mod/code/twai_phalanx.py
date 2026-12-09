@@ -323,7 +323,8 @@ def want(tac, u, g, keys, foes, st):
     if rg:
         return "on", "faces %s (RG1 rear guard)" % rg
     ph2 = PKW.ph2_wish(tac, u, g, foes, st)   # PH2 (switch PKW.PH2_ON): pikes and hoplites near his foot, no march off
-    need = tac.job_need(u, g, st)
+    import twai_abillate as ABLL
+    need = ABLL.march_need(tac, u, g, st)   # ABL1: the goal before the late writers too
     if need > T.FORM_MOVE_M:
         sp = tac.siege_motion.speed(u["id"], 4)
         if g.get("task") != "attack" or (sp is not None and sp >= PH_MOVING):
@@ -397,6 +398,8 @@ def unit(tac, u, g, keys, foes, st, out):
     wish, why = (None, "") if hi else want(tac, u, g, all_keys, foes, st)
     if not hi:
         wish, why = TR.adjust(tac, S, u, g, foes, st, wish, why)   # PH3 latch, PH4 on before the melee, off out of it
+        import twai_phaloff as PHO   # PH5 (switch PHO.PH5_ON): owner rules 05.12. for the phalanx off, the last word
+        wish, why = PHO.adjust(tac, S, u, g, foes, st, wish, why)
         if not TR.PH4_ON:
             _evidence(tac, S, u, g, foes, st, key)
         elif rd is None:

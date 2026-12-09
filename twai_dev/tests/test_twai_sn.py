@@ -162,6 +162,8 @@ check("a unit on the wall gets no order from the street net (%s)" % ((grp(g5, "A
 
 # ---------------------------------------------------------------- 3. cavalry
 print("--- 3. cavalry: by the streets, never frontally into spears")
+import twai_siegecav as SCV
+SCV_OLD, SCV.SCV1_ON = SCV.SCV1_ON, False   # SCV1 on: A1.20 gathers at (-69, 80) inside the West gate instead of these old rides (3 of 4 red)
 cav = [un("A1.20", CAV, -95, 100, 80, kind="cav")]
 pin = [un("A1.2", HEAVY, -50, 78), un("A1.3", HEAVY, -58, 84)]
 td, sd, LD = attacker(GEN + pin + cav + pikes)
@@ -187,6 +189,7 @@ check("nobody pins the pikes yet: the cavalry rides to the square another way, n
       and all(STR.locate(city, q) != k_blk for q in gc["waypoints"]), gc)
 check("no cavalry order in all three scenes is an attack on a pike unit from the front",
       all((grp(g, "A1.20") or {}).get("task") != "attack" for g in (g6, g7, g8)))
+SCV.SCV1_ON = SCV_OLD
 
 # ---------------------------------------------------------------- 4. capture gate
 print("--- 4. capture gate: one unit stands or fights at the gate until it is taken and free")

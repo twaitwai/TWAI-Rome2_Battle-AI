@@ -8,7 +8,8 @@ Three parts:
         python twai_diag.py check --dir "<game folder>" --online  (with one short Claude call, costs almost nothing)
   3. Evaluation after playing: reads all logs and ticks off the chain step by step.
         python twai_diag.py report --dir "<game folder>"
-     The result is also in twai_fehlerbericht.txt in the game folder. This one file is enough to send.
+     The result is also in twai_error_report.txt in the game folder. This one file is enough to send.
+     REP1: the start script writes it at the end of a session only in the owner's working copy; run it by hand.
 
 Error numbers: 1xx Claude, 2xx bridge and state, 3xx terrain map, 4xx display, 5xx plan and executor,
 6xx campaign script, 9xx unexpected program errors.
@@ -358,7 +359,7 @@ def report(game_dir):
          ("twai_general_log.txt missing" if not G else "no plans"))
     fails = re.findall(r"Claude failure \d+: (.*)", G)
     step(not fails, "8. no Claude failures", "; ".join(sorted(set(fails)))[:300])
-    gave = G.count("to the game AI")
+    gave = G.count("failed twice: all units to the game AI")   # F10 07.12.: not ship hand-overs (SEA, Siege)
     step(gave == 0, "9. Claude never failed completely", "%d battles to the game AI" % gave if gave else "")
     step(("Screen" in O) if O else None, "10. Display started", "" if O else "twai_overlay_log.txt missing")
     crash = "CRASH" in O
@@ -445,7 +446,7 @@ def main():
     else:
         text = report(args.dir)
         try:
-            with open(os.path.join(args.dir, "twai_fehlerbericht.txt"), "w", encoding="utf-8") as f:
+            with open(os.path.join(args.dir, "twai_error_report.txt"), "w", encoding="utf-8") as f:
                 f.write(text + "\n")
         except OSError:
             pass

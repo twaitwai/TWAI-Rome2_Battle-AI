@@ -24,6 +24,7 @@ import sys
 import time
 
 import twai_scene as S   # sets TWAI_GAME to a fresh temp folder before any runtime import
+__import__("twai_strength").STR1_GLOBAL_ON = False   # pinned (STR1b 09.12.): R12 replays a cost-era log line (PS1 ratio on cost)
 
 S.ensure_hashseed()
 

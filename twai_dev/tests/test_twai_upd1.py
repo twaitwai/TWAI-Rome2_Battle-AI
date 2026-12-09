@@ -4,6 +4,7 @@ question, the command runner (git) and the process check are injected. No networ
 Start: python twai_dev\\tests\\test_twai_upd1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import datetime
+import glob
 import os
 import shutil
 import sys
@@ -206,13 +207,42 @@ with tempfile.TemporaryDirectory(prefix="twai_upd1_test_") as tmp:
           and not os.path.exists(os.path.join(bdir, "2 Start TWAI.bat"))
           and not os.path.exists(os.path.join(bdir, "twai_mod", "config.json")),
           os.listdir(os.path.join(w.root, "_update_backup")) if os.path.isdir(os.path.join(w.root, "_update_backup")) else "none")
-    check("game pack equal to the old shipped pack: replaced, old one backed up",
-          read(w.data_pack) == b"NEWPACK" and read(os.path.join(bdir, "game_data", "TWAI_Claude_Rome2.pack")) == b"OLDPACK")
+    baks = glob.glob(w.data_pack + ".bak_*")
+    check("game pack equal to the old shipped pack: replaced, old one kept as .bak_<date> (copy_pack, like install)",
+          read(w.data_pack) == b"NEWPACK" and len(baks) == 1 and read(baks[0]) == b"OLDPACK", baks)
 
     w = World(tmp, "workshop", data_pack=b"WORKSHOPPACK")
     rc = w.main(zsrc=good)
-    check("game pack from elsewhere (Workshop): left as it is, one line, update still done",
-          rc == 3 and read(w.data_pack) == b"WORKSHOPPACK" and any("left as it is" in x for x in w.lines), w.lines)
+    baks = glob.glob(w.data_pack + ".bak_*")
+    check("INST1 fix 09.12.: a foreign game pack (Workshop, own copy) is replaced too, one backup, update done",
+          rc == 3 and read(w.data_pack) == b"NEWPACK" and len(baks) == 1 and read(baks[0]) == b"WORKSHOPPACK"
+          and any("Game pack replaced" in x for x in w.lines), (rc, w.lines))
+
+    w = World(tmp, "samepack", data_pack=b"NEWPACK")
+    w.main(zsrc=good)
+    check("INST1 fix 09.12.: a game pack equal to the new one stays untouched, no backup",
+          read(w.data_pack) == b"NEWPACK" and not glob.glob(w.data_pack + ".bak_*"))
+
+    w = World(tmp, "nopack", data_pack=None)
+    os.makedirs(os.path.join(w.game, "data"))
+    w.main(zsrc=good)
+    check("INST1 fix 09.12.: no game pack yet: the new one is copied", read(w.data_pack) == b"NEWPACK")
+
+    w = World(tmp, "locked", data_pack=b"FOREIGN")
+    real = os.replace
+
+    def locked_replace(a, b):
+        if str(a).endswith("TWAI_Claude_Rome2.pack"):
+            raise PermissionError("in use")
+        return real(a, b)
+    os.replace = locked_replace
+    try:
+        rc = w.main(zsrc=good)
+    finally:
+        os.replace = real
+    check("INST1 fix 09.12.: a locked game pack: message, old pack kept, no leftover files, update still exit 3",
+          rc == 3 and read(w.data_pack) == b"FOREIGN" and any("Game pack not replaced" in x for x in w.lines)
+          and not glob.glob(w.data_pack + ".*"), (rc, w.lines))
 
     w = World(tmp, "running")
     rc = w.main(zsrc=good, running=True)

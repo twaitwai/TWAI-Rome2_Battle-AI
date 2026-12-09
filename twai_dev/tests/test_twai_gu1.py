@@ -85,7 +85,7 @@ check("naval: naval attack 25 / 35 (%s %s)" % (k, s), (k, s, p["bal_max"], p["lo
 k1, s1, p1 = GU.battle_profile(None)
 k2, s2, p2 = GU.battle_profile({"kind": "siege", "ai": "unknown", "battle_type": "settlement_standard"})
 check("unknown battle and unknown side: field profile, marked unknown", (k1, k2, p1["known"], p2["known"], p1["bal_max"],
-      p1["loss_min"]) == ("field", "field", False, False, 25.0, 30.0), (k1, s1, p1, k2, s2, p2))
+      p1["loss_min"]) == ("field", "field", False, False, 25.0, 40.0), (k1, s1, p1, k2, s2, p2))
 
 print("--- threshold edges of every profile (balance <= bal_max AND own losses >= loss_min)")
 for kind in ("field", "settlement", "city", "naval"):
@@ -112,8 +112,9 @@ GU.GIVEUP_ON = True
 check("switch off: lost as before (%s)" % lvl, lvl == "lost", lvl)
 vd.giveup = GU.battle_profile(FIELD_DEF)[2]
 lvl1 = vd.judge(ind(30.0, 10.0, 10.0, free=5.0, strong=True))[0]
-lvl2 = vd.judge(ind(25.0, 10.0, 20.0, free=5.0, strong=True))[0]
-check("field, lost by votes: 30:70 with 20 %% losses only critical (%s); 25:75 with 30 %% lost (%s)" % (lvl1, lvl2),
+lvl2 = vd.judge(ind(25.0, 10.0, 30.0,  # owner 08.12.: field loss_min 40
+                      free=5.0, strong=True))[0]
+check("field, lost by votes: 30:70 with 20 %% losses only critical (%s); 25:75 with 40 %% lost (%s)" % (lvl1, lvl2),
       lvl1 == "critical" and lvl2 == "lost", (lvl1, lvl2))
 
 print("--- the tactician's own hopeless rule (HOPELESS_RATIO, VERDICT_ON off) is gated too")

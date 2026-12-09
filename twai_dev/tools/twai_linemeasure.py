@@ -1,6 +1,6 @@
 """twai_linemeasure.py - line cohesion per battle from a game session's trace log (22.11., owner: "the army advances closed").
 
-Usage: python twai_dev\\tools\\twai_linemeasure.py [session folder ...]   (no argument: the newest folder in twai_dev\\sitzungen)
+Usage: python twai_dev\\tools\\twai_linemeasure.py [session folder ...]   (no argument: the newest folder in twai_dev\\sessions)
 
 Per battle (a new battle starts when the trace time t falls back) it reads the line role units (role starts with "line")
 and prints the line spread (largest distance between two line units at one tick: median and p90) and the share of line
@@ -109,7 +109,9 @@ def newest_session(root):
 
 def main(argv):
     here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.join(os.path.dirname(here), "sitzungen")
+    root = os.path.join(os.path.dirname(here), "sessions")
+    if not os.path.isdir(root) and os.path.isdir(os.path.join(os.path.dirname(here), "sitzungen")):  # EN1: old folder name
+        root = os.path.join(os.path.dirname(here), "sitzungen")
     folders = argv or [newest_session(root)]
     for folder in folders:
         if not folder:

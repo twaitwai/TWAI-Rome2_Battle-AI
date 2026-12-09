@@ -89,7 +89,7 @@ def _skip(g):
     if g.get("task") != "attack" or not g.get("target") or g.get("pursue") or g.get("keep_range_m"):
         return True
     name = str(g.get("name") or "")
-    if name.startswith(SKIP_PREFIX):
+    if name.startswith(SKIP_PREFIX) and not _m("twai_vil5").os1_takes(g):   # VIL5: VIL1 reserve/rider attacks pass
         return True
     return _m("twai_arbiter").owner_of(name)[1] in SKIP_CLS
 
@@ -195,7 +195,7 @@ def _decide(r, m, g, u, e, block):
         r.used.setdefault(e["id"], []).append(d)
         return None
     h, a = bad[0]
-    if u["id"] in block:
+    if u["id"] in block and not _m("twai_vil5").os1_takes(g):   # VIL5: a VIL1 attack never gets a field line slot
         ng, text = _slot_group(tac, r.st, u, block), "holds its line slot"
     else:
         pk = _pick(r.c, e, u, None, taken)
@@ -230,6 +230,9 @@ def apply(tac, st, groups, foes):
 def _apply(tac, st, groups, foes):
     m = _mem(tac, st.get("tick") or 0)
     r = _Run(tac, st, groups, foes)
+    q = m.get("q")
+    if q and q[0] == r.now:   # VIL5 fix 08.12.: the sides VIL1's reserves took this tick (side_for, note) count too
+        r.used = {k: list(v) for k, v in q[1].used.items()}
     by = st.get("by_id") or {}
     block = _block(tac, st)
     out = []
@@ -256,6 +259,54 @@ def _apply(tac, st, groups, foes):
             out.append(ng)
         out.extend(extra)
     groups[:] = out
+
+
+def _query(tac, st, foes):
+    """One _Run per tick for the VIL1 target pick (side_for, note); apply starts from its taken directions."""
+    now = st.get("tick") or 0
+    m = _mem(tac, now)
+    q = m.get("q")
+    if q is None or q[0] != now:
+        q = m["q"] = (now, _Run(tac, st, [], foes))
+    return q[1]
+
+
+def side_for(tac, st, u, e, how, foes):
+    """VIL5 fix 08.12. (twai_vil5.reserve_pick): OS1's verdict where VIL1 picks a reserve or rider target, once.
+    (True, attack_from) when u may attack e (no holder on its side, the holder losing, or a free flank or rear),
+    (False, None) when no side is free. The side taken counts for the next unit this tick. Off or an error: (True, how)."""
+    if not OS1_ON:
+        return True, how
+    try:
+        r = _query(tac, st, foes)
+        ck = r.check(u, e, how)
+        if ck is None:
+            return True, how
+        d, bad, ok, taken = ck
+        if not bad:
+            r.used.setdefault(e["id"], []).append(d)
+            return True, how
+        pk = _pick(r.c, e, u, None, taken)
+        if pk is None:
+            return False, None
+        r.used.setdefault(e["id"], []).append(pk[1])
+        return True, "rear" if pk[0] == "rear" else "flank"
+    except Exception:  # noqa: BLE001
+        return True, how
+
+
+def note(tac, st, u, e, how, foes):
+    """VIL5 fix 08.12.: a kept VIL1 attack still takes its side this tick (no second unit sent onto it)."""
+    if not OS1_ON:
+        return
+    try:
+        r = _query(tac, st, foes)
+        if not r.c.touch.get(u["id"]):
+            d = _m("twai_gangup")._dir(r.c, e, u, how)
+            if d:
+                r.used.setdefault(e["id"], []).append(d)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def flank_pool(tac, st, u, pool, foes, how="flank"):

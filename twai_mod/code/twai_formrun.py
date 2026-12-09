@@ -30,6 +30,7 @@ RN1B_FAR_M = 80.0        # guessed, owner to tune: a goal farther than this is a
 RN1B_MARGIN_S = 20.0     # guessed, owner to tune: run when he could be at the goal less than this after us (or before)
 RN1B_HYST_S = 20.0       # guessed, owner to tune: the latch ends when his ETA rises this much above the start rule
 RN1B_NO_PHASES = ("advance", "engage", "pursuit")   # fix 02.12.: moves toward him, no race to a slot (latches end)
+# ARB7e: with twai_gaitrule.ARB7E_MODE "live" (and ARB5's slot on) the phase pace policy decides; this list is unread
 
 
 def apply(tac, st, groups, foes):
@@ -153,7 +154,8 @@ def race(tac, u, goal, his):
 def _apply_b(tac, st, groups):
     S = tac.__dict__.setdefault("_rn1b", {})
     import twai_defattack as DA
-    if st.get("phase") == "deploy" or not DA.PS.is_field(tac) or getattr(tac, "phase", None) in RN1B_NO_PHASES:
+    blocked = __import__("twai_gaitrule").u_run_blocked(tac, st, RN1B_NO_PHASES)   # ARB7e: the phase pace policy
+    if st.get("phase") == "deploy" or not DA.PS.is_field(tac) or blocked:
         S.clear()
         return
     import twai_arbiter as ARB

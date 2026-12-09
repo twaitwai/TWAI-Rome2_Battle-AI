@@ -178,7 +178,9 @@ def pursuers(tac, st, u, to, foes, own, now):
                 out.append((d, e, True))
             continue
         if T.is_cav(r) or e.get("kind") == "cav":
-            if not tac.is_free_cav(e, others):
+            RP = _mod("twai_reply")   # REPLY1 (d): a rider winning its melee before the run ends chases too
+            if not (RP.free_cav(tac, st, e, others, _d(here, to) / max(0.5, speed(tac, u) or 0.5))
+                    if RP.REPLY1_ON else tac.is_free_cav(e, others)):
                 continue
             lim, rate = (near_m, cav_mps)
         else:
@@ -466,6 +468,7 @@ def _apply(tac, st, groups, foes):
         m["dec"].pop(uid, None)   # no run to judge for WR1_QUIET_S: the episode is over (one log line per episode)
     for u, e, do, why, alt in out:
         _put(groups, u["id"], _group(u, e, alt if do == "safe" else None))
+        _mod("twai_ladder").note(tac, u["id"], "ESC1", do, now)   # LAD1: plan-time R row (record only)
         if do == "safe":   # SV3: the run to own spears turns away from the threat first
             _mod("twai_evadeturn").turn(tac, st, groups[-1], u, e, foes)
         if do == "counter" and _role(tac, u) == "missile_cav":

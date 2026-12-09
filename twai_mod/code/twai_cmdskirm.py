@@ -8,14 +8,15 @@ CMD6a rule) and the CMD2 army goal is not "save the army" or "pursue".
    (largest remainder); a slot is kept CMD7B_SLOT_S. Spot: lateral mean of the own line 1 of that sector (members of
    one sector CMD7B_GAP_M apart), line 1 front + MISSILE_FRONT. No living enemy rider or chariot: the engine's line
    end spot of that side at once, no pull back. Pull back ("Missiles back <uid>", at a run) to CMD7B_BACK_M behind the
-   own line 1 unit of the slot (javelin foot CMD7B_JAV_BACK_M) when the nearest enemy melee foot gives
+   own line 1 unit of the slot (javelin foot CMD7B_JAV_BACK_M; a unit on a CMD7c stand-off spot: the line 1 unit
+   laterally nearest to that spot, twai_cmdshoot.spot) when the nearest enemy melee foot gives
    eta <= way back + CMD7B_MARGIN_S (javelins 0), or is within CMD7B_FLOOR_M (javelins CMD7B_JAV_FLOOR_M), or the
    own line 1 came to less than CMD7B_LINE_M behind a unit that had been ahead of it. eta = (d - CONTACT) / v, v his
    json speed_run within CMD7B_RUN_M, else his closing speed over CMD7B_CLOSE_S ticks (at least 1 m/s). Back stays
    back until engage, unless every enemy melee unit is beyond CMD7B_FAR_M for CMD7B_FRONT_S (front again).
    Targets: a favourable duel (5), javelin foot all on one target (an elephant in range + 20 m, else the heaviest
    melee foot of the main or centre sector), else the engine pick. In state back only bows shoot (from the back
-   spot, targets in range); no target: "Missiles screen <uid>" to the slot. An enemy missile rider as the engine
+   spot, targets in range; CMD7d: javelins and slings too unless an own unit stands right in front); no target: "Missiles screen <uid>" to the slot. An enemy missile rider as the engine
    target is never replaced. Safety first: an unanswered free rider within CMD7B_THREAT_M (CMD7a's _answered): hands
    off, an ask in board["skirm"]["asks"].
 2. Empty units: free_flank_groups (kind "missile", Z13z6 stays first) keeps enemies of the CMD7a focus sector (else
@@ -444,6 +445,9 @@ def _screen(tac, st, u, groups, foes, rng, center, fwd, lat, m, snap):
         slot = _at(center, fwd, lat, _dot(center, fwd) + CMD7B_END_FWD_M,
                    lc + side * (half + CMD7B_END_M + CMD7B_GAP_M * j))
     ls_slot = _dot(slot, lat)
+    hs = _mod("twai_cmdshoot").spot(tac, uid, now)   # CMD7c: the way back starts at its stand-off firing spot
+    if hs is not None:
+        ls_slot, l1 = _dot(hs, lat), (_l1(board, st) or l1)
     near1 = min(l1, key=lambda a: (abs(_dot(_p(a), lat) - ls_slot), a["id"]))
     back = _at(center, fwd, lat, _dot(_p(near1), fwd) - (CMD7B_JAV_BACK_M if jav else CMD7B_BACK_M), ls_slot)
     state = _state(tac, st, m, u, foes, back, l1, near1, jav, riders, fwd, now)
@@ -476,9 +480,11 @@ def _screen(tac, st, u, groups, foes, rng, center, fwd, lat, m, snap):
                 _say(tac, m, ("jav", uid, jt["id"]), now, "%s throws at %s (all javelins on one target)" % (uid, jt["id"]))
         if t is None and et is not None:
             t, why = et, "engine"
-    elif _d(_p(u), spot) <= CMD7B_AT_M and _mtype(tac, u) == "arrow":   # back or avoid: only bows shoot, from there
+    elif _d(_p(u), spot) <= CMD7B_AT_M and _mod("twai_overranks").back(tac, u):   # back or avoid: bows shoot from
+        OV = _mod("twai_overranks")   # there; CMD7d: javelins and slings too unless an own unit stands right in front
         cand = [x for x in ([by.get(duel[1])] if duel[2] is not None and duel[2] <= CMD7B_DUEL_WIN else []) + [et]
-                if x is not None and _alive(x) and _d(_p(x), _p(u)) <= rng and not (state == "avoid" and x["id"] == duel[1])]
+                if x is not None and _alive(x) and _d(_p(x), _p(u)) <= rng and not (state == "avoid" and x["id"] == duel[1])
+                and OV.front_ok(tac, st, u, x)]
         if cand:
             t, why = cand[0], "over the line"
     notes = tac.__dict__.setdefault("notes", {})

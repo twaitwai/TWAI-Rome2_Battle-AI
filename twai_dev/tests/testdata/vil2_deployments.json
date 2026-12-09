@@ -1,0 +1,134 @@
+{
+ "_about": "VIL2 replays of the logged village battles of 30.11. (game metres x, z). 231709: twai_state.txt tick 34, deploy phase; the pick ran at tick 2, after the game's Deployment event at tick 0, and this replay gives the logged line. Arretium battles: battle start from twai_heights_log.txt (both sides); their pick ran before the game's Deployment event (Lua log), those positions were not logged.",
+ "20261130_231709": {
+  "ai": "attacker",
+  "region": "emp_italia_beneventum",
+  "source": "twai_state.txt tick 34 phase deploy",
+  "logged": "VIL1: village map not found: egyptian_minor_city_a minor_a: points 3.70, defenders in the ring 100 %, attackers outside 100 %, units in their zone 100 %, units in houses 0 % (next persian_minor_city_c 3.51), too close to the next map (28 minor maps checked)",
+  "units": [
+   ["A1.1", "Gre_Royal_Cav", "cav", 75, 404.4, 115.2],
+   ["A1.2", "Gre_Bronze_Shield_Pike", "inf", 192, 429.8, 16.9],
+   ["A1.3", "AOR_9_lucanian_hoplites", "inf", 150, 424.6, 34.9],
+   ["A1.4", "Gre_Tarantine_Cav", "cav", 90, 446.8, -43.2],
+   ["A1.5", "AOR_9_Campanian_Cav", "cav", 75, 451.6, -71.3],
+   ["A1.6", "AOR_9_Campanian_Hoplites", "inf", 150, 420.0, 53.0],
+   ["A1.7", "AOR_9_Italy_Taurisci_Axemen", "inf", 225, 413.4, 84.6],
+   ["A1.8", "AOR_10_Greek_Colonist_Levies", "inf", 225, 437.0, -13.0],
+   ["A1.9", "MERC_Syri_Mercenary_Elephants_Start", "ranged", 27, 400.9, -22.0],
+   ["A1.10", "AOR_10_Sicily_Lucanian_Light_Infantry", "inf", 132, 418.8, -17.3],
+   ["E1.1", "GAR_Ita_Garrisoned_Swordsmen", "inf", 150, -96.0, -131.3],
+   ["E1.2", "GAR_Ita_Town_Guard", "inf", 150, -96.0, -155.8],
+   ["E1.3", "GAR_Ita_Town_Guard", "inf", 150, -96.0, -180.4],
+   ["E1.4", "GAR_Ita_Town_Guard", "inf", 150, -96.1, -204.8],
+   ["E1.5", "GAR_Ita_Armed_Citizens", "inf", 150, -112.3, -131.2],
+   ["E1.6", "GAR_Ita_Armed_Citizens", "inf", 150, -112.3, -155.8],
+   ["E1.7", "GAR_Ita_Armed_Citizens", "inf", 150, -112.3, -180.4],
+   ["E1.8", "GAR_Ita_Armed_Citizens", "inf", 150, -112.3, -205.1],
+   ["E1.9", "GAR_Ita_Citizen_Javelinmen", "ranged", 132, -127.5, -131.1],
+   ["E1.10", "GAR_Ita_Citizen_Javelinmen", "ranged", 132, -127.3, -155.8],
+   ["E1.11", "GAR_Ita_Citizen_Javelinmen", "ranged", 132, -127.5, -180.4]
+  ]
+ },
+ "20261130_151845_b3": {
+  "ai": "defender",
+  "region": "emp_latium_arretium",
+  "source": "twai_heights_log.txt tick 18 (battle start)",
+  "logged": "VIL1: village map not found: greek_minor_city_b minor_b: points 2.76, defenders in the ring 90 %, attackers outside 100 %, units in their zone 84 %, units in houses 16 % (next greek_minor_port_d 2.34) (28 minor maps checked)",
+  "defenders": [
+   [-152.0, 475.4],
+   [-112.9, 431.2],
+   [-123.8, 454.4],
+   [152.0, 475.4],
+   [-62.7, 454.4],
+   [-1.0, 454.3],
+   [60.9, 454.4],
+   [-36.1, 432.8],
+   [41.2, 431.2],
+   [113.4, 431.1],
+   [122.8, 454.3],
+   [77.1, 432.8],
+   [4.9, 432.7],
+   [-77.2, 432.7],
+   [92.0, 454.4],
+   [30.2, 454.3],
+   [-31.9, 454.3],
+   [-93.8, 454.3],
+   [-0.2, 414.0],
+   [37.6, 413.8],
+   [-37.8, 413.9]
+  ],
+  "attackers": [
+   [0.0, -240.7],
+   [-20.5, -196.1],
+   [0.1, -219.4],
+   [15.6, -197.8]
+  ]
+ },
+ "20261130_220542": {
+  "ai": "defender",
+  "region": "emp_latium_arretium",
+  "source": "twai_heights_log.txt tick 26 (battle start)",
+  "logged": "VIL1: village map not found: greek_minor_city_b minor_b: points 2.70, defenders in the ring 100 %, attackers outside 100 %, units in their zone 80 %, units in houses 20 % (next greek_minor_port_d 2.23) (28 minor maps checked)",
+  "defenders": [
+   [108.2, 426.4],
+   [-70.0, 382.1],
+   [-60.0, 405.3],
+   [6.8, 383.8],
+   [84.1, 382.1],
+   [0.9, 405.3],
+   [47.9, 383.7],
+   [-34.1, 383.7],
+   [-106.3, 383.7],
+   [62.8, 405.3],
+   [31.9, 405.3],
+   [-29.9, 405.3],
+   [-90.1, 405.3],
+   [-13.7, 364.8],
+   [24.0, 364.9],
+   [-51.1, 364.8]
+  ],
+  "attackers": [
+   [-47.7, -196.0],
+   [-23.6, -192.2],
+   [5.4, -192.4],
+   [38.7, -190.3]
+  ]
+ },
+ "20261130_232141_b2": {
+  "ai": "defender",
+  "region": "emp_latium_arretium",
+  "source": "twai_heights_log.txt tick 8 (battle start)",
+  "logged": "VIL1: village map not found: greek_minor_city_b minor_b: points 2.64, defenders in the ring 100 %, attackers outside 100 %, units in their zone 76 %, units in houses 19 % (next greek_minor_port_d 2.05) (28 minor maps checked)",
+  "defenders": [
+   [108.2, 426.4],
+   [-70.0, 382.1],
+   [-60.0, 405.3],
+   [6.8, 383.8],
+   [84.1, 382.1],
+   [1.0, 405.4],
+   [47.7, 383.6],
+   [-34.1, 383.7],
+   [-106.2, 383.7],
+   [62.8, 405.3],
+   [31.9, 405.3],
+   [-30.0, 405.3],
+   [-90.1, 405.4],
+   [-13.8, 364.8],
+   [23.9, 364.8],
+   [-51.2, 364.9]
+  ],
+  "attackers": [
+   [-48.0, -193.9],
+   [-23.7, -191.3],
+   [4.5, -193.0],
+   [66.0, -192.6],
+   [37.2, -192.6]
+  ]
+ },
+ "20261130_232141_b1": {
+  "ai": "attacker",
+  "region": "emp_italia_beneventum",
+  "source": "none: no trace or heights log, the state file holds battle 2",
+  "logged": "VIL1: village map not found: persian_minor_city_c minor: points 2.94, defenders in the ring 100 %, attackers outside 100 %, units in their zone 90 %, units in houses 29 % (next barbarian_minor_port_a 2.55) (28 minor maps checked)"
+ }
+}

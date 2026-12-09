@@ -30,10 +30,12 @@ of this is an estimate from positions, men and routing flags.
 """
 import math
 
+import twai_strength as STR1M   # STR1 fix 09.12.: per man value from stats with the global switch
 import twai_giveup as GU   # GU1: give-up profile per battle type and side
 import twai_genfind as GF  # NG1: "general in the fight none" for an army without a general
 import twai_whiteflag as WD  # WD3: "critical" from the vote total needs the balance, the trend or two votes
 
+ROUT_FULL_S = 60       # LOST1 fix (owner 08.12.): a unit routing this long counts as a full loss (else half, see GU1 own_losses)
 RATE_S = 60            # window for loss rates and the trend (seconds = ticks)
 HOLD_S = 15            # a new level must hold this long before it counts
 CONTACT_M = 35.0       # enemy this close = in contact (CONTACT 25 m x 1.4 of the tactician)
@@ -82,10 +84,19 @@ def _vote(x, clear, edge):
     return -2 if x >= clear else -1 if x >= edge else 0
 
 
+def _rout_hard(u, tick, since):
+    """LOST1 fix (owner 08.12.): True when a routing unit cannot rally: the state says shattered or broken (the land
+    state has no such field today, ships have one), or it has routed ROUT_FULL_S seconds in a row. Else it rallies."""
+    if u.get("shattered") or u.get("broken"):
+        return True
+    return since is not None and tick is not None and tick - since >= ROUT_FULL_S
+
+
 class Verdict:
     def __init__(self):
         self.init = {}          # id -> (side, value per man, men at first sight, is line body, is general)
         self.hist = []          # (tick, own alive %, foe alive %, balance)
+        self.rout_since = {}    # LOST1 fix 08.12.: unit id -> tick it started routing (only while it routs)
         self.ind = {}           # last indicators
         self.level = "even"
         self.lost = False
@@ -98,6 +109,8 @@ class Verdict:
     # ------------------------------------------------------------------ unit values
     @staticmethod
     def _vpm(tac, u):
+        if STR1M.STR1_ON and STR1M.STR1_GLOBAL_ON and getattr(tac, "power", None) is not None:   # STR1b: a stub without power keeps cost
+            return tac.power(u) / max(1.0, float(u.get("men") or 1))
         d = tac.db.get(u["type"]) or {}
         return float(d.get("cost") or 1000.0) / max(1.0, float(d.get("men") or 100.0))
 
@@ -121,8 +134,14 @@ class Verdict:
         """Indicators of this tick, every value in percent of the side's starting power."""
         self._register(tac, st)
         now = {u["id"]: u for u in st["units"] if u.get("kind") != "ship" and u["men"] > 0}
-        side = {"A": dict(init=0.0, fight=0.0, rout=0.0, body=0.0, coh=0.0, free=0.0, gen=False, gen_had=False),
-                "E": dict(init=0.0, fight=0.0, rout=0.0, body=0.0, coh=0.0, free=0.0, gen=False, gen_had=False)}
+        tick = st.get("tick")
+        for uid in [k for k in self.rout_since if not (k in now and now[k].get("routing"))]:
+            del self.rout_since[uid]     # rallied or gone: the clock starts again
+        for uid, u in now.items():
+            if u.get("routing") and tick is not None:
+                self.rout_since.setdefault(uid, tick)
+        side = {"A": dict(init=0.0, fight=0.0, rout=0.0, rfull=0.0, body=0.0, coh=0.0, free=0.0, gen=False, gen_had=False),
+                "E": dict(init=0.0, fight=0.0, rout=0.0, rfull=0.0, body=0.0, coh=0.0, free=0.0, gen=False, gen_had=False)}
         fighting = {"A": [], "E": []}
         for uid, u in now.items():
             if uid in self.init and not u.get("routing"):
@@ -140,6 +159,8 @@ class Verdict:
             p = vpm * min(u["men"], men0)
             if u.get("routing"):
                 r["rout"] += p
+                if _rout_hard(u, tick, self.rout_since.get(uid)):
+                    r["rfull"] += p      # cannot rally (shattered or routing too long): counts fully as a loss
                 continue
             r["fight"] += p
             r["gen"] = r["gen"] or gen
@@ -157,7 +178,7 @@ class Verdict:
         for s, k in (("A", "own"), ("E", "foe")):
             r = side[s]
             i = max(r["init"], 1e-9)
-            out[k] = {"fight": 100.0 * r["fight"] / i, "rout": 100.0 * r["rout"] / i,
+            out[k] = {"fight": 100.0 * r["fight"] / i, "rout": 100.0 * r["rout"] / i, "rout_full": 100.0 * r["rfull"] / i,
                       "dead": max(0.0, 100.0 * (1.0 - (r["fight"] + r["rout"]) / i)),
                       "free": 100.0 * r["free"] / i, "body": 100.0 * r["body"] / i,
                       "coh": 100.0 * r["coh"] / r["body"] if r["body"] > 0 else None,

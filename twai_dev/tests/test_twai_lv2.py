@@ -194,8 +194,10 @@ check("easy: tick 2 local start plan, tick 3 the review clock starts (asked, no 
       first == (3, 1) and len(rv) == 1 and not any(x.startswith("LR1 error") for x in lg),
       (first, [x for x in lg if x.startswith(("LR1", "LP1"))]))
 dirs = {u: (d.get("target"), d.get("attack_from")) for u, (d, _u, _t) in cm.tac.directives.items()}
-check("easy tick 229: the review gives A1.3 on E1.2 (flank), A1.4 on E1.3 (flank), A1.5 binds E1.1, all applied",
-      dirs.get("A1.3") == ("E1.2", "flank") and dirs.get("A1.4") == ("E1.3", "flank") and dirs.get("A1.5") == ("E1.1", None)
+# LR1b 06.12.: FR1 finds both ways round the pikes E1.2 blocked for A1.3 (E1.1, E1.3, E1.4): A1.3 takes E1.3 instead
+check("easy tick 229: the review gives A1.3 on E1.3 (flank, LR1b: E1.2 blocked both ways round), A1.4 on E1.3 "
+      "(flank), A1.5 binds E1.1, all applied",
+      dirs.get("A1.3") == ("E1.3", "flank") and dirs.get("A1.4") == ("E1.3", "flank") and dirs.get("A1.5") == ("E1.1", None)
       and rv and rv[0].startswith("LR1: local review (Battle state critical"), (dirs, rv, [x for x in lg if "LR1" in x]))
 check("set_plan accepts the local answer without warnings", len(recs) == 2 and recs[1]["warnings"] == []
       and not any(x.startswith("LR1:    Note") for x in lg), (recs[1]["warnings"] if len(recs) > 1 else recs))

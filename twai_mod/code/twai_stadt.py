@@ -322,17 +322,26 @@ def _segd(px, py, ax, ay, bx, by):
     return math.hypot(ax + t * dx - px, ay + t * dy - py)
 
 
+def water_grid(city, cell=2.0):
+    """Water from the radar picture as numpy grid (True = water), one cell = cell map units, rows = map y, cols = map x
+    (walk_grid's water; LND1 fix 08.12. (12) routes the ships over it)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    n = int(round(1024 / cell))
+    a = np.asarray(Image.open(city.file("loading_screen_radar.jpg")).convert("RGB").resize((n, n)), dtype=int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    w = ((g >= r - 2) & (r < 95) & (r + g + b > 110)).astype(np.uint8) * 255
+    return np.asarray(Image.fromarray(w).filter(ImageFilter.MedianFilter(5))) > 127
+
+
 def walk_grid(city, open_gates=(), cell=2.0, cliffs=True):
     """Walkability as numpy grid (True = walkable), one cell = cell map units (2 = 4 m).
     Obstacles: water (from the radar picture), house blocks, cliffs, go outlines, wall chain.
     open_gates: map points of open or destroyed gates. Needs city.load(categories)."""
     import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
+    from PIL import Image, ImageDraw
     n = int(round(1024 / cell))
-    a = np.asarray(Image.open(city.file("loading_screen_radar.jpg")).convert("RGB").resize((n, n)), dtype=int)
-    r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    w = ((g >= r - 2) & (r < 95) & (r + g + b > 110)).astype(np.uint8) * 255
-    water = np.asarray(Image.fromarray(w).filter(ImageFilter.MedianFilter(5))) > 127
+    water = water_grid(city, cell)
     im = Image.new("L", (n, n), 0)
     d = ImageDraw.Draw(im)
     for p in city.blocks + (city.cliffs if cliffs else []) + city.go:

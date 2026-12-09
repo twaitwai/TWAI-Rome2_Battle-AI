@@ -6,6 +6,7 @@ Scene: square walled city, wall line at |x| = 100 and |z| = 100, gates North (0,
 (0,0). Ground height 100 m, wall walk 109 m. Run: python test_twai_belagerung_hoehe.py
 """
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_citywall2").SG1_GATE_ON = False   # SG1 fix 08.12. pin (owner 08.12.): the scene is built on a precaution gate block
 import importlib.util
 import math
 import os

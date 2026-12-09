@@ -3,8 +3,13 @@ advance, hold, close up, refuse. The seed 1 simulator of test_twai_tactics plus 
 faces +z from the anchor (0, 0), lateral = x), types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_cmd6b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: the simulated battle compares CMD6b on/off, not the withdraw timing
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): pins the exact seed 1 battle before CMD6b (cost numbers)
+__import__("twai_overranks").CMD7D_ON = False   # this test pins exact simulated battles measured before CMD7d (CMD7d on: flank 29, rear 42, own 3, foe 8, max switches 8 vs the pinned 25/35/4/8/10)
 import twai_bracecharge as _BRP  # noqa: E402
 _BRP.BR1_ON = _BRP.BR1B_ON = False   # pin 01.12. (BR1): BR1 braces change this simulated battle fingerprint (the switch-off battle before CMD6b)
+import twai_genplus as _GN1FP  # noqa: E402
+_GN1FP.GN1F_ON = False   # pin 06.12. (GN1f): the general goes straight in on the pinned E1.1 at tick 120 (routs 145), which changes this battle (off: flank 44, rear 21, own 5)
 import copy
 import json
 import os
@@ -21,12 +26,20 @@ import twai_lineintact as LI
 import twai_linewait as LW
 import twai_tactics as T
 import test_twai_tactics as TT
+__import__("twai_missiletype").MTY1_ON = False   # pin 07.12. (MTY1): the type target preferences change this simulated battle (off: flank 25, rear 38, own 3)
 import twai_cavexit as CXP  # noqa: E402
+__import__("twai_idlerider").SPV1_ON = False   # pin 07.12. (SPV1): the rider evade moves change this simulated battle
+__import__("twai_grpcheck").GRP1_ON = False   # pin 07.12. (GRP1): the board checks group moves, which changes this simulated battle (off: flank 25, rear 33, own 3, max switches 8)
 CXP.CX1_ON = False   # pin 01.12. (CX1): the losing riders' exits change this simulated battle (own lost 3, not 4)
+import twai_hammercommit as HCCP  # noqa: E402
+HCCP.HC1C_ON = False   # pin 05.12. (HC1c): F5 stay, A1.10 attacks E1.1 at tick 119 instead of its arc (flank 46, rear 7)
 import twai_brace as WS1BP  # noqa: E402
 import twai_pairfront as PR1BP  # noqa: E402
 WS1BP.WS1B_ON = PR1BP.PR1B_ON = False   # pin 02.12. (WS1b/PR1b): braced pikes keep their front foe; this changes the
 # simulated battle fingerprint (flank 29, rear 38, max switches 11 off); PG1b no doubling stays green with them on
+import twai_propose as PROP  # noqa: E402
+PROP.ARB5_MODE = "shadow"   # pin 05.12. (GOLIVE1): ARB5 live changes this simulated battle fingerprint (flank 40,
+# rear 15, max switches 11 off; on 7 switches)
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -151,8 +164,8 @@ def sim(on, uid="A1.7", t0=195, t1=210):
     # OS1 (no attack from the side an own unit fights from) and BA2b change it too (flank 25, rear 11, own 3, foe 8,
     # max switches 5): pinned off
     import twai_oneside as OSG, twai_blocktarget as BTG
-    keepos = (OSG.OS1_ON, BTG.BA2B_ON)
-    OSG.OS1_ON = BTG.BA2B_ON = False
+    keepos = (OSG.OS1_ON, BTG.BA2B_ON, BTG.BA2C_ON)
+    OSG.OS1_ON = BTG.BA2B_ON = BTG.BA2C_ON = False   # BA2c (05.12.) too: CMD6b off flank 55, rear 18, own 3
     # MX1 (30.11., line 2 relief behind line 1) changes it too (rear 33, own 5, foe 8, max switches 8): pinned off
     import twai_line2help as L2G
     keepmx1, L2G.MX1_ON = L2G.MX1_ON, False
@@ -171,7 +184,7 @@ def sim(on, uid="A1.7", t0=195, t1=210):
     try:
         r = TT.run(os.path.join(MOD_CODE, "twai_units.json"))
     finally:
-        OSG.OS1_ON, BTG.BA2B_ON = keepos
+        OSG.OS1_ON, BTG.BA2B_ON, BTG.BA2C_ON = keepos
         T.Tactician.step = orig
         CM7B.CMD7B_ON = keep7b
         LW.LA1C_ON = keepla

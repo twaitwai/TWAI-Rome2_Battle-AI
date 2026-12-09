@@ -17,6 +17,13 @@ import twai_lostcheck as LC
 import twai_reserve as RS
 import twai_support as SU
 import twai_tactics as T
+import twai_giveup as _GU_PIN   # noqa: E402
+# owner 08.12.: this test was written for the old field values (hold 20 s, field loss_min 30); pinned here, the new ones
+# are tested in test_twai_lost1_fix.py
+LC.LOST1_HOLD_S = 20
+LC.LOST1_OWN_BAL = 100.0   # no own-balance gate and no general veto here
+for _k in (("field", "attack"), ("field", "defend")):
+    _GU_PIN.PROFILES[_k] = (_GU_PIN.PROFILES[_k][0], 30.0, _GU_PIN.PROFILES[_k][2])
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

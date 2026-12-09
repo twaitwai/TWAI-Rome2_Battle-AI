@@ -1,4 +1,4 @@
-"""Z13z8 (G13w7, session sitzungen\\20261109_125211): tests for the fixes of this package.
+"""Z13z8 (G13w7, session sessions\\20261109_125211): tests for the fixes of this package.
 1. Field, hopeless: withdraw is absolute flight (owner rule: "like an ability, the unit flees"): the general always withdraws,
    also out of melee; a withdrawn unit keeps it; a unit in melee only from the front withdraws, a surrounded one makes a
    last stand; the commander sends no line any more for a unit once its withdraw went out.

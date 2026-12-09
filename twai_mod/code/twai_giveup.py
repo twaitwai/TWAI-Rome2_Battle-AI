@@ -23,9 +23,12 @@ GIVEUP_ON = True     # GU1 switch for the whole package (owner 12.11.: on for hi
 # TWAI tuning values (not mod values). (kind, side): (bal_max, loss_min, after)
 # bal_max: balance of power (own share in percent) at or below; loss_min: own losses (dead or gone + routing, percent of
 # the own starting power) at or above; after: what TWAI does once the battle is hopeless.
+LOST1F_ON = True   # LOST1 fix switch (owner 08.12.): field withdraw later (routing half, loss_min 40, LOST1 hold 45 s,
+                   # own balance gate 45, sign 8 info only, general veto, fresh 0.7); off = the rules before 08.12.
+
 PROFILES = {
-    ("field", "attack"): (25.0, 30.0, "withdraw"),
-    ("field", "defend"): (25.0, 30.0, "withdraw"),
+    ("field", "attack"): (25.0, 40.0, "withdraw"),    # owner 08.12.: loss_min 30 -> 40
+    ("field", "defend"): (25.0, 40.0, "withdraw"),
     ("settlement", "attack"): (25.0, 40.0, "withdraw"),
     ("settlement", "defend"): (20.0, 50.0, "hold"),
     ("city", "attack"): (20.0, 40.0, "withdraw"),
@@ -60,6 +63,8 @@ def battle_profile(battle):
     if not known:
         kind, side = FALLBACK
     bal, loss, after = PROFILES[(kind, side)]
+    if not LOST1F_ON and kind == "field":
+        loss = 30.0   # LOST1 fix off: the field loss_min before owner 08.12.
     return kind, side, {"kind": kind, "side": side, "bal_max": bal, "loss_min": loss, "after": after, "known": known,
                         "battle_type": bt or "-"}
 
@@ -93,9 +98,13 @@ def setup(tac):
 
 
 def own_losses(ind):
-    """Own dead or gone + routing in percent of the own starting power (twai_verdict.measure)."""
+    """Own losses in percent of the own starting power (twai_verdict.measure). Owner 08.12.: dead or gone count fully,
+    routing units HALF (they rally), unless they cannot rally (rout_full: shattered or routing too long): fully."""
     o = ind["own"]
-    return o["rout"] + o["dead"]
+    if not LOST1F_ON:
+        return o["rout"] + o["dead"]   # LOST1 fix off: routing counts fully
+    full = min(o.get("rout_full", o["rout"]), o["rout"])
+    return o["dead"] + full + 0.5 * (o["rout"] - full)
 
 
 def allows(p, ind):

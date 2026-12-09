@@ -404,7 +404,13 @@ def _front_keep(tac, st, mine, foes, out):
         took = set()
         for u in mine:
             uid = u["id"]
-            if not _phalanx(tac, u) or _touch(u, foes):
+            ph = _phalanx(tac, u)
+            if _touch(u, foes) or not LK._mod("twai_bracefirst").exempt(tac, st, u, ph, "PR1"):
+                continue   # ARB7d: a braced unit keeps its front foe too (off: today's block rule)
+            if not ph:   # ARB7d: a braced plain spear keeps its braced foot foe; it takes no foe from the block
+                f = LK._mod("twai_bracefirst").front(tac, st, u, ff)
+                if f:
+                    out[uid] = f
                 continue
             f = BRC.front_foe(tac, st, u, ff, PR1_BLOCK_M)
             if f is None or f in took or out.get(uid) == f:

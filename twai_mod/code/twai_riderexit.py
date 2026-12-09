@@ -245,10 +245,9 @@ def gen3_exit(tac, st, g, foes, tid, to):
         r = _after_strike(tac, st, g, foes or [], [tid], None if to is not None else CYC1_WHY, CY.CYC1_OUT_M, False)
         if r is None:
             return to
-        if r["kind"] == "way in":
-            return r["to"]
-        _line(tac, st, g, r, "GEN3")
-        return r["to"]
+        if r["kind"] != "way in":
+            _line(tac, st, g, r, "GEN3")
+        return _m("twai_exitpoint").path_st(tac, st, g, r["to"], "GEN3", [tid])   # ARB7c: the shared way
     except Exception as ex:  # noqa: BLE001
         _say(tac, "err", "err", 0, "RX1: error (%s: %s)" % (type(ex).__name__, ex))
         return to
@@ -288,7 +287,7 @@ def gen_escape(tac, st, g, on, p, foes):
     """Tactician.general_escape after G4.pull_point: p when its way is free and it brings him at most RX1_ESC_SLACK_M
     farther from his own troops (the nearest own unit not in melee, all own units when every one fights), else the free
     RX1 point nearest to them (at least GENERAL_ESC_M, as far as p) when it is nearer than p. No free point: p."""
-    if not RX1_ON or g is None or p is None:
+    if not RX1_ON or g is None or p is None or _m("twai_exitpoint").live(tac, st):   # ARB7c live: shared point
         return p
     try:
         here = _p(g)

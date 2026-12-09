@@ -29,6 +29,10 @@ next pending battle write at once. This module is the Python guard behind it.
    type becomes "siege, AI defends". Unless screen discarded the file, the fallback first waits PB_FIT_WAIT_S for
    the photo and region lookup. A new city map after a pick without a fit is tested once more.
 Switch PB1_ON (default True, owner wish 17.11.; game test G-PB1 still open).
+PB1b (owner game test 07.12., battle C): a village battle (campaign battle type settlement_unfortified, or
+twai_village.village says village) never gets a remembered city model. VIL1 keeps its model in tac._vil1, so tac.city
+stays None there and the fallback used to apply a walled model, which put the whole defence into siege mode (gates,
+walls, passages far from the square). _wants is False then, with one "PB1b:" log line. Switch PB1B_ON (default True).
 """
 import os
 import sys
@@ -40,6 +44,7 @@ import twai_sallyfix as SF   # SO2: remember the pick and its zone share (a gues
 import twai_tactics as T
 
 PB1_ON = True
+PB1B_ON = True       # PB1b: no remembered city model in a village battle (settlement_unfortified)
 
 PREBATTLE = "twai_prebattle.txt"
 STALE = "twai_prebattle_stale.txt"
@@ -299,12 +304,31 @@ class Fit:
         self.thread.start()
 
 
-def _wants(tac):
+def village_battle(tac):
+    """PB1b: True when the campaign says village (battle type settlement_unfortified) or twai_village says village."""
+    b = getattr(tac, "battle", None)
+    if not PB1B_ON or not b:
+        return False
+    import twai_village as V
+    if b.get("battle_type") in V.VIL1_BATTLE_TYPES:
+        return True
+    try:
+        return bool(V.village(tac))
+    except Exception:  # noqa
+        return False
+
+
+def _wants(tac, cmd=None):
     """True while the fallback may help: battle type unknown (a loaded city map is unchecked then), or the AI defends
-    a siege without a usable city map."""
+    a siege without a usable city map. PB1b: never in a village battle."""
     b = tac.battle
     if b is None:
         return True
+    if village_battle(tac):
+        if cmd is not None and not getattr(cmd, "_pb1b_said", False):
+            cmd._pb1b_said = True
+            _log(cmd, "PB1b: village battle (%s): no walled city model from memory" % b.get("battle_type"))
+        return False
     if not (b.get("kind") in CITY_KINDS and b.get("ai") == "defender"):
         return False
     return tac.city is None or tac.city_ok is False
@@ -323,7 +347,7 @@ def city_fallback(cmd, st, now=None, loader=None):
     if held:
         apply_city(cmd, held[0], held[1])
         return held[1]
-    if f.done or not _wants(tac):
+    if f.done or not _wants(tac, cmd):
         return None
     if not getattr(cmd, "_pb1_gone", False) and now - f.t0 < PB_FIT_WAIT_S:
         return None                          # file not discarded: the photo and region lookup come first

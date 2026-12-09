@@ -16,6 +16,8 @@ import twai_faceflank as FFL
 import twai_gangup as GU
 import twai_mcover as MC
 import twai_meleecav as MCV
+import twai_missiletarget as MTP
+import twai_ridertable as RT
 import twai_skirmevade as SV
 import twai_tactics as T
 __import__("twai_flankrule").FL1_ON = __import__("twai_flankrule").FL1B_ON = False   # as test_twai_f3
@@ -132,6 +134,7 @@ check("F5 free rider: after 15 s in contact 'F5 out A1.5', claim src F5, class c
 p = t._f5["out"]["A1.5"]["to"]
 f5(t, 16, [dict(u, x=p[0], z=p[1]) if u["id"] == "A1.5" else u for u in F5_US])
 check("F5 rides in again at the out point: no move this tick, F5's claim released", cl(t, "A1.5") == {}, cl(t, "A1.5"))
+RT_ON, RT.F5T1_ON = RT.F5T1_ON, False   # F5T1 pinned off: these checks test ARB2's refusal path (F5T1 does not try)
 t, g, logs = f5_run(True)
 check("F5 held rider (GE1 emergency 90 > cycle 40): keeps its attack, no pull out, GE1's claim stays, refusal logged",
       g["A1.5"]["name"] == "Hammer A1.5" and "A1.5" not in t._f5["out"] and cl(t, "A1.5").get("src") == "GE1"
@@ -141,6 +144,7 @@ CC.F5_ARB_ON = False
 t, g, logs = f5_run(True)
 CC.F5_ARB_ON = True
 check("F5 switch off: the held rider is pulled out as before", g["A1.5"]["name"] == "F5 out A1.5", g)
+RT.F5T1_ON = RT_ON
 
 # --- 2. F3 pursuit and angle rule (scenes of test_twai_f3) ----------------------------------------------------------
 F3_ROLES = {"A1.5": "hammer_right", "A1.6": "hammer_right"}
@@ -269,10 +273,11 @@ def ms(t, tick, threat=True):
     gs = [line("Line 1", ["A1.2", "A1.3", "A1.5"]), line("Line 2", ["A1.6", "A1.9"], -60),
           {"name": "Missiles A1.8", "units": ["A1.8"], "task": "halt"}]
     ml1, ML.ML1_ON = ML.ML1_ON, False   # pinned as test_twai_lc2 (the escort goes ahead while E1.3 is free)
+    mtp, MTP.MTP1_ON = MTP.MTP1_ON, False   # MTP1 (owner 06.12.) keeps A1.8 covered near own foot without a threat
     try:
         MC.cover_groups(t, st, gs, t.foes(st))
     finally:
-        ML.ML1_ON = ml1
+        ML.ML1_ON, MTP.MTP1_ON = ml1, mtp
     return {u: g["name"] for g in gs for u in g["units"]}
 
 

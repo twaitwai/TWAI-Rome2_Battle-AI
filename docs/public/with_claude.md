@@ -8,8 +8,8 @@ On levels 2 and 3 TWAI asks Claude for a plan. The engine of [level 1](without_c
 
 - **Start plan.** At the start TWAI sends Claude a briefing. Claude answers with a plan: which of our units fights which enemy unit, who escorts the general, which enemies to focus, where the line stands and what the posture is. The engine uses these as values in its own decisions.
 - **Reviews during the battle.** Claude is asked again on important occasions (reinforcements, a broken line, the general falls or withdraws, an enemy in the rear, a stalled phase) and otherwise at most every few minutes.
-- **Level 2 (normal)** uses the Sonnet model with medium effort and fewer reviews.
-- **Level 3 (hard)** uses the Opus model with high effort and checks more often. It uses more of your plan.
+- **Level 2 (advisor)** uses the Sonnet model with medium effort and fewer reviews.
+- **Level 3 (strategist)** uses the Opus model with high effort and checks more often. It uses more of your plan.
 
 ## What stays with the engine
 

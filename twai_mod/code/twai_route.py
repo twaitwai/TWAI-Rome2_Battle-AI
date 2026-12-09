@@ -115,7 +115,7 @@ class Walker:
     def arrive_m(speed):
         return max(RT_ARRIVE_MIN_M, min(RT_ARRIVE_MAX_M, (speed or 3.0) * RT_ARRIVE_S))
 
-    def order(self, tac, st, u, foes, add, name, speed=3.0, label="street net", shun=None, final=None):
+    def order(self, tac, st, u, foes, add, name, speed=3.0, label="street net", shun=None, final=None, guard=None):
         """One order for u this tick. foes: enemies that fight on the ground inside. Returns "walk", "block", "strike",
         "gone" (no target left: record dropped) or "stuck" (given up: record dropped, the caller gives the old orders).
         shun(f) True: an enemy this unit must not attack when it stands in the way (cavalry and spears): route given up."""
@@ -138,6 +138,10 @@ class Walker:
         nxt = K[k] if k < len(K) else None
         d_e = dist(here, pos(e))
         hit = nxt is None or d_e <= RT_TOUCH_M or (d_e <= RT_STRIKE_M and STR._seg_d(pos(e), here, nxt) <= RT_BLOCK_SIDE_M)
+        if guard is not None and hit and not r["strike"]:    # SCV1 (twai_siegecav.strike): strike only near and in force
+            g = guard(tac, st, u, e, r, add, name, d_e, nxt is None, foes)
+            if g:
+                return g
         if final is not None and d_e > RT_TOUCH_M and (hit or r["strike"]):    # SN4b: no strike into a spear front
             g = final(tac, st, u, e, r, add, name, label)                      # (twai_cavapproach.final)
             if g:
@@ -345,3 +349,244 @@ def text(sa, st):
         return "".join(L)
     except Exception as ex:  # noqa
         return " (street net text failed: %r)" % (ex,)
+
+
+# ---------------------------------------------------------------- RT fix 09.12.: defenders walk the street net
+# Owner 09.12. (village defence 20261208_140208, roman_minor_port_b): TWAI sent the defenders straight to their square posts
+# with one move order each; the game's own path took nearly every unit from the north to the west entry (-179, -152) and back
+# east along the street to the square. "Can't TWAI lead the units, one waypoint after another?" lead(): in village and city
+# DEFENCE a plain move of a land unit that is longer than RT_DEF_MIN_M and whose straight line crosses houses (village) or
+# blocked cells of the walk grid (city) walks the shortest street way knot by knot: one stretch per order, the next knot
+# shortly before arrival (Walker.arrive_m, as twai_sally does), the last stretch is the original order with its facing.
+# The walk ends when the unit's slot moves (RT_DEF_SAME_M), its order is no move any more, or after the way's time (given up).
+RT_DEF_ON = True          # owner 09.12.: new behaviour on by default (one hook in twai_general2 before the order lines)
+RT_DEF_MIN_M = 80.0       # chosen: only moves this long (other street walkers order stretches of RT_KNOT_MAX_M at most)
+RT_DEF_HOUSE_M = 8.0      # chosen: the straight line crosses at least this much house (village) or blocked cell (city)
+RT_DEF_STEP_M = 4.0       # sample step along the straight line (one city grid cell)
+RT_DEF_END_M = 12.0       # the first and last metres of the straight line are not sampled (a slot next to a house or wall)
+RT_DEF_WALL_M = 20.0      # city: a target this near the wall line is the wall's business (WS1, SD1), not walked
+RT_DEF_SAME_M = 25.0      # the unit's slot moved less than this: the same walk (the executor's RESEND_MOVE)
+RT_DEF_NODE_M = 150.0     # a start or end off the street net uses the nearest node within this distance
+RT_DEF_MAX_K = 2.5        # chosen: a street way longer than this times the straight line is not walked (bad map)
+RT_DEF_STUCK_T = 15       # guessed (about 5 s): no RT_DEF_STUCK_M of way in this many ticks, no enemy within RT_HELD_M: the next knot
+RT_DEF_STUCK_M = 4.0      # guessed: (game 20261208_164130: A1.8 stood 60 s, 27 m short of its knot, until the total give-up)
+RT_DEF_POINT_M = 2.0      # this tick's order point further than this from the slot: another module steers (PA1), as it is
+
+
+def _mod(name):
+    import sys
+    return sys.modules.get(name) or __import__(name)
+
+
+def def_model(tac):
+    """The street net map of a settlement TWAI defends: the VIL1 village map (battle ai defender) or the walled city map
+    (tac.siege_def()), else None."""
+    b = getattr(tac, "battle", None) or {}
+    if b.get("ai") != "defender":
+        return None
+    s = (getattr(tac, "__dict__", None) or {}).get("_vil1") or {}
+    m = s.get("model") if isinstance(s, dict) else None
+    if m is not None and getattr(m, "nodes", None):
+        return m
+    try:
+        ok = bool(tac.siege_def())
+    except Exception:  # noqa: BLE001
+        ok = False
+    c = getattr(tac, "city", None)
+    return c if ok and c is not None and getattr(c, "nodes", None) else None
+
+
+def _blocked(c, p):
+    if hasattr(c, "in_house"):                      # village map: house blocks
+        return bool(c.in_house(p[0], p[1]))
+    free = getattr(c, "free", None)                 # city map: the walk grid
+    if free is None:
+        return False
+    col, row = c._cell(*_mod("twai_stadt").to_map(p[0], p[1]))
+    return not bool(free[row, col])
+
+
+def house_m(c, a, b):
+    """Metres of the straight line a-b inside houses (village) or blocked cells (city), its two ends left out."""
+    D = dist(a, b)
+    if D <= 2 * RT_DEF_END_M:
+        return 0.0
+    n = int((D - 2 * RT_DEF_END_M) / RT_DEF_STEP_M) + 1
+    hit = 0
+    for i in range(n):
+        t = (RT_DEF_END_M + i * RT_DEF_STEP_M) / D
+        if _blocked(c, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)):
+            hit += 1
+    return hit * RT_DEF_STEP_M
+
+
+def _area_m(c):
+    """{street id: metres} the knots walk inside the two areas of a street (to the area centre and back out): knots()
+    ends each street in the centre of the area it leads to, the street length does not count that (game 20261208_140208:
+    the big area 43 east of the square made A1.6's street way 765 m instead of 655 m)."""
+    out = {}
+    for e in STR.edges(c):
+        ln = e.get("line") or []
+        if e.get("kind") == "street" and len(ln) >= 2 and e["a"] in c.nodes and e["b"] in c.nodes:
+            A, B = tuple(c.nodes[e["a"]]["c"]), tuple(c.nodes[e["b"]]["c"])
+            out[e["id"]] = min(dist(ln[0], A) + dist(ln[-1], B), dist(ln[-1], A) + dist(ln[0], B))
+    return out
+
+
+def _clear(c, a, b):
+    D = dist(a, b)
+    n = max(1, int(D / RT_DEF_STEP_M))
+    return not any(_blocked(c, (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) for i in range(1, n))
+
+
+def _pull(c, here, pts):
+    """Knots left out where the straight line to a later knot is free of houses (blocked cells): from each point the
+    farthest knot it sees, that line cut into stretches of RT_KNOT_MAX_M at most. The last point (the target) stays."""
+    out, cur, i = [], here, 0
+    while i < len(pts):
+        j = len(pts) - 1
+        while j > i and not _clear(c, cur, pts[j]):
+            j -= 1
+        out += _line_pts([cur, pts[j]], RT_KNOT_MAX_M) + [pts[j]]   # short stretches again (owner 11.11.)
+        cur, i = pts[j], j + 1
+    return out
+
+
+def def_way(c, here, dst):
+    """The street way from here to dst: (points to walk, the last one dst; metres of the walk) or None. Reuses
+    twai_vil5's start and end nodes, twai_streets.path and knots(); a start off the net uses the nearest node."""
+    V5 = _mod("twai_vil5")
+    src = V5._src(c, here)
+    if not src:
+        n = c.node_at(here[0], here[1], near_m=RT_DEF_NODE_M)
+        if n is None:
+            return None
+        src = {n: dist(here, c.nodes[n]["c"])}
+    dn = V5._dst(c, dst)
+    if dn is None:
+        dn = c.node_at(dst[0], dst[1], near_m=RT_DEF_NODE_M)
+    if dn is None:
+        return None
+    r = STR.path(c, src, dn, extra=_area_m(c))
+    if r is None:
+        return None
+    K = knots(c, r[1], first=here)
+    while len(K) > 1 and dist(K[-1], dst) < RT_KNOT_MIN_M:
+        K.pop()                                     # the last stretch is a real order change (executor resends from 25 m)
+    pts = _pull(c, tuple(here), [tuple(p) for p in K[1:]] + [tuple(dst)])
+    if len(pts) < 2:
+        return None
+    L = sum(dist(p, q) for p, q in zip([tuple(here)] + pts[:-1], pts))
+    return pts, L
+
+
+def _city_ok(c, here, dst):
+    if hasattr(c, "in_house"):
+        return True
+    try:
+        return c.is_inside(*here) is True and c.is_inside(*dst) is True and c.wall_dist(*dst) > RT_DEF_WALL_M
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def lead(tac, ex, st, orders):
+    """RT fix 09.12.: the hook (twai_general2, after the gates, before the order lines). Returns orders with the current
+    knot of every walking unit instead of its long move. Memory tac._rtdef {uid: {to, pts, k, end, L}}; ex.walk {uid: knot}
+    tells E503R's drift check the leg the unit walks."""
+    if not RT_DEF_ON:
+        return orders
+    mem = tac.__dict__.setdefault("_rtdef", {})
+    walk = getattr(ex, "walk", None)
+    if walk is None:
+        walk = {}
+    try:
+        c = def_model(tac)
+        if c is None:
+            mem.clear()
+            walk.clear()
+            return orders
+        X = _mod("twai_exec")
+        now = st.get("tick") or 0
+        for uid in [k for k in mem if k not in orders]:
+            mem.pop(uid, None)
+            walk.pop(uid, None)
+        said = tac.__dict__.setdefault("_rtdef_said", set())
+        for uid, o in list(orders.items()):
+            u = st["by_id"].get(uid)
+            m = ex.mem.get(uid) or {}
+            g = m.get("group") or {}
+            home = m.get("home")
+            r = mem.get(uid)
+            plain = bool(u is not None and u.get("kind") != "ship" and o[0] == "move" and g.get("task") == "move"
+                         and not g.get("waypoints") and home is not None)
+            if r is not None and (not plain or dist(r["to"], home) > RT_DEF_SAME_M):
+                mem.pop(uid, None)                  # the order target changed (or no plain move): the walk ends
+                walk.pop(uid, None)
+                r = None
+            if not plain or dist((o[1], o[2]), home) > RT_DEF_POINT_M:
+                walk.pop(uid, None)
+                continue
+            here, dst = pos(u), (o[1], o[2])
+            v = _mod("twai_noretreat").speed(tac, u) or 3.0
+            if r is None:
+                D = dist(here, dst)
+                if D <= RT_DEF_MIN_M or not _city_ok(c, here, dst) or house_m(c, here, dst) < RT_DEF_HOUSE_M:
+                    continue                        # the straight way is free: the game walks it
+                w = def_way(c, here, dst)
+                if w is None or w[1] > D * RT_DEF_MAX_K or not all(_city_ok(c, p, dst) for p in w[0][:-1]):
+                    continue                        # no way, a bad map, or a city way that leaves the walls
+                slack = STR.SN_SLACK * (2.0 if o[3] == "walk" else 1.0)
+                r = mem[uid] = {"to": tuple(home), "pts": w[0], "k": -1, "L": w[1], "t0": now,
+                                "end": now + w[1] / v * slack + 20}
+                key = (uid, int(round(home[0] / RT_DEF_SAME_M)), int(round(home[1] / RT_DEF_SAME_M)))
+                if key not in said:
+                    said.add(key)
+                    tac.log("RT: %s walks the street net from (%d, %d) to (%d, %d): %d knots, street %.0f m, straight %.0f m"
+                            % (uid, round(here[0]), round(here[1]), round(dst[0]), round(dst[1]), len(w[0]) - 1, w[1], D))
+            if r.get("pts") is None:
+                continue                            # given up: the original order
+            K = r["pts"]
+            K[-1] = tuple(dst)                      # the slot may move a little (less than RT_DEF_SAME_M)
+            k = max(r["k"], 0)
+            arr = Walker.arrive_m(v)
+            for j in range(min(len(K) - 2, k + 2), k - 1, -1):
+                if dist(here, K[j]) <= arr:         # shortly before it arrives (also at one of the next two knots)
+                    k = j + 1
+                    break
+            if k != r["k"]:
+                r["k"] = k
+                ex.last.pop(uid, None)              # the new stretch goes out at once (even within RESEND_MOVE)
+            if k < len(K) - 1:                      # stands still short of its knot (blocked by units or houses): the next knot
+                ck = r.get("chk")
+                if ck is None or ck[3] != k or dist(here, ck[1:3]) >= RT_DEF_STUCK_M:
+                    r["chk"] = (now, here[0], here[1], k)
+                elif now - ck[0] >= RT_DEF_STUCK_T and not any(
+                        e["side"] != u["side"] and not e.get("routing") and dist(here, pos(e)) <= RT_HELD_M
+                        for e in st.get("units", ())):
+                    tac.log("RT: %s stands still %d ticks short of knot %d of %d at (%d, %d), %s" % (
+                        uid, now - ck[0], k + 1, len(K) - 1, round(K[k][0]), round(K[k][1]),
+                        "the direct order" if k + 1 >= len(K) - 1 else "the next knot"))
+                    k += 1
+                    r["k"], r["chk"] = k, None
+                    ex.last.pop(uid, None)
+            if now > r["end"]:
+                r["pts"] = None
+                walk.pop(uid, None)
+                ex.last.pop(uid, None)
+                tac.log("RT: %s street walk to (%d, %d) given up after %d s, the direct order"
+                        % (uid, round(dst[0]), round(dst[1]), now - r["t0"]))
+                continue
+            if k >= len(K) - 1:
+                walk.pop(uid, None)                 # the last stretch: the original order with its facing
+                continue
+            nx = K[k]
+            orders[uid] = ("move", nx[0], nx[1], o[3], X.bearing_towards(nx, K[k + 1]), X._get(o, 5))
+            walk[uid] = nx
+        return orders
+    except Exception as e:  # noqa: BLE001
+        key = ("err", type(e).__name__)
+        said = tac.__dict__.setdefault("_rtdef_said", set())
+        if key not in said:
+            said.add(key)
+            tac.log("RT: street walk error %r, the direct orders" % (e,))
+        return orders

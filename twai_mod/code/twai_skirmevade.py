@@ -334,6 +334,7 @@ def _arb_held(tac, uid, now):
 
 def _arb_mark(tac, uid, rec, now):
     """ARB1e: the evade claim (class SV1_ARB_CLS, why "SV1 evades <enemy>"), rewritten every evade tick."""
+    __import__("twai_ladder").note(tac, uid, "SV1", "evade", now)   # LAD1: plan-time R row (record only)
     if SV1_ARB_ON:
         try:
             _acl().write(tac, uid, SV1_ARB_CLS, "SV1 evades %s" % rec.get("e"), now)

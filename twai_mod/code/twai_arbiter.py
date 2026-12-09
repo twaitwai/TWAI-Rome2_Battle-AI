@@ -13,7 +13,10 @@ word). The class always comes from the name. Log lines:
 Owners of the class "exit" (withdraw, retreat, last stand, hopeless cavalry, general endgame) are not counted: a unit
 that leaves the fight is done. tac.arb0.owner holds the owner of each unit for later modules and the invariant test.
 No order is changed. Never raises. Switch ARB0_ON (owner 17.11.: new switches on).
+ARB0b (sent-order churn) and ARB0c (step timer per stage and wire meter, "ARB0c:" lines) are described at their code.
+ARB7b live (twai_commit): the meter's own Tactician.step call steps aside and twai_commit counts after the commitment.
 """
+import sys
 
 ARB0_ON = True
 ARB0_WINDOW_S = 10       # owner limit window (Plan_IV.md I1, owner 20.11.: Claude's proposal)
@@ -22,67 +25,93 @@ ARB0_PING_N = 4          # this many switches between the same two owners ...
 ARB0_PING_S = 20         # ... within this many seconds is ping-pong
 ARB0_SUMMARY_S = 60      # summary line every this many seconds (0 = never)
 
-# (group name prefix, owner, class). Classes follow the priority list of Plan_ARB.md section 4.
+# (group name prefix, owner, class, level). Classes follow the priority list of Plan_ARB.md section 4. ARB5
+# (ARCHITECTURE_TARGET 2.2, section 1): level S strategy (Claude, plan tasks, roles, battle-kind builders, enemy
+# split), F formation (formation, cavalry and missile jobs, relief; CS1 and CMD4 by owner A1), U unit (no group
+# writer here: the executor rows and in-place writers), R reflex (exit, emergency and the closed reflex list). The
+# level is read by the ARB5 resolver only (level_of); owner_of and the class column are unchanged.
 OWNERS = [
-    ("Withdraw", "WF1", "exit"), ("Retreat", "RW1", "exit"), ("Last stand", "GU1", "exit"),
-    ("Hopeless cav", "R2", "exit"), ("General endgame", "RW1", "exit"),
-    ("Claude:", "Claude", "directive"), ("Plan:", "PT1", "task"),
-    ("General escapes GE1", "GE1", "emergency"), ("Guard general GE1", "GE1", "emergency"),
-    ("General GE2", "GE2", "emergency"), ("Guard general GE2", "GE2", "emergency"),
-    ("Guard general GE3", "GE3", "emergency"), ("General GE3", "GE3", "emergency"),   # GE3: sticky guard, keep-away
-    ("General GW2", "GW2", "emergency"),   # GW2: the lone general rides to his rescue ("Guard general GW2": guard row)
-    ("Spear guard SP3", "SP3", "safety"),   # SP3: plain spears at the line end against cavalry
-    ("Spears on general SPG1", "SPG1", "task"),   # SPG1: spears attack his mounted general near our foot
-    ("Fall back SPG1", "SPG1f", "emergency"),   # SPG1: a losing rider falls back behind our spears
-    ("CX1 exit", "CX1", "emergency"),   # CX1 (twai_cavexit): a losing rider's exit (F5 out group, claim src CX1)
-    ("Guard general GE4", "GE4", "safety"),   # GE4: the start plan escort bound to the general
-    ("Guard general", "guard", "emergency"), ("General SU1", "SU1", "emergency"), ("Relief SU1", "SU1", "emergency"),
-    ("General escapes", "escape", "emergency"), ("General evades", "escape", "emergency"),
-    ("Escape SV1", "SV1", "skirmish"), ("Escape SV2", "SV2", "skirmish"), ("Escape", "escape", "emergency"),
-    ("JG1 ", "JG1", "skirmish"),   # JG1: javelin riders hunt the enemy general when reachable and safe (twai_javgeneral)
-    ("GH2 ", "GH2", "task"),   # GH2: all free riders mass on his far general (twai_genmass), over JG1, CMD4 and roles
-    ("SG1 ", "SG1", "task"),   # SG1: walled city defence, wall door blocks, wall fire, last stand (twai_citywall2)
-    ("Relief MX1", "MX1", "shape"),   # MX1: idle line 2 behind the hardest fighting line 1 unit (twai_line2help)
-    ("Relief", "H4", "safety"), ("Escort of", "MS1", "safety"), ("Missiles covered", "MS1", "safety"),
-    ("Missiles wait", "MS1", "safety"), ("Cover MC1", "MC1", "safety"),   # MC1: cover of forward missile cavalry
-    ("AM1 scout", "AM1s", "calm"), ("AM1 ", "AM1", "task"),   # AM1: ambush strike, two lines, compact (twai_ambush2)
-    ("SEEK1 search", "SEEK1s", "calm"), ("SEEK1 body", "SEEK1s", "calm"), ("SEEK1 general", "SEEK1s", "calm"),
-    ("SEEK1 ", "SEEK1", "task"),   # SEEK1: attacker searches hidden enemies (calm), contact, gather, attack (twai_seek)
-    ("VIS1c ", "VIS1c", "task"),   # VIS1c: a unit walks on to the last seen spot of a hidden shooter (twai_shooterfoe)
-    ("VIS1d back", "VIS1d", "safety"),   # VIS1d: a walk on a hidden shooter breaks off, back walk (twai_shooterrisk)
-    ("VIS1d shoot", "VIS1ds", "task"),   # VIS1d: a missile unit shoots the shown shooter from range (twai_shooterrisk)
-    ("SKB1 ", "SKB1", "task"),   # SKB1: one unit binds a free skirmisher that alone keeps LH1 closed (twai_skirmbind)
-    ("SKV1 back", "SKV1", "safety"),   # SKV1: an SKB1 foot binder runs back before an enemy rider can catch it (twai_bindsafe)
-    ("VIS1e ", "VIS1e", "task"),   # VIS1e: a defender goes for far archers, the general for a hidden shooter (twai_farshooter)
-    ("VIL1 ", "VIL1", "task"),   # VIL1: village and fort gap holders, gap attack (twai_village)
-    ("FORT1 ", "FORT1", "task"),   # FORT1: fort battle gap holders, riders out, gap attack (twai_fort)
-    ("RIV1 ", "RIV1", "task"),   # RIV1: river battles, ford blocks, crossing, bridgehead (twai_river)
-    ("FA1 ", "FA1", "safety"),   # ARB2: FA1 faces flank threats in place (no group of its own); gives FA1 its class
-    ("FD1 ", "FD1", "task"),   # FD1: hidden forest detachment walk, wait and strike (twai_forestdet)
-    ("PK1", "PK1", "shape"), ("H2b", "H2b", "shape"), ("H2", "H2", "shape"), ("F3", "F3", "shape"),
-    ("PR2 side", "PR2", "shape"),   # PR2: free line units to the flanks and rear of fought enemies (twai_pairside)
-    ("PIKE1 ", "PIKE1", "safety"),   # PIKE1: a rider's out move off a pike front (twai_pikefront)
-    ("BF1 ", "BF1", "shape"),   # BF1: one binder per spear or pike front, the flanker walks round (twai_bindfirst)
-    ("General GEN3", "GEN3", "shape"), ("GEN3 mate", "GEN3", "shape"),   # GEN3: rear strike on bound foot (twai_genrear)
-    ("FE1", "FE1", "shape"), ("General GN1", "GN1", "shape"), ("DD1", "DD1", "task"), ("DW1", "DW1", "task"),
-    ("SW1 ", "SW1", "safety"),   # SW1: plain spears take the charge standing and strike back (twai_spearwait)
-    ("CH1 ", "CH1", "safety"),   # CH1: riders wait behind own spears while outnumbered (twai_cavhold)
-    ("ESC1 ", "ESC1", "safety"),   # ESC1: no back turned: counter, face or run to own spears (twai_escape)
-    ("FC2 ", "FC2", "emergency"),   # FC2: an encircled remnant stands back to back (twai_backtoback)
-    ("FC3 ", "FC3", "emergency"),   # FC3: the army forms a ring when encirclement is coming (twai_convexline)
-    ("FLD7 ", "FLD7", "shape"),   # FLD7: more mass, overlap beyond his line ends and wrap a wing (twai_widenline)
-    ("LF2 ", "LF2", "safety"),   # LF2: line 2 / reserve take flank and rear threats, line 1 keeps one front (twai_onefront)
-    ("CS1 ", "CS1", "safety"),   # CS1: riders sweep for enemy riders on clear superiority (twai_cavsweep)
-    ("Cav group ", "CMD4", "safety"),   # CMD4: cavalry group screens, charges, falls back (twai_cmdcav)
-    ("EL3 backup", "EL3", "safety"),   # EL3: the backup attacks with its elephant (twai_elescort)
-    ("F5", "F5", "cycle"), ("SP2", "SP2", "cycle"), ("Elephant EL2", "EL2", "cycle"), ("EL2", "EL2", "cycle"),
-    ("Elephant", "E1", "cycle"), ("General strike", "H5", "cycle"),
-    ("Hammer", "hammer", "role"), ("Line", "line", "role"), ("Reserve", "reserve", "role"),
-    ("Missiles", "missiles", "role"), ("Artillery", "artillery", "role"), ("General", "general", "role"),
-    ("Flank", "flank", "role"), ("Spear", "spears", "role"), ("Pair", "pair", "role"), ("Join", "join", "role"),
-    ("Hunt", "hunt", "role"), ("Pursuit", "pursuit", "role"), ("Ambush", "ambush", "role"),
-    ("Waits for the start plan", "startplan", "role"), ("Rearguard", "rearguard", "role"),
-    ("Back in", "back", "role"), ("Game AI", "game", "role"), ("others", "others", "role"),
+    ("Withdraw", "WF1", "exit", "R"), ("Retreat", "RW1", "exit", "R"), ("Last stand", "GU1", "exit", "R"),
+    ("Hopeless cav", "R2", "exit", "R"), ("General endgame", "RW1", "exit", "R"),
+    ("Claude:", "Claude", "directive", "S"), ("Plan:", "PT1", "task", "S"),
+    ("General escapes GE1", "GE1", "emergency", "R"), ("Guard general GE1", "GE1", "emergency", "R"),
+    ("General GE2", "GE2", "emergency", "R"), ("Guard general GE2", "GE2", "emergency", "R"),
+    # GE3: sticky guard, keep-away
+    ("Guard general GE3", "GE3", "emergency", "R"), ("General GE3", "GE3", "emergency", "R"),
+    # GW2: the lone general rides to his rescue ("Guard general GW2": guard row)
+    ("General GW2", "GW2", "emergency", "R"),
+    ("Spear guard SP3", "SP3", "safety", "F"),   # SP3: plain spears at the line end against cavalry
+    ("Spears on general SPG1", "SPG1", "task", "F"),   # SPG1: spears attack his mounted general near our foot
+    ("Fall back SPG1", "SPG1f", "emergency", "R"),   # SPG1: a losing rider falls back behind our spears
+    ("CX1 exit", "CX1", "emergency", "R"),   # CX1 (twai_cavexit): a losing rider's exit (F5 out group, claim src CX1)
+    ("Guard general GE4", "GE4", "safety", "F"),   # GE4: the start plan escort bound to the general
+    ("Guard general", "guard", "emergency", "R"), ("General SU1", "SU1", "emergency", "R"),
+    ("Relief SU1", "SU1", "emergency", "R"),
+    ("General escapes", "escape", "emergency", "R"), ("General evades", "escape", "emergency", "R"),
+    ("Escape SV1", "SV1", "skirmish", "R"), ("Escape SV2", "SV2", "skirmish", "R"),
+    ("Escape", "escape", "emergency", "R"),
+    # JG1: javelin riders hunt the enemy general when reachable and safe (twai_javgeneral)
+    ("JG1 ", "JG1", "skirmish", "F"),
+    # GH2: all free riders mass on his far general (twai_genmass), over JG1, CMD4 and roles
+    ("GH2 ", "GH2", "task", "F"),
+    ("SG1 ", "SG1", "task", "S"),   # SG1: walled city defence, wall door blocks, wall fire, last stand (twai_citywall2)
+    ("Relief MX1", "MX1", "shape", "F"),   # MX1: idle line 2 behind the hardest fighting line 1 unit (twai_line2help)
+    ("Relief", "H4", "safety", "F"), ("Escort of", "MS1", "safety", "R"), ("Missiles covered", "MS1", "safety", "R"),
+    # MC1: cover of forward missile cavalry
+    ("Missiles wait", "MS1", "safety", "R"), ("Cover MC1", "MC1", "safety", "F"),
+    # AM1: ambush strike, two lines, compact (twai_ambush2)
+    ("AM1 scout", "AM1s", "calm", "S"), ("AM1 ", "AM1", "task", "S"),
+    ("SEEK1 search", "SEEK1s", "calm", "F"), ("SEEK1 body", "SEEK1s", "calm", "F"),
+    ("SEEK1 general", "SEEK1s", "calm", "F"),
+    # SEEK1: attacker searches hidden enemies (calm), contact, gather, attack (twai_seek)
+    ("SEEK1 ", "SEEK1", "task", "F"),
+    # VIS1c: a unit walks on to the last seen spot of a hidden shooter (twai_shooterfoe)
+    ("VIS1c ", "VIS1c", "task", "F"),
+    # VIS1d: a walk on a hidden shooter breaks off, back walk (twai_shooterrisk)
+    ("VIS1d back", "VIS1d", "safety", "R"),
+    # VIS1d: a missile unit shoots the shown shooter from range (twai_shooterrisk)
+    ("VIS1d shoot", "VIS1ds", "task", "F"),
+    # SKB1: one unit binds a free skirmisher that alone keeps LH1 closed (twai_skirmbind)
+    ("SKB1 ", "SKB1", "task", "F"),
+    # SKV1: an SKB1 foot binder runs back before an enemy rider can catch it (twai_bindsafe)
+    ("SKV1 back", "SKV1", "safety", "R"),
+    # VIS1e: a defender goes for far archers, the general for a hidden shooter (twai_farshooter)
+    ("VIS1e ", "VIS1e", "task", "F"),
+    ("VIL1 ", "VIL1", "task", "S"),   # VIL1: village and fort gap holders, gap attack (twai_village)
+    ("FORT1 ", "FORT1", "task", "S"),   # FORT1: fort battle gap holders, riders out, gap attack (twai_fort)
+    ("RIV1 ", "RIV1", "task", "S"),   # RIV1: river battles, ford blocks, crossing, bridgehead (twai_river)
+    # ARB2: FA1 faces flank threats in place (no group of its own); gives FA1 its class
+    ("FA1 ", "FA1", "safety", "R"),
+    ("FD1 ", "FD1", "task", "F"),   # FD1: hidden forest detachment walk, wait and strike (twai_forestdet)
+    ("PK1", "PK1", "shape", "F"), ("H2b", "H2b", "shape", "F"), ("H2", "H2", "shape", "F"), ("F3", "F3", "shape", "F"),
+    ("PR2 side", "PR2", "shape", "F"),   # PR2: free line units to the flanks and rear of fought enemies (twai_pairside)
+    ("PIKE1 ", "PIKE1", "safety", "R"),   # PIKE1: a rider's out move off a pike front (twai_pikefront)
+    ("BF1 ", "BF1", "shape", "F"),   # BF1: one binder per spear or pike front, the flanker walks round (twai_bindfirst)
+    # GEN3: rear strike on bound foot (twai_genrear)
+    ("General GEN3", "GEN3", "shape", "F"), ("GEN3 mate", "GEN3", "shape", "F"),
+    ("FE1", "FE1", "shape", "F"), ("General GN1", "GN1", "shape", "F"), ("DD1", "DD1", "task", "S"),
+    ("DW1", "DW1", "task", "F"),
+    ("SW1 ", "SW1", "safety", "R"),   # SW1: plain spears take the charge standing and strike back (twai_spearwait)
+    ("CH1 ", "CH1", "safety", "F"),   # CH1: riders wait behind own spears while outnumbered (twai_cavhold)
+    ("ESC1 ", "ESC1", "safety", "R"),   # ESC1: no back turned: counter, face or run to own spears (twai_escape)
+    ("FC2 ", "FC2", "emergency", "R"),   # FC2: an encircled remnant stands back to back (twai_backtoback)
+    ("FC3 ", "FC3", "emergency", "R"),   # FC3: the army forms a ring when encirclement is coming (twai_convexline)
+    ("FLD7 ", "FLD7", "shape", "F"),   # FLD7: more mass, overlap beyond his line ends and wrap a wing (twai_widenline)
+    # LF2: line 2 / reserve take flank and rear threats, line 1 keeps one front (twai_onefront)
+    ("LF2 ", "LF2", "safety", "F"),
+    ("CS1 ", "CS1", "safety", "F"),   # CS1: riders sweep for enemy riders on clear superiority (twai_cavsweep)
+    ("Cav group ", "CMD4", "safety", "F"),   # CMD4: cavalry group screens, charges, falls back (twai_cmdcav)
+    ("EL3 backup", "EL3", "safety", "F"),   # EL3: the backup attacks with its elephant (twai_elescort)
+    ("F5", "F5", "cycle", "F"), ("SP2", "SP2", "cycle", "F"), ("Elephant EL2", "EL2", "cycle", "F"),
+    ("EL2", "EL2", "cycle", "F"),
+    ("Elephant", "E1", "cycle", "F"), ("General strike", "H5", "cycle", "F"),
+    ("Hammer", "hammer", "role", "S"), ("Line", "line", "role", "S"), ("Reserve", "reserve", "role", "S"),
+    ("Missiles", "missiles", "role", "S"), ("Artillery", "artillery", "role", "S"), ("General", "general", "role", "S"),
+    ("Flank", "flank", "role", "S"), ("Spear", "spears", "role", "S"), ("Pair", "pair", "role", "S"),
+    ("Join", "join", "role", "S"),
+    ("Hunt", "hunt", "role", "S"), ("Pursuit", "pursuit", "role", "S"), ("Ambush", "ambush", "role", "S"),
+    ("Waits for the start plan", "startplan", "role", "S"), ("Rearguard", "rearguard", "role", "S"),
+    ("Back in", "back", "role", "S"), ("Game AI", "game", "role", "S"), ("others", "others", "role", "S"),
 ]
 _BY_LEN = sorted(OWNERS, key=lambda o: -len(o[0]))
 
@@ -90,11 +119,27 @@ _BY_LEN = sorted(OWNERS, key=lambda o: -len(o[0]))
 def owner_of(name):
     """(owner, class) of a group name; unknown names: (first word, "other")."""
     name = name or ""
-    for pre, own, cls in _BY_LEN:
+    for pre, own, cls, _lv in _BY_LEN:
         if name.startswith(pre):
             return own, cls
     word = name.split(" ", 1)[0] or "?"
     return word, "other"
+
+
+_SRC_LEVEL = {}   # ARB5: owner -> level, first row of OWNERS wins
+for _pre, _own, _cls, _lv in OWNERS:
+    _SRC_LEVEL.setdefault(_own, _lv)
+
+
+def level_of(name_or_src):
+    """ARB5: level (S, F, U, R) of an owner (module) name or a group name; unknown: None."""
+    s = name_or_src or ""
+    if s in _SRC_LEVEL:
+        return _SRC_LEVEL[s]
+    for pre, own, _cls, lv in _BY_LEN:
+        if s.startswith(pre):
+            return lv
+    return None
 
 
 def tag(g, pkg):
@@ -142,8 +187,10 @@ class Meter:
         tac.log(text)
         return True
 
-    def update(self, tac, st, groups):
+    def update(self, tac, st, groups, late=False):
         try:
+            if not late and _commit_live(st):
+                return   # ARB7b live: the meter counts the groups after the commitment (twai_commit calls late=True)
             self._update(tac, st, groups)
         except Exception as e:   # noqa: BLE001 (a meter must never stop the battle)
             try:
@@ -188,6 +235,15 @@ class Meter:
                     now, len(self.churn), ARB0_MAX_OWNERS,
                     (" (%s)" % ", ".join("%s x%d" % kv for kv in top)) if top else "", sum(self.pings.values())))
             self.last_sum = now
+
+
+def _commit_live(st):
+    """ARB7b: True when the live commitment runs this tick (twai_commit.replaces). Never raises."""
+    try:
+        CM = sys.modules.get("twai_commit") or __import__("twai_commit")
+        return CM.replaces(st)
+    except Exception:   # noqa: BLE001
+        return False
 
 
 def meter(tac):
@@ -343,3 +399,102 @@ def sent_summary(tac):
             s.get("tick"), ", ".join("%s x%d" % kv for kv in top), sum(s["lines"].values()), len(s["lines"])))
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
+
+
+# ---------------------------------------------------------------- ARB0c: step timer and wire meter (04.12.2026)
+# REBUILD_PLAN row 2, CRITIC_2 N6. Commander.tick takes perf_counter stamps as locals: before tac.step, after it,
+# before ex.step (set_plan, hold, PJ2 lie between), after ex.step, after the gate chain (ARB.sent), and at the end
+# (order lines, disengage, hands_off filter, trace). clock(tac, st, stamps, wire, out) stores the stage times and the
+# wire counts (L2 to L4: order lines, DG1 disengage lines, ability lines, lines the hands_off filter dropped). Log lines:
+#   "ARB0c: slow tick t=212 1240 ms (tac 1100, plan 2, ex 120, gates 10, lines 8)"   a tick over ARB0C_SLOW_MS
+#   "ARB0c summary t=420: 400 field ticks, ms p95/max total 62/80, tac 50/70, ...; wire per tick ..."  (Commander.close)
+# Field ticks only (st["pa1_field"], set by the tactician's field branch): sieges and street fights store nothing,
+# naval returns before the stamps. Measures only, never changes an order. Never raises. State tac._arb0c.
+# Switch ARB0B_ON (reused, owner plan: measure only). Budget (CRITIC_2 N6): p95 at most ARB0C_BUDGET_MS at 40 v 40.
+ARB0C_STAGES = ("tac", "plan", "ex", "gates", "lines")
+ARB0C_SLOW_MS = 1000.0     # plan: a tick over 1 s gets a warning line
+ARB0C_BUDGET_MS = 150.0    # CRITIC_2 N6: p95 at most 150 ms at 40 v 40
+ARB0C_KEEP = 20000         # samples kept per stage (about 5.5 h of ticks)
+
+
+def _clock_state(tac):
+    s = tac.__dict__.get("_arb0c")
+    if s is None:
+        s = tac.__dict__["_arb0c"] = {"n": 0, "ms": {k: [] for k in ARB0C_STAGES + ("total",)}, "slow": 0,
+                                      "wire": {"orders": 0, "dg1": 0, "abil": 0, "dropped": 0, "out": 0},
+                                      "out_max": 0, "ho_max": 0, "tick": None}
+    return s
+
+
+def clock(tac, st, stamps, wire, out):
+    """Commander.tick end: stamps = 6 perf_counter values (s), wire = (order lines, DG1 lines, ability lines) before
+    the hands_off filter, out = the final lines. Field ticks only. Measure only, never raises."""
+    if not ARB0B_ON or not (st or {}).get("pa1_field"):
+        return
+    try:
+        _clock(tac, st, stamps, wire, out)
+    except Exception as e:  # noqa: BLE001 (a meter must never stop the battle)
+        try:
+            tac.log("ARB0c error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _clock(tac, st, stamps, wire, out):
+    s = _clock_state(tac)
+    s["n"] += 1
+    s["tick"] = st.get("tick")
+    ms = [max(0.0, (b - a) * 1000.0) for a, b in zip(stamps, stamps[1:])]
+    total = max(0.0, (stamps[-1] - stamps[0]) * 1000.0)
+    for k, v in zip(ARB0C_STAGES + ("total",), ms + [total]):
+        lst = s["ms"][k]
+        lst.append(v)
+        if len(lst) > ARB0C_KEEP:
+            del lst[0]
+    n_ord, n_dg, n_ab = wire
+    n_out = len(out or ())
+    w = s["wire"]
+    w["orders"] += n_ord
+    w["dg1"] += n_dg
+    w["abil"] += n_ab
+    w["out"] += n_out
+    w["dropped"] += max(0, n_ord + n_dg + n_ab - n_out)
+    s["out_max"] = max(s["out_max"], n_out)
+    s["ho_max"] = max(s["ho_max"], len(getattr(tac, "hands_off", None) or ()))
+    if total > ARB0C_SLOW_MS:
+        s["slow"] += 1
+        tac.log("ARB0c: slow tick t=%s %d ms (%s)" % (
+            st.get("tick"), round(total), ", ".join("%s %d" % (k, round(v)) for k, v in zip(ARB0C_STAGES, ms))))
+
+
+def p95(values):
+    """Nearest rank 95th percentile (0.0 for no values)."""
+    v = sorted(values or ())
+    if not v:
+        return 0.0
+    return v[max(0, -(-95 * len(v) // 100) - 1)]
+
+
+def clock_summary(tac):
+    """Commander.close: one line, p95 and max per stage, wire counts, slow ticks, budget note. Never raises."""
+    if not ARB0B_ON:
+        return
+    try:
+        s = tac.__dict__.get("_arb0c")
+        if not s or not s["n"]:
+            return
+        m = s["ms"]
+        part = ", ".join("%s %d/%d" % (k, round(p95(m[k])), round(max(m[k] or [0])))
+                         for k in ("total",) + ARB0C_STAGES)
+        w, n = s["wire"], s["n"]
+        over = p95(m["total"]) > ARB0C_BUDGET_MS
+        tac.log("ARB0c summary t=%s: %d field ticks, ms p95/max %s; wire per tick avg %.1f max %d lines (orders %d, DG1 %d, "
+                "abilities %d, hands_off dropped %d, hands_off max %d units); %d ticks over %d ms%s" % (
+                    s["tick"], n, part, w["out"] / float(n), s["out_max"], w["orders"], w["dg1"], w["abil"],
+                    w["dropped"], s["ho_max"], s["slow"], ARB0C_SLOW_MS,
+                    ("; p95 over the %d ms budget" % ARB0C_BUDGET_MS) if over else ""))
+    except Exception as e:  # noqa: BLE001
+        try:
+            tac.log("ARB0c error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa: BLE001
+            pass

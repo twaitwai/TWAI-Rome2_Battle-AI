@@ -92,7 +92,7 @@ class ThrowFirst:
 
     def mode(self, u, g, base, tid=None, st=None, contact=None):
         """Attack mode for unit u in group g; base = the executor's own mode (None, "melee" or "fire")."""
-        if HC.HC1_ON:   # HC1: fire while more than 40 m out, then one latched melee resend (before the SP1 skip)
+        if HC.HC1_ON:   # HC1: fire while more than HC_MELEE_M out, then one latched melee resend (before the SP1 skip)
             hc = HC.mode(self, u, g, tid, st)
             if hc is not None:
                 return hc

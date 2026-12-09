@@ -5,10 +5,20 @@ key; the row from the pack loaded first wins (mods before the game), and within 
 comes first alphabetically (hence the prefixes ! and @ in mods).
 """
 
-import glob
 import os
 
 from twai_db import load_schema, read_table, read_loc, key_fields
+from twai_paths import long_path
+
+
+def _files(folder, suffix=""):
+    """PACK2 fix 08.12.: the files of a dump folder, sorted (os.listdir with the long-path prefix: glob would read the
+    '?' of the prefix as a wildcard, and a path over 260 characters gave no file at all, so an empty unit set)."""
+    try:
+        names = os.listdir(long_path(folder))
+    except OSError:
+        return []
+    return sorted(os.path.join(folder, n) for n in names if n.lower().endswith(suffix) and not n.startswith("."))
 
 
 class DB:
@@ -21,16 +31,16 @@ class DB:
         self._cache = {}
         self.loc = {}
         for p in reversed(packs):  # lowest priority first, higher ones overwrite
-            for f in sorted(glob.glob(os.path.join(dump_dir, p, "text", "db", "*.loc")), reverse=True):
+            for f in reversed(_files(os.path.join(dump_dir, p, "text", "db"), ".loc")):
                 try:
-                    self.loc.update(read_loc(open(f, "rb").read()))
+                    self.loc.update(read_loc(open(long_path(f), "rb").read()))
                 except Exception as e:  # noqa
                     self.errors.append("%s: %s" % (f, e))
 
     def files(self, table):
         seen, out = set(), []
         for p in self.packs:
-            for f in sorted(glob.glob(os.path.join(self.dump, p, "db", table, "*"))):
+            for f in _files(os.path.join(self.dump, p, "db", table)):
                 rel = os.path.basename(f)
                 if rel in seen:
                     continue   # same path in a pack with higher priority: replaced
@@ -47,7 +57,7 @@ class DB:
         keyed, out = {}, []
         for f in self.files(table):
             try:
-                v, rows = read_table(open(f, "rb").read(), table, self.schema)
+                v, rows = read_table(open(long_path(f), "rb").read(), table, self.schema)
             except Exception as e:  # noqa
                 self.errors.append(str(e))
                 continue

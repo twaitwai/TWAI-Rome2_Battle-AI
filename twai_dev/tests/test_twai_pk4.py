@@ -22,6 +22,7 @@ MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))  
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
 BF_OLD = BF.BF1_ON
 PKB.PK4_ON = True   # the test pins the switch on (the control in 1h and check 4d turn it off)
+__import__("twai_pikewait").PK5_ON = False   # PK4's own rules; PK5 (bound pikes, 1d 2b 3a) is in test_twai_pk5.py
 fails = []
 count = [0]
 

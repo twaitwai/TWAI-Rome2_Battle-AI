@@ -14,6 +14,7 @@ import twai_gangpower as GPW
 import twai_groundfx as GX
 import twai_localplan as LP
 import twai_mapfiles as M
+import twai_planside as HSD
 import twai_sitprofile as SPF
 import twai_tactics as T
 import twai_terrain as TER
@@ -129,6 +130,7 @@ cr = bt.crossings()
 check("RIV1 input: a crossing at the ford", any(-80 <= c["pos"][0] <= 0 and 30 <= c["pos"][1] <= 80 for c in cr), cr)
 
 # --- 2. defending: the default line takes the hill, its left flank on the forest edge, the line not in forest
+HSD.HSD1_ON = False   # pin 06.12. (HSD1): this scene's default plan posture is attack, the HSD1 attack cap keeps it 128 m, not 143 m sideways
 tac.step(st)
 dp = tac.default_plan(st)
 tac.__dict__.pop("_tr1_anchor", None)
@@ -147,6 +149,7 @@ check("a flank anchors on the forest edge (left line end 4 to 30 m from the fore
 lat = (1.0, 0.0)
 check("the line does not stand in forest", TT._line_clear(bt, a, lat, hw, False)
       and tuple(tac.anchor) == a, (a, tac.anchor))
+HSD.HSD1_ON = True
 
 # --- 2b. no terrain choice (no grid, no heights): the cache never hands back an old base anchor
 tac2b = tactician([])

@@ -39,6 +39,7 @@ import twai_genescape as GE
 import twai_cmdcav as CMD4   # CMD4: no keep-away from a rider the cavalry group with the general answers
 import twai_guardhold as GH6   # GE6: a guard in melee near the general is not released
 import twai_advhint as ADH   # ADV45 review fix: no sticky guard of a rider without javelins on spears
+import twai_arb5b as B5B     # ARB5b: the job group of a GE3 claim for the resolver (B5B.ARB5B_ON)
 
 GE3_ON = True            # GE3 (owner 21.11.): sticky guards on the rider at the general, keep-away from faster riders
 GE3_HOLD_S = 10          # A: a guard not in melee stays this long after its last guard group
@@ -271,6 +272,7 @@ def _drop(tac, m, mem, uid, why, ACL):
 
 def _move(tac, ACL, groups, uid, grp, now, why):
     """The unit out of every other group and into grp: twai_arbclaim.take, or a local move when ARB1 is off."""
+    B5B.note(tac, uid, "GE3", grp, now)   # ARB5b: GE3's job group of this tick for the resolver
     if ACL is not None and getattr(ACL, "ARB1_ON", False):
         if ACL.take(tac, groups, uid, grp, "GE3", why, now, until=now + GE3_HOLD_S) is not None:
             return True
@@ -339,7 +341,7 @@ def _guards(tac, st, groups, foes, used, m, g, now):
         if hn.startswith(EXIT):
             _drop(tac, m, mem, uid, "taken by %s" % hn, ACL)
             continue
-        if ACL is not None and not ACL.may_take(tac, uid, "GE3", now, log=True):
+        if ACL is not None and not ACL.may_take(tac, uid, "GE3", now, log=True, job=("attack", eid)):   # ARB3: job
             continue
         how = "in melee with it" if melee else "%.0f m from the general" % _d(_xz(st["by_id"][uid]), _xz(g))
         grp = {"name": NAME % uid, "units": [uid], "task": "attack", "target": eid, "run": True,

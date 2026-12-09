@@ -44,15 +44,15 @@ check("Lua: drop in NEW_KINDS, exec branch o=ID,drop through newcall with drop_s
       and 'uc:perform_special_ability("drop_siege_equipment")' in lua
       and 'uc:perform_special_ability("abandon_artillery_engines")' in lua and 'if cmd == "release" then' in lua, kinds)
 
-LEXP = {"ok": ["DROP GAR_Militia:behaviour drop_siege_equipment", "drop,end,", "drop: drop_siege_equipment works",
+LEXP = {"ok": ["DROP GAR_Militia:behaviour drop_siege_equipment", "drop,shipland,end,", "drop: drop_siege_equipment works",
                "drop A1.2 (behaviour drop_siege_equipment)", "TRY []"],
-        "special": ["DROP GAR_Militia:drop_siege_equipment", "drop A1.2 (drop_siege_equipment)", "drop,end,"],
-        "fallback": ["DROP GAR_Militia:abandon_artillery_engines", "drop A1.2 (abandon_artillery_engines)", "drop,end,"],
+        "special": ["DROP GAR_Militia:drop_siege_equipment", "drop A1.2 (drop_siege_equipment)", "drop,shipland,end,"],
+        "fallback": ["DROP GAR_Militia:abandon_artillery_engines", "drop A1.2 (abandon_artillery_engines)", "drop,shipland,end,"],
         "refused": ["DROP \n", "Z13y drop off for this battle: the first 3 calls failed", "order A1.5,drop: drop is off",
-                    "melee,end,"],
+                    "melee,shipland,end,"],
         "guard": ["off: drop (its first call killed the bridge last time: drop_siege_equipment on A1.2)", "DROP \n",
-                  "melee,end,"],
-        "off": ["off: drop (twai_drop_off.txt)", "DROP \n", "melee,end,"]}
+                  "melee,shipland,end,"],
+        "off": ["off: drop (twai_drop_off.txt)", "DROP \n", "melee,shipland,end,"]}
 LUA_DLLS = [os.environ.get("TWAI_LUA_DLL") or "", r"C:\Program Files\obs-studio\bin\64bit\lua51.dll"]
 
 

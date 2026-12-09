@@ -242,8 +242,10 @@ def mounted(sa, st, foes, cav, general, entry, add):
             ok.add(uid)                 # the general goes to the hold point, out of the throat
         else:
             wait.add(uid)
-    if cands and not s.get("jam") and not s.get("head"):
-        u = min(cands, key=lambda v: _d(_p(v), gp))
+    import twai_siegecav as SCV     # SCV1: riders only once the foot holds the gate area and pins an enemy inside
+    pick = SCV.fresh(sa, now, cands)    # SCV1: not again right after it gave the gate back (no free way)
+    if pick and not s.get("jam") and not s.get("head") and SCV.may_admit(sa, st, foes, entry):
+        u = min(pick, key=lambda v: _d(_p(v), gp))
         cands.remove(u)
         q.gates[name] = {"head": u["id"], "since": now, "p0": _p(u), "t0": now}
         ok.add(u["id"])
@@ -255,7 +257,8 @@ def mounted(sa, st, foes, cav, general, entry, add):
     if wait:
         s = q.gates.get(name, {})
         q.wait_log(now, name + " (riders/general)", len(wait), "their slots outside (%s)" % (
-            "the gate is jammed" if s.get("jam") else "%s is in the throat" % s.get("head")), tac.log)
+            "the gate is jammed" if s.get("jam") else "%s is in the throat" % s.get("head") if s.get("head") else
+            "the foot holds no gate area or pins no enemy yet, SCV1"), tac.log)
     return ok
 
 
@@ -266,7 +269,9 @@ def directive_busy(sa, uid):
     if q is None or uid not in getattr(q, "m_wait", ()):
         return None
     s = q.gates.get(q.m_entry) or {}
-    if not s.get("jam") and s.get("head") in (None, uid):
+    import twai_siegecav as SCV     # SCV1: also while the gate is closed for riders (no pinned enemy, gate area not held)
+    shut = SCV.SCV1_ON and ((getattr(sa, "_scv1", None) or {}).get("open") or {}).get(q.m_entry) is False
+    if not s.get("jam") and s.get("head") in (None, uid) and not shut:
         return None
     d = (getattr(sa.tac, "directives", None) or {}).get(uid)
     d = d[0] if d else None
@@ -280,4 +285,5 @@ def directive_busy(sa, uid):
     if not inner:
         return None
     return "%s waits outside: %s is %s (GQ1: one unit after another through the gate, riders never climb)" % (
-        uid, q.m_entry, "jammed" if s.get("jam") else "held by %s in its throat" % s.get("head"))
+        uid, q.m_entry, "jammed" if s.get("jam") else "held by %s in its throat" % s.get("head") if s.get("head") not in
+        (None, uid) else "closed for riders until own foot holds it and pins an enemy inside, SCV1")

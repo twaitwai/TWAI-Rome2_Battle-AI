@@ -224,7 +224,8 @@ print("--- 9. the FC3 ring yields while TWO1 splits or concentrates")
 calls = []
 saved = (CV.less_mass, CV.encirclement, CV._ring)
 CV.less_mass = lambda tac, st, m=None: (True, 0.8)
-CV.encirclement = lambda tac, st, foes, his, centre: {"ring": True}
+CV.encirclement = lambda tac, st, foes, his, centre: {"ring": True, "clear": True, "side": 1.0, "reserve": 0.0}
+clear_s, CV.FC3_CLEAR_S = CV.FC3_CLEAR_S, 0   # FC3 fix 08.12.: clear encirclement, no hold time here
 CV._ring = lambda *a, **k: calls.append(1)
 try:
     t, logs = tactician()
@@ -238,6 +239,7 @@ try:
     CV.apply(t3, st3, [], t3.foes(st3))
 finally:
     CV.less_mass, CV.encirclement, CV._ring = saved
+    CV.FC3_CLEAR_S = clear_s
 check("9a: FC3 ring trigger held: no ring while TWO1 splits, the ring as before without TWO1 (%d, %d calls)"
       % (n_on, len(calls) - n_on), n_on == 0 and len(calls) == 1, calls)
 

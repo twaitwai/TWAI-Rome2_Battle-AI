@@ -2,7 +2,8 @@
 one to one, left to right (twai_blocktarget.py, hooks in twai_pikewall._battle / _phx_battle and twai_front2._spread).
 Synthetic scenes in metres, the line faces +z from the anchor (0, 0), types from twai_units.json (Gre_Bronze_Shield_Pike
 is a pike, AOR_9_lucanian_hoplites a hoplite). Scene 1 is the shape of game test 20261123_200448 battle 1: the old
-per-slot pick sent A1.3 and A1.2 onto E1.4 while E1.2 stood free in front of the block.
+per-slot pick sent A1.3 and A1.2 onto E1.4 while E1.2 stood free in front of the block. Section 7 is BA2c (fix
+05.12.2026, BA2C_ON): no block member walks off the block's front (its full-step guard is test_twai_ws1b.py F).
 Start: python twai_dev\\tests\\test_twai_ba2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import os
@@ -259,6 +260,53 @@ check("6b: full step: Claude's attack order moves the block (BA1) and BA2 assign
       "A1.6 E1.5); the switch is on by default", BT.BA2_ON is True and any(
           l.startswith("BA2: block targets by slot: A1.3 on E1.2, A1.2 on E1.4, A1.6 on E1.5") for l in logs)
       and not any("BA2" in l and "rror" in l for l in logs), (warn, [l for l in logs if "BA" in l]))
+
+print("--- 7. BA2c (fix 05.12., game test 20261205_130221): no block member walks off the block's front")
+import twai_brace as BRC  # noqa: E402
+
+FOUR = [("E1.2", -42, 30, 40.0), ("E1.4", 0, 30, 40.0), ("E1.5", 42, 30, 40.0), ("E1.9", 75, 30, 40.0)]
+r, tt = direct(FOUR)
+s7 = block(FOUR, tick=20)
+fb = {e["id"]: e for e in tt.foes(s7)}
+rider = dict(fb["E1.9"], id="E1.8", type="Rom_Equites", kind="cav")
+w9, w5, wr = BT.walks_off(tt, s7, "A1.6", fb["E1.9"]), BT.walks_off(tt, s7, "A1.6", fb["E1.5"]), \
+    BT.walks_off(tt, s7, "A1.6", rider)
+BT.BA2C_ON, keepc = False, BT.BA2C_ON
+w9off = BT.walks_off(tt, s7, "A1.6", fb["E1.9"])
+BT.BA2C_ON = keepc
+check("7a: E1.9 33 m beside A1.6's slot (A1.6 on E1.5 by slot): it would walk off (gap to A1.2); its slot target E1.5,"
+      " a rider there and the switch off: no walk off", r == {"A1.3": "E1.2", "A1.2": "E1.4", "A1.6": "E1.5"}
+      and "gap" in w9 and "A1.2" in w9 and w5 == "" and wr == "" and w9off == "", (r, w9, w5, wr, w9off))
+lg7 = []
+tt.log = lg7.append
+out = BT.pr1(tt, s7, {"A1.3": fb["E1.2"], "A1.2": fb["E1.4"], "A1.6": fb["E1.9"]}, fb)
+check("7b: PR1 pairs A1.6 with the off-lane E1.9 by distance: it takes its free slot target E1.5, logged 'BA2c: A1.6 "
+      "does not take E1.9 (PR1 pair)'", {k: e["id"] for k, e in out.items()} == {"A1.3": "E1.2", "A1.2": "E1.4",
+                                                                                "A1.6": "E1.5"}
+      and any(l.startswith("BA2c: A1.6 does not take E1.9 (PR1 pair)") and "slot target E1.5" in l for l in lg7), (
+          out, lg7))
+TWO = [("E1.2", -42, 30, 40.0), ("E1.4", 0, 30, 40.0), ("E1.9", 110, 30, 40.0)]
+r2, t2 = direct(TWO)
+s72 = block(TWO, tick=20)
+f2 = {e["id"]: e for e in t2.foes(s72)}
+o2 = BT.pr1(t2, s72, {"A1.2": f2["E1.4"], "A1.6": f2["E1.9"]}, f2)
+r3, t3 = direct(FOUR, a6=(70, 15))   # A1.6 already within contact of E1.9: its melee
+s73 = block(FOUR, tick=20, a6=(70, 15))
+f3 = {e["id"]: e for e in t3.foes(s73)}
+o3 = BT.pr1(t3, s73, {"A1.2": f3["E1.4"], "A1.6": f3["E1.9"]}, f3)
+check("7c: the spare A1.6 (no slot target) loses its PR1 pair E1.9 68 m beside its slot: it holds its slot; a member "
+      "within contact of its enemy keeps it", t2._ba2["map"].get("A1.6") is None and {k: e["id"] for k, e in o2.items()}
+      == {"A1.2": "E1.4"} and o3["A1.6"]["id"] == "E1.9", (r2, o2, o3))
+FAR = [("E1.2", -42, 30, 40.0), ("E1.4", 0, 30, 40.0), ("E1.9", 75, 100, 40.0)]   # E1.9 beyond BA2's depth window
+r4, t4 = direct(FAR)
+s74 = block(FAR, tick=20)
+u6, f4 = s74["by_id"]["A1.6"], t4.foes(s74)
+ff_on = BRC.front_foe(t4, s74, u6, f4, 150.0)
+BT.BA2C_ON, keepc = False, BT.BA2C_ON
+ff_off = BRC.front_foe(t4, s74, u6, f4, 150.0)
+BT.BA2C_ON = keepc
+check("7d: PR1b front foe of the spare A1.6: E1.9 lies in its WS1b lane but 33 m beside its slot: none (switch off: "
+      "E1.9)", t4._ba2["map"].get("A1.6") is None and ff_on is None and ff_off == "E1.9", (r4, ff_on, ff_off))
 
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

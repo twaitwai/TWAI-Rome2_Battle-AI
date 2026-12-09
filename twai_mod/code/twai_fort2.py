@@ -514,7 +514,8 @@ def tower_archers(tac, st, s, m, his, foes, arch, used, out, now):
         face = _add(a["pt"], _sub(a["pt"], m.plaza), 1.0)
         _say(tac, s, "f2tw" + u["id"] + a["name"], "FORT2: %s holds the %s area (%d m), shoots over the walls" % (
             u["id"], a["name"], round(a["r"])))
-        VIL._shoot_or_stand(tac, s, out, used, u, a["pt"], face, foes, "archers %s %s" % (a["name"], u["id"]), now)
+        VIL._shoot_or_stand(tac, s, out, used, u, a["pt"], face, foes, "archers %s %s" % (a["name"], u["id"]), now,
+                            place=_F()._place(u["id"], a["pt"]))   # FORT1f: a free single point
     return left
 
 

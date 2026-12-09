@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Z13z2 (game test G13w 08.11., Tigranocerta, TWAI defends; Owner: the archers walked to the right wall but did not
-snap into the slots and hardly shot the whole battle). Logs sitzungen\\20261108_123200 and 20261108_130121: every unit that
+snap into the slots and hardly shot the whole battle). Logs sessions\\20261108_123200 and 20261108_130121: every unit that
 reached its wall place by occupy_zone got "halt once" and never shot again (A1.30 ammunition 1575 = 75 x 21 from start to
 end, enemies at 75-130 m); A1.16 got no second halt after its occupy_zone and threw all the time; G13u2: A1.11 shot from
 its deployed slots, after occupy_zone + halt never again. A1.27 stood 52-60 m from its zone point where the game put it,

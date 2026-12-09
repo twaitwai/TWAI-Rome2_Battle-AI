@@ -150,18 +150,19 @@ def _end(tac, mem, uid, j, now, why):
     tac.log("EL5: %s back to its place (%s on %s)" % (j["b"], why, j["t"]))
 
 
-def find(tac, st, u, t, own, foes, used, reach, skip=()):
-    """(b) Hook at the end of twai_elescort.find (EL3 found nothing): (unit, distance) of the EL5 backup or (None, None)."""
+def find(tac, st, u, t, own, foes, used, reach, skip=(), dry=False):
+    """(b) Hook at the end of twai_elescort.find (EL3 found nothing): (unit, distance) of the EL5 backup or (None, None).
+    dry (EL3b check in twai_elescort.held): the same answer without a job, a log or an ended hold."""
     if not EL5_ON:
         return None, None
     try:
-        return _find(tac, st, u, t, own, foes, used, reach, skip)
+        return _find(tac, st, u, t, own, foes, used, reach, skip, dry)
     except Exception as ex:  # noqa
         _broken(tac, ex)
         return None, None
 
 
-def _find(tac, st, u, t, own, foes, used, reach, skip):
+def _find(tac, st, u, t, own, foes, used, reach, skip, dry=False):
     mem, uid, now = _mem(tac), u["id"], st["tick"]
     if not _foot_target(tac, t):
         return None, None
@@ -169,10 +170,12 @@ def _find(tac, st, u, t, own, foes, used, reach, skip):
     if j is not None and j["t"] == t["id"]:
         a = st["by_id"].get(j["b"])
         if now - j["since"] > EL5_KEEP_S:
-            _end(tac, mem, uid, j, now, "%d s" % EL5_KEEP_S)
+            if not dry:
+                _end(tac, mem, uid, j, now, "%d s" % EL5_KEEP_S)
         elif a is None or a["id"] in skip or a["id"] in used or a.get("routing") or (a.get("men") or 0) <= 0 \
                 or a["id"] in _es()._busy(tac, st) or E3._fights_other(a, t, foes, reach):
-            _end(tac, mem, uid, j, now, "lost")
+            if not dry:
+                _end(tac, mem, uid, j, now, "lost")
         else:
             return a, _d(a, t)
         return None, None
@@ -195,6 +198,8 @@ def _find(tac, st, u, t, own, foes, used, reach, skip):
     if best is None:
         return None, None
     (_h, d, aid), a, kind = best
+    if dry:
+        return a, d                    # EL3b: a backup would come (a Claude hold too: it ends at the real call)
     mem["jobs"][uid] = {"b": aid, "t": t["id"], "since": now}
     if kind == "held":
         tac.directives.pop(aid, None)  # its Claude group stands this tick: the backup from the next tick

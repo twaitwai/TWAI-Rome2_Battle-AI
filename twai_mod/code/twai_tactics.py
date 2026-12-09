@@ -38,6 +38,8 @@ import twai_artillery as ART   # Z24: ammunition choice, artillery placement and
 import twai_fatigue as FA   # B1b: fatigue estimate (B1a) used in the briefing, relief and gait
 import twai_verdict as VD   # H6: battle state in percent of both armies, decision "lost"
 import twai_startplan as SP   # Package S: start plan (battle order, pairings, focus, escort, hunt for his general)
+import twai_defrun as RUN1   # RUN1: defenders in villages and cities always run
+import twai_strength as STR   # STR1: Tactician.power from stats, men, fatigue and morale
 import twai_large as LG   # L4c: elephants and chariots charge (melee mode) and count their mass in matchup
 import twai_hopeless_cav as HCAV  # R2
 import twai_elephant as EL   # E1: elephants by their own rules (stay in the melee, pikes only from the side, no cavalry chase)
@@ -73,6 +75,7 @@ import twai_pikes as PK  # PK1: no lone frontal fight against pikes (switch PK.P
 import twai_pikeback as PKB  # PK4: no foot grind into a pike front (switch PKB.PK4_ON)
 import twai_wedge as WG  # WG1: wedge on well before the charge, kept through the cycle (WG.WG1_ON)
 import twai_hammercharge as HC  # HC1: run-in fire, committed charges, early hammer start (HC.HC1_ON)
+import twai_hammercommit as HCC  # HC1c: a rider in contact attacks, shock riders charge from 60 m (HCC.HC1C_ON)
 import twai_hammerside as HS  # HS1: Claude says who on whom, TWAI's rear job rides; no far line ends (HS.HS1_ON)
 import twai_advhint as ADH  # ADV45: Claude's missile and rider orders are hints for TWAI's roles (ADH.ADV45_ON)
 import twai_churnfix as FXC  # FX1: general evade hysteresis, dry missile flank hold (FXC.FX1_GE_ON, FXC.FX1_DRY_ON)
@@ -85,7 +88,11 @@ import twai_detail as DD  # DD1: two enemy groups far apart: one delay unit, a h
 import twai_blockhold as SB  # SB1: a street blockade holds against a clear superiority instead of rescuing (SB.SB1_ON)
 import twai_chokepick as CP  # SB2: street blockade at the merge of the enemy's ways, not on one of them (CP.SB2_ON)
 import twai_skirmevade as SV  # SV1: missile cavalry with ammunition always skirmishes and evades in time (SV.SV1_ON)
+import twai_skirmfoot as SKF  # SK2: missile foot skirmishes like missile cavalry while covered (SKF.SK2_ON)
 import twai_stayin as SD  # SD1: the siege defence stays inside the walls, owner rules W1 and W2 (SD.SD1_ON)
+import twai_citycmd as CTY  # CTY1: city board in walled sieges (sectors, blockades, goal), measure only (CTY.CTY1_ON)
+import twai_citycounter as CB  # CTY1b: the city board lends siege reserves to a counter-attack (CB.CTY1B_ON)
+import twai_guardmode as GDM  # GRD1: guard mode for city holders while they hold (GDM.GRD1_ON)
 import twai_citywall2 as CW  # SG1: walled city rules city.3 to city.7 (doors, holder order, choke point) (CW.SG1_ON)
 import twai_cityfire as CF  # SG1: missile targets in a walled city defence, city.3/5/6 (CW.SG1_FIRE_ON, SG1_WALLFIRE_ON)
 import twai_arbiter as ARB  # ARB0: order churn meter, logs units with 3+ owners in 10 s, changes nothing (ARB.ARB0_ON)
@@ -115,6 +122,7 @@ import twai_anchorpace as AP  # AP1: the anchor waits while it is more than 40 m
 import twai_cavhold as CH  # CH1: cavalry waits behind own spears while outnumbered (CH.CH1_ON)
 import twai_cavsweep as CSW  # CS1: cavalry superiority sweep (CSW.CS1_ON)
 import twai_cmdcav as CMDC  # CMD4: cavalry leader, the riders and the mounted general as one group (CMDC.CMD4_ON)
+import twai_cmdbait as BT  # CMD4f: cavalry bait plan; fix: a sortie keeps its rider (BT.CMD4F_FIX_ON)
 import twai_gamespeed as SPD  # SPD1: ticks per Python step at every battle speed (SPD.SPD1_ON)
 import twai_idlerider as IR  # IR1: an idle shock or melee rider gets a job (IR.IR1_ON)
 import twai_missilestick as MS  # MS3: a flank-shot missile unit keeps its target 10 s (MS.MS3_ON)
@@ -124,7 +132,10 @@ import twai_forestdet as FD  # FD1: hidden forest detachment, walk unseen, wait,
 import twai_grouporder as GO  # ADV7c: Claude's group orders become hints, must = old path (GO.ADV7_ON)
 import twai_groupbrief as GB  # ADV7b: Claude's briefing in group form (twai_grouporder.ADV7_ON)
 import twai_village as VIL  # VIL1: village and fort battles: gaps, block holders, mass or quality attack (VIL.VIL1_ON)
+import twai_vildef as VDF  # VIL4h: village defence lend, rest point, general side step and hammer
 import twai_fort as FT  # FORT1: fort battles (fortify stance): pikes in the gaps, riders out (FT.FORT1_ON)
+import twai_vilbrief as VB  # VIL2j: VILLAGE MAP block for Claude, village place names in "via" (VB.VIL2J_ON)
+import twai_vilcity as VCY  # CTY1 fix 09.12.: village defence gets SN3a, RG1, SN5a and the CTY1 board (*_VIL_ON)
 import twai_river as RV  # RIV1: river battles: ford blocks, let him cross, broad crossing, bridgehead (RV.RIV1_ON)
 import twai_linealign as LA  # LA1: before contact line 1 faces the enemy foot line, not his centre (LA.LA1_ON)
 import twai_linewait as LW  # LA1c: the line waits for a bait fighter or a laggard before far runs (LW.LA1C_ON)
@@ -157,7 +168,10 @@ import twai_pikefront as PF  # PIKE1: against a pike front other units first, no
 import twai_cmdline as CL  # CMD6a: line 1, line 2 and reserve leaders steer by the sector goal (CL.CMD6A_ON)
 import twai_cmdmiss as CM7  # CMD7a: the missile leader shoots and stands for the sector goal (CM7.CMD7A_ON)
 import twai_cmdskirm as CM7B  # CMD7b: skirmish line, missile duel, empty units, ML1 relax (CM7B.CMD7B_ON)
+import twai_cmdshoot as CM7C  # CMD7c: the stand-off shoot task from a covered spot (CM7C.CMD7C_ON)
 import twai_shieldside as MSH  # MSH1: shields shot from the open side, foot from half range (MSH.MSH1_ON)
+import twai_missiletarget as MT  # MTP1: missile riders first after contact, his general a little, cover (MT.MTP1_ON)
+import twai_missiletype as MTY  # MTY1: javelin, sling, bow target classes (MTY.MTY1_ON)
 import twai_cmdchar as C9B  # CMD9b: the chariot leader commits by the sector goal (C9B.CMD9B_ON)
 import twai_cmdlead as LD  # CMD6b: the line 1 leader, one owner per unit, advance, hold, close up (LD.CMD6B_ON)
 import twai_terrainmap as TM  # TR1: one terrain interface: game grid, vision grid, live heights (TM.TR1_ON)
@@ -171,8 +185,19 @@ import twai_linedirect as PAD  # PA2: a closed line member walks straight to the
 import twai_slingele as SLE  # SLE1: slingers prefer free enemy elephants within sling range (SLE.SLE1_ON)
 import twai_huntleash as HLS  # GH6: the general held back by his leash: his hunt group re-checks (HLS.GH6_ON)
 import twai_gather as GTR  # GATHER1: own reinforcements far away: both parts meet half way, one line (GTR.GATHER1_ON)
+import twai_framer as FRM  # ARB6: one army frame write per tick after GATHER1 (FRM.FRAME_MODE "live")
 import twai_late as LT  # LATE1: late own or allied units get their role at once, Claude asked (LT.LATE1_ON)
+import twai_reararrive as RA  # REAR1: own arrivals behind his lines attack his rear at once (RA.REAR1_ON)
+import twai_landing as LND  # LND1: own ships in a village defence land on a safe beach (LND.LND1_ON)
 import twai_armycensus as AC  # MULTI1a: army census log, arrivals per army key (AC.MULTI1A_ON), no behaviour
+import twai_giveupall as GUA  # GUA1: give up once over all TWAI armies, hopeless veto (GUA.GUA1_ON)
+import twai_abillate as ABLL  # ABL1: the ability block after the last group writers, field only (ABLL.ABL1_ON)
+import twai_propose as PRO  # ARB5: proposal registry and shadow job resolver, log only (PRO.ARB5_MODE)
+import twai_exitpoint as EP  # ARB7c: one exit point (EP.ARB7C_MODE)
+import twai_streetexit as SX  # SX1: rider and general exits along the streets in sieges (SX.SX1_ON)
+import twai_meleeclaim as MCL  # ARB3: melee claims of held foot at the ARB5 slot, field only (MCL.ARB3_ON)
+import twai_cmdelpre as ELP  # ELP1: the elephant leader holds hammer elephants before contact (ELP.ELP1_ON)
+import twai_planside as HSD  # HSD1: default plan face at him, hammer sides by position, TR1 sideways cap (HSD.HSD1_ON)
 
 # ---------------------------------------------------------------- Settings
 
@@ -238,7 +263,7 @@ CHANGE_LOSS = 10           # a unit has lost this many men (and CHANGE_LOSS_SHAR
 CHANGE_LOSS_SHARE = 0.2    # or the distance band to the enemy has changed
 STUCK_PHASE_S = 240        # phase stuck
 ABILITY_GAP = 6            # seconds between two switches of an ability
-# Z15b (field baseline G15, sitzungen/20261106_131030)
+# Z15b (field baseline G15, sessions/20261106_131030)
 # Formations (phalanx, defensive formation) make a unit slower and stiff to turn (owner 14:20): on only when
 # really needed, off at once when the unit has to move.
 ABILITY_HOLD_S = 20        # once on, a formation stays at least this long while the unit does not have to move
@@ -329,6 +354,7 @@ HOPELESS_SURROUND_DEG = 100.0  # ... two enemies in contact this far apart in di
 HOPELESS_REAR_DEG = 120.0      # ... or one in contact this far from the unit's own facing (in its back)
 GENERAL_NO_SPEAR_STRIKE = True  # Z13z8 (G13w7: "General: strike on E1.2" = Bronze Shield Pikes): never a strike on spears or pikes,
 #                                 not even routing ones (they rally, and the way in leads past their points)
+REFORM_MELEE_ON = False     # owner 09.12.: no Reform the Line every 30 s in melee (it broke formations)
 HOPELESS_CAV_ON = True       # R2 (owner 11.11.): in a hopeless battle missile cavalry skirmishes and shoots on its way to
 #                              the map edge, then routs (twai_hopeless_cav); surrounded units keep the last stand
 HOPELESS_ON = True           # ... "when the battle is hopeless (all lines break), all other units withdraw while those that
@@ -675,7 +701,7 @@ SIEGE_SHIP_HANDOVER = True     # Z13z11b (owner 09.11. 19:50: "TWAI sends the sh
 #                                (3) landed (owner 20:00: "the troops are unloaded when they are no longer available as a
 #                                ship but as land units"): the bridge (Z13z11b) reads the kind of a ship every tick; once the
 #                                unit is no ship any more (SHIP_LAND_TICKS ticks) or a new own land unit appears: SHIP_JOIN
-SHIP_OFF_M = 50.0
+SHIP_OFF_M = 80.0              # owner 09.12.: 80 m in front of the beach, cities and villages (50 m was too short in Taras)
 SHIP_ARRIVE_M = 30.0
 SHIP_SAIL_MAX_S = 150
 SHIP_SAIL_STILL_S = 40
@@ -1057,6 +1083,7 @@ class Tactician:
         self.poshist = {}         # id -> [(tick, x, z)]
         self.idle_since = {}      # id -> tick since which the unit has been idle
         self.kick = set()         # units whose order is to be sent again (commander clears)
+        self.resend_at = None     # E503R drift fix 09.12.: tick from which the executor resends all land orders once
         self.kick_t = {}
         self.pair_track = {}      # id -> (enemy, tick, distance) for "unreachable"
         self.guard_hits = {}      # (hammer, target) -> [ticks]
@@ -1228,6 +1255,8 @@ class Tactician:
             anchor, fwd = TP.plan_anchor(self, st, anchor, fwd, posture, roles)
         if AQ.TERR2B_ON:   # TERR2b: attacker: the best hill when there first, else the flat way (owner 28.11.)
             anchor, fwd = AQ.plan_anchor(self, st, anchor, fwd, posture, roles)
+        if HSD.HSD1_ON:   # HSD1: face at his centre, hammer sides by where the riders stand (no crossing)
+            fwd = HSD.plan(self, st, anchor, fwd, fc, roles)
         return {"intent": "Default plan: form a line, %s, cavalry on both wings." % (
                 "advance and attack" if posture == "attack" else "Stellung halten"),
                 "posture": posture, "anchor": list(anchor), "face": list(add(anchor, fwd, 300.0)),
@@ -1295,6 +1324,8 @@ class Tactician:
             items = RW.directives(self, items, st, warn)   # RW1: withdraw / retreat moves (hold: refused, else withdraw)
         if STREETNET_ON and (self.siege_def() or self.siege_att()):
             items = SNN.check(self, items, st, warn)   # SN3b: via knots by id or name (unknown: rejected), route auto
+        if VB.VIL2J_ON:
+            items = VB.check(self, items, st, warn)   # VIL2j: village names in via -> points (unknown: rejected)
         # March orders to several line units = the line is to stand elsewhere: move the anchor instead of
         # individual orders (otherwise the units walk alone and the line falls apart, test 2026-11-05).
         if self.siege_att() and self.siege_attack is not None:
@@ -1319,7 +1350,7 @@ class Tactician:
                     keep.append(d)
             items = keep
         line_moves = [d for d in items if d.get("action") == "move" and d.get("unit") in own
-                      and not (self.siege_def() or self.siege_att())
+                      and not (self.siege_def() or self.siege_att()) and not d.get("vil2j")   # VIL2j: a named post
                       and self.roles.get(d["unit"]) in ("line1", "line2") and d.get("x") is not None]
         if len(line_moves) >= 2 and self.phase not in ("engage", "pursuit"):
             c = centroid((d["x"], d["z"]) for d in line_moves)
@@ -1481,6 +1512,8 @@ class Tactician:
                         continue
                     if SB.SB1_ON and SB.holds(self, st, u, t, foes, "Claude's attack"):
                         continue   # SB1: the blockade holds (directive kept, siege_step gives the role order)
+                elif SB.SB1_ON and SB.SB1_VIL_ON and SB.holds(self, st, u, t, foes, "Claude's attack"):
+                    continue   # SB1 fix 09.12.: a village blockade holds (directive kept, VIL1 gives its hold order)
                 role = self.eff_role(u)
                 trole = self.db.role_of(t)
                 rg = None
@@ -1488,6 +1521,8 @@ class Tactician:
                     rg = RT.directive(self, st, u, d, foes)   # RT: Claude's route through the streets, knot by knot
                 elif STREETNET_ON and self.siege_def() and (d.get("via") or d.get("route")):
                     rg = SNN.directive(self, st, u, d, foes)  # SN3b: over Claude's knots (or SN3a's route), then attack
+                elif VB.VIL2J_ON and d.get("vil2j"):
+                    rg = VB.directive(self, st, u, d, foes)   # VIL2j: walks Claude's village places, then attacks
                 if rg is not None:
                     g = rg
                 elif role == "missile_cav" or (is_missile(role) and not is_cav(role)):
@@ -1538,6 +1573,8 @@ class Tactician:
                 self.notes[uid] = "Directive: marches to (%.0f, %.0f)" % (d["x"], d["z"])
                 if STREETNET_ON and self.siege_def() and d.get("via"):
                     g = SNN.directive(self, st, u, d, foes) or g   # SN3b: walks Claude's knots, halts at the end
+                if VB.VIL2J_ON and d.get("vil2j"):
+                    g = VB.directive(self, st, u, d, foes) or g   # VIL2j: walks Claude's village places first
             else:
                 g = {"name": "Claude: %s" % uid, "units": [uid], "task": "halt", "engage_within_m": 40}
                 self.notes[uid] = "Directive: holds"
@@ -1903,6 +1940,8 @@ class Tactician:
             VI.update(self, st)
         if SPD.SPD1_ON:   # SPD1: remember the tick of this step (fast-forward: several ticks per step)
             SPD.update(self, st)
+        if STR.STR1_ON and STR.STR1_REAL_REF_ON:   # STR1 fix 09.12.: rider share of both armies (reference of the stats rating)
+            STR.update(self, st)
         ex_status = ex_status or {}
         self.ex_status = ex_status
         if TM.TR1_ON:   # TR1: terrain source and live heights before the first plan (twai_terrainmap)
@@ -1942,6 +1981,8 @@ class Tactician:
                 self.siege_att_on = True
                 self.log("Siege mode: AI attacks %s (siege equipment on wall and gate, the rest waits out of tower range, "
                          "then in through the open gate to the square)" % getattr(self.city, "tile", "?"))
+            if LT.LATE1S_ON:   # LATE1s (A9): a late foot unit joins the nearest assault group (docked piece or gate queue)
+                LT.siege_attack(self, st, used)
             return self.siege_attack_finish(st, foes, groups, used)
         if self.siege_def():
             self.log_owners(st)
@@ -1953,6 +1994,10 @@ class Tactician:
 
         if LT.LATE1_ON:   # LATE1: a role-less own unit (late, allied A2.x) gets the set_plan role now, not at the next plan
             LT.roles(self, st)
+        if LND.LND1_ON:   # LND1: own ships in a village defence land on a safe beach near the army (Z13z11b stages)
+            groups += LND.groups(self, st, foes, used)
+        if RA.REAR1_ON:   # REAR1: own arrivals behind his lines: no line role, they attack his rear at once
+            groups += RA.groups(self, st, foes, used)
         line1 = self.with_role(st, "line1")
         line2 = self.with_role(st, "line2")
         front = self.front_dist(line1, foes, fwd)
@@ -1974,6 +2019,8 @@ class Tactician:
         PV.pivot(self, st, line1, foes, pv1)   # PV1: a turn about a far anchor pivots the line on itself
         if GTR.GATHER1_ON:   # GATHER1: own reinforcements far away: the anchor holds the meeting point until the join
             GTR.update(self, st, foes)
+        if FRM.FRAME_MODE == "live":   # ARB6: the one frame write of this tick (Claude's frame, class, 20 s
+            FRM.resolve(self, st)       # commitment); field only: the siege paths have returned above
         line1_center = self.anchor
         if SU1_ON:   # SU1: early support where the fight is most likely lost (twai_support.py), before H4
             groups += SU.groups(self, st, foes, used)
@@ -2138,10 +2185,7 @@ class Tactician:
             PTC.check(self, st, groups)
         plan = {"intent": "%s | Phase %s" % ((self.plan or {}).get("intent", ""), self.phase), "groups": groups,
                 "speeds": self.speed_table(st)}
-        abil = self.abilities(st, groups, foes)
-        abil += self.ammo.lines(self, st, groups, self.carriers)   # Z24: ammunition by target in the field
-        abil += self.extra_lines   # R2 fix 18.11.: hopeless_cav's skirmish line reaches the bridge in field battles
-        self.extra_lines = []
+        abil = ABLL.early(self, st, groups, foes)   # ABL1 off: abilities, Z24 ammunition, R2 extra lines here (else late)
         if FATIGUE_ON:
             FA.calm_groups(self, st, groups, foes)   # B1b: tired groups walk while the enemy is far
         if LARGE_ON:
@@ -2151,6 +2195,8 @@ class Tactician:
             MC.cover_groups(self, st, groups, foes, CONTACT)   # MS1: missile foot never ahead alone
         if SV.SV1_ON:   # SV1: missile riders with ammunition skirmish, evade move in time (last field group writer)
             SV.apply(self, st, groups, foes)
+        if SKF.SK2_ON:   # SK2: missile foot skirmishes while no enemy rider hits it unanswered (st["sk2_skirm"])
+            SKF.apply(self, st, groups, foes)
         if OF.LF2_ON:   # LF2: flank and rear threats to line 2 / reserve, one facing each; LF2 line with the battle state
             OF.apply(self, st, groups, foes)
         for _late in (LK.apply, PKW.apply, LH.apply, CO.apply):   # LC1, PKW1, LH1, CO1 late pass (switches in modules)
@@ -2166,7 +2212,7 @@ class Tactician:
             AQ.run_groups(self, st, groups, foes)
         if SWT.SW1_ON:   # SW1: plain spears take the charge standing, strike back 5 s after the impact (last field writer)
             SWT.apply(self, st, groups, foes)
-        if BRC.BR1_ON:   # BR1: the Reform the Line lines of the bracing units go out this step
+        if BRC.BR1_ON and not ABLL.on(st):   # BR1: the Reform the Line lines of the bracing units go out this step
             abil += BRC.lines(self)
         if CSW.CS1_ON:   # CS1: on clear cavalry superiority the riders seek and attack the enemy riders
             CSW.apply(self, st, groups, foes)
@@ -2184,6 +2230,8 @@ class Tactician:
             DS.apply(self, st, groups, foes)
         if GM.GH2_ON:   # GH2: all free riders mass on his far general at a good ratio (after DD2, before WR1 and ESC1)
             GM.apply(self, st, groups, foes)
+        if IR.SPV1_ON:   # SPV1: a free shock or melee rider evades closing spears (side step round the flank or behind foot)
+            IR.spv1_apply(self, st, groups, foes)
         if WR.WR1_ON:   # WR1: a rider that moves away from a closing enemy rider runs, it does not walk
             WR.apply(self, st, groups, foes)
         if ESC.ESC1_ON:   # ESC1: a run the unit cannot win becomes a counter-charge (riders) or a halt facing it (foot)
@@ -2208,10 +2256,19 @@ class Tactician:
             FS.apply(self, st, groups, foes)
         if SF.VIS1C_ON:   # VIS1c: an attack on a hidden shooter walks to its spot, the walk goes on to its ghost spot
             SF.apply(self, st, groups)
+        if HCC.HC1C_ON or HCC.HC1C_SHOCK_ON:   # HC1c: a rider in contact attacks, shock riders charge from 60 m
+            HCC.late(self, st, groups, foes)
+        groups = VCY.finish(self, st, foes, groups, used, STREETCAV_ON)   # CTY1 fix 09.12.: village defence, *_VIL_ON
         if PAD.PA2_ON:   # PA2: a line member attacking the enemy in front of its slot: PA1 takes the direct path
             PAD.mark(self, st, groups, foes)
         if ARB.ARB0_ON:   # ARB0: owner of each unit after the last group writer (FX3: after PA2), churn and ping-pong log only
             ARB.meter(self).update(self, st, groups)
+        if PRO.ARB5_MODE != "off":   # ARB5 resolver slot (after the ARB0 meter, before the ABL1 block): shadow, field
+            PRO.resolve(self, st, groups, foes)   # twai_propose: logs where one resolver would decide differently
+        if MCL.ARB3_ON:   # ARB3: held foot in melee (no may_leave exit) get a melee claim in tac._prop
+            MCL.update(self, st, groups, foes)
+        abil = ABLL.late(self, st, groups, foes, abil)   # ABL1: abilities, ammunition, extra and BR1 lines on the final groups
+        RUN1.apply(self, groups)   # RUN1 (owner 08.12.): defenders in villages and cities always run
         for g in groups:
             for k in ("to", "face"):
                 if g.get(k):
@@ -2238,6 +2295,8 @@ class Tactician:
     def siege_finish(self, st, foes, groups, used):
         """step() in siege mode: Claude's directives, then wall, gates, reserve; everything through the final filter."""
         groups += self.siege_step(st, foes, used)
+        if LT.LATE1S_ON and self.siege_def():   # LATE1s (A9): a late reserve waits at the main square (victory point)
+            groups = LT.siege_defence(self, st, groups)
         kept = SNN.keep(groups) if STREETNET_ON and self.siege_def() else None   # SN3b: Claude's groups survive ...
         if SIEGE_FALLBACK_ON and self.siege_def():
             groups = self.fallback_override(st, foes, groups, used)
@@ -2249,6 +2308,8 @@ class Tactician:
             groups = SL.groups(self, st, foes, groups, used)
         if STREETCAV_ON and self.siege_def():   # SN3a: cavalry over the street net into the rear of pinned enemy foot
             groups = SC.groups(self, st, foes, groups, used)
+        if SX.SX1_ON and self.siege_def():   # SX1 (A9): losing street riders and the general leave along street knots
+            groups = SX.groups(self, st, foes, groups, used)
         if RG.RG_ON and self.siege_def():   # RG1: intruders behind a street blockade, open rear guards
             groups = RG.groups(self, st, foes, groups, used)
         if CD.CD_ON and self.siege_def():   # SN5a: a rider's attack into a front (any source) becomes a lurk
@@ -2259,6 +2320,8 @@ class Tactician:
         groups = self.siege_filter(groups, st)
         if SL.SL_ON and self.siege_def():   # SN5b: the sortie orders pass the filter (it lets out only directed sallies)
             groups = SL.after(self, groups)
+        if CTY.CTY1_ON and self.siege_def():   # CTY1: city board (sectors, blockades, goal), measure only; SD1 stays last
+            CTY.update(self, st, foes, groups)
         if SD.SD1_ON and self.siege_def():   # SD1: W1/W2 on the final orders, defenders stay inside the walls
             groups = SD.fence(self, st, groups)
         if not SIEGE_SHIPS_COMMAND:
@@ -2276,8 +2339,11 @@ class Tactician:
         released = {x for g in groups if g.get("task") == "release" for x in g["units"]}
         abil = [l for l in self.abilities(st, groups, foes) if l[2:].split(",", 1)[0] not in released]
         abil += [l for l in self.extra_lines if l[2:].split(",", 1)[0] not in released]   # Z13y: fire, skirmish, guard
+        if GDM.GRD1_ON and self.siege_def():   # GRD1: guard mode on/off for gate, street and square holders
+            abil += GDM.lines(self, st, groups)
         self.update_carriers(st, foes)
         abil += self.ammo.lines(self, st, groups, self.carriers)   # Z24 (flaming as Z13y, plus heavy, pots ...)
+        RUN1.apply(self, groups)   # RUN1 (owner 08.12.): defenders in villages and cities always run
         if LARGE_ON:
             LG.melee_groups(self, st, groups)   # L4c
         for g in groups:
@@ -2486,6 +2552,9 @@ class Tactician:
         return new
 
     def retreat_point(self, u):
+        p = VDF.rest_point(self, u)   # VIL4h (b): in a VIL4e village defence it rests on the square ring
+        if p is not None:
+            return p
         fwd, lat = self.axes()
         if FRONT_FOLLOW and self.front_ref is not None:
             # Z13z10 (owner G13w8: "the orderly retreat worked, but too far from the fight to help again after it
@@ -2760,6 +2829,8 @@ class Tactician:
             HC.start(self, st, foes)   # HC1: every tick, any own foot contact or a pinned enemy starts both hammers
         for role, s in (("hammer_left", -1), ("hammer_right", 1)):
             units = [u for u in self.with_role(st, role) if u["id"] not in used]
+            if ELP.ELP1_ON:   # ELP1: before contact the elephant leader holds its elephants (no wait point, no hunt)
+                units = ELP.take(self, st, units, used, groups, foes)
             if not units:
                 continue
             if side_pref == "left" and s == 1:
@@ -2783,13 +2854,18 @@ class Tactician:
                                     for x in foes)]
                 prey = PF.prey(self, st, units, prey) if PF.PIKE1_ON else prey   # PIKE1: never through a pike front
                 if prey and self.phase in ("advance", "engage"):
+                    keep = {u["id"] for u in units if BT.hunt_yields(self, u["id"], st.get("tick"))}   # CMD4f fix: CMD8a
                     for u in units:
+                        if u["id"] in keep:   # CMD4f fix: a sortie or ride back holds its rider: it keeps its wait
+                            continue
                         t = min(prey, key=lambda e: dist(pos(e), pos(u)))
                         groups.append({"name": "Hunt %s" % u["id"], "units": [u["id"]], "task": "attack",
                                        "target": t["id"], "run": True, "on_target_lost": "halt"})
                         self.notes[u["id"]] = "hunts missiles %s" % t["id"]
                         used.add(u["id"])
-                    continue
+                    units = [u for u in units if u["id"] in keep]   # CMD4f fix: the held riders keep the wait group
+                    if not units:
+                        continue
                 g = self.line_group("Hammer %s waits" % ("left" if s < 0 else "right"), units, wait)
                 g["engage_within_m"] = 60
                 groups.append(g)
@@ -3116,6 +3192,7 @@ class Tactician:
             side = -1 if k % 2 == 0 else 1
             if (self.phase in ("engage", "pursuit") and FREE_FLANK_SHOOT and FREE_FLANK_ON
                     and not (ammo is not None and ammo <= 0)
+                    and not MT.skip_flank(self, st, u, foes, rng)   # MTP1: a free missile rider in range first
                     and (self.idle_for(u["id"]) >= IDLE_FLANK_S or u["id"] in self.free_job
                          or MSH.no_wait(self, st, u, foes))):   # MSH1: no idle wait at a shield facing it
                 groups += self.free_flank_groups(st, foes, [u], used, "shooter")   # Z13z7: idle missiles shoot a flank
@@ -3128,6 +3205,7 @@ class Tactician:
                 pool = engaged_foes or (FE.keep(self, foes) if FE1_ON else foes)   # FE1
                 pool = SLE.pool(self, st, u, pool, foes, rng)   # SLE1: free elephants in sling range join
                 t = min(pool, key=lambda e: dist(pos(e), spot) - (SP.missile_focus_m(self, u, e, foes) if STARTPLAN_ON else 0.0)) if pool else None
+                t = MT.rider_first(self, st, u, t, spot, foes, rng, center)   # MTP1: a missile rider in range, not over relieve
                 if CM7.CMD7A_ON:   # CMD7a: goal tiers and the focus line end (engage only)
                     t, spot = CM7.pick(self, st, u, t, spot, foes, rng, center)
                 if MS.MS3_ON:   # MS3: a chosen flank-shot target is kept 10 s (alive, not routing, in range)
@@ -3161,9 +3239,10 @@ class Tactician:
                         bonus = 0
                         if r == "missile_cav":
                             bonus -= 80
-                        if mtype == "sling" and light:
+                        old = not (MTY.MTY1_ON and STARTPLAN_ON)   # MTY1: type preference in missile_focus_m
+                        if old and mtype == "sling" and light:
                             bonus -= 40
-                        if mtype == "javelin" and not light:
+                        if old and mtype == "javelin" and not light:
                             bonus -= 40
                         bonus -= PK.missile_bonus(self, e)   # PK1: a held pike without a flanker
                         bonus += PF.missile_pen(self, st, u, e, rng) if PF.PIKE1_ON else 0.0   # PIKE1: others first
@@ -3188,6 +3267,8 @@ class Tactician:
                     self.notes[u["id"]] = "in front of the line"
             if CM7B.CMD7B_ON:   # CMD7b: skirmish line, pull back, duel (advance and hold only)
                 CM7B.screen(self, st, u, groups, foes, rng, center, fwd, lat)
+            if CM7C.CMD7C_ON:   # CMD7c: stand-off goal, shoot from a covered spot (advance and hold only)
+                CM7C.shoot(self, st, u, groups, foes, rng, fwd, lat)
             used.add(u["id"])
         return groups
 
@@ -3417,6 +3498,7 @@ class Tactician:
         free = [a for a in own if a["id"] != g["id"] and a["id"] not in used and not self.contacts(a, foes)
                 and self.eff_role(a) != "artillery" and dist(pos(a), pos(g)) < GENERAL_BOX_M]
         free = LK.box_free(self, st, free, threats) if LK.LC2_ON else free   # LC2: no far line 1 unit in the box
+        free = VDF.box_drop(self, free)   # VIL4h fix 09.12.: no village entry holder leaves its slot for the box
         if not free:
             return []
         guard = getattr(self, "gen_guard", None) or {}
@@ -3458,6 +3540,12 @@ class Tactician:
         if not HOPELESS_ON or self.phase not in ("engage", "pursuit") or not foes:
             return []
         own = [u for u in self.own(st)]
+        if GUA.GUA1_ON and not getattr(self, "hopeless", False):   # GUA1: give up over all armies (field only)
+            gua = GUA.gate(self, st, foes, HOPELESS_RATIO)   # None = today's rule, one army passes through
+            if gua == "hold":
+                return []   # N7: side not lost: the line holds before hopeless is set, melee rules stay on
+            if gua == "give_up":
+                self.hopeless = True   # side lost (or rule J): this army gives up with the others (log in GUA)
         if VERDICT_ON and not getattr(self, "hopeless", False):   # H6: the battle state decides, not the 0.3 men rule
             if not self.verdict.lost:
                 return []
@@ -3465,11 +3553,11 @@ class Tactician:
             self.log("Battle hopeless (battle state): %s; units out of melee withdraw, surrounded units make a last stand"
                      % self.verdict.short())
         if not getattr(self, "hopeless", False):
-            own_men = sum(u["men"] for u in own)
-            foe_men = sum(e["men"] for e in foes)
+            own_men = sum(STR.ratio_power(self, u) for u in own)   # STR1 fix 09.12.
+            foe_men = sum(STR.ratio_power(self, e) for e in foes)
             ids = {u["id"] for u in own}
             lost = sorted(uid for uid, r in (self.roles or {}).items() if r == "line1" and uid not in ids)
-            if not (foe_men and own_men < HOPELESS_RATIO * foe_men and (len(lost) >= HOPELESS_LINE_LOST or len(own) <= 3)):
+            if not (foe_men and own_men < HOPELESS_RATIO * foe_men):   # owner 08.12.: no first-line condition (reserves step in)
                 return []
             if not GU.tac_allows(self, st):   # GU1: also balance and own losses of the give-up profile
                 return []
@@ -3651,6 +3739,9 @@ class Tactician:
     def escape_point(self, u, foes, length, st=None):
         """Z13z10: a point `length` m from u in one of 16 directions: away from the enemies near it (in contact and
         cavalry count more), towards the own troops and the own deployment, not off the map."""
+        q = EP.escape(self, st, u, length) if EP.ARB7C_MODE != "off" else None   # ARB7c live: the shared exit point
+        if q is not None:
+            return q
         own = [a for a in (self.own(st) if st else []) if a["id"] != u["id"] and not a.get("routing")]
         near_own = sorted(own, key=lambda a: dist(pos(a), pos(u)))[:3]
         tgt_own = centroid(pos(a) for a in near_own) if near_own else (self.start_center or None)
@@ -3963,9 +4054,9 @@ class Tactician:
     def update_endgame(self, st, g, foes):
         """Endgame mode when nothing but the general is left fit to fight and the enemy is clearly stronger."""
         own = [u for u in self.own(st) if u["id"] != g["id"]]
-        foe_men = sum(e["men"] for e in foes)
-        own_men = sum(u["men"] for u in own)
-        if foes and (not own or own_men < 0.2 * foe_men) and foe_men > 1.5 * g["men"]:
+        foe_men = sum(STR.ratio_power(self, e) for e in foes)   # STR1 fix 09.12.
+        own_men = sum(STR.ratio_power(self, u) for u in own)
+        if foes and (not own or own_men < 0.2 * foe_men) and foe_men > 1.5 * STR.ratio_power(self, g):
             a = self.aggression()
             mode = "flight" if a <= AGGR_LOW else ("strike" if a >= AGGR_HIGH else "cautious")
             if mode != self.endgame:
@@ -4115,7 +4206,7 @@ class Tactician:
                 self.log("Ability on: %s %s" % (uid, want))
                 continue
             # close ranks in melee every 30 s (stateless)
-            if "steady_retreat" in keys and in_melee and now - self.reform_t.get(uid, -99) > 30 and not on and not near_wall:
+            if REFORM_MELEE_ON and "steady_retreat" in keys and in_melee and now - self.reform_t.get(uid, -99) > 30 and not on and not near_wall:
                 out.append("o=%s,ability,steady_retreat" % uid)
                 self.reform_t[uid] = now
         out += self.gabil.lines(st, self, foes)    # Z23: rally, inspire, war cry, ... of the general
@@ -4349,7 +4440,13 @@ class Tactician:
         if self.siege_attack is None:
             self.siege_attack = SG.SiegeAttack(self)
         self.log_owners(st)
+        if LND.LND1_ATT_ON:   # LND1 fix 08.12. (6): own transport ships land (twai_landatt), before the siege attack's units
+            groups += LND.attack(self, st, foes, used)
         groups += self.siege_attack.step(st, foes, used)
+        if SX.SX1_ON:   # SX1 (A9): losing riders and the general in the streets leave along street knots
+            groups = SX.groups(self, st, foes, groups, used)
+        if CTY.CTY1_ON:   # CTY1: city board of the siege attack (gates, fronts, square, goal), measure only
+            CTY.update(self, st, foes, groups)
         rest = [u["id"] for u in self.own(st) if u["id"] not in used]
         if rest:
             groups.append({"name": "others", "units": rest, "task": "halt", "engage_within_m": 40})
@@ -4358,6 +4455,8 @@ class Tactician:
         abil = self.abilities(st, groups, foes)
         if GD.GAL1_ON:
             abil = GD.lines(self) + abil   # GAL1: drop lines of the gallery crews (the siege attack has no extra_lines)
+        if LND.LND1_ATT_ON:   # LND1 fix 08.12. (6): the ship lines of LND.attack (the siege attack sends no extra_lines)
+            abil += LND.attack_lines(self)
         self.update_carriers(st, foes)
         abil += self.ammo.lines(self, st, groups, self.carriers)   # Z24: flaming at gate and towers, pots ...
         if PW.PILAWALL_ON:
@@ -4999,6 +5098,8 @@ class Tactician:
     def power(self, u):
         """Rough combat strength: recruitment cost times remaining share of the men (in Rome 2 the cost combines
         values, mass and elephants). Without cost from attack, defence and charge."""
+        if STR.STR1_ON and STR.STR1_GLOBAL_ON:   # STR1 (owner 07.12.): stats x men x fatigue x morale, cost only as fallback
+            return STR.unit_value(self, u)
         d = self.db.get(u["type"])
         full = max(1, self.init_men.get(u["id"], 0), d.get("men") or 0)
         share = min(1.0, u["men"] / float(full))
@@ -5167,6 +5268,7 @@ class Tactician:
                 continue
             pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "reserve" and uid in st["by_id"]]
             pool = [u for u in pool if fighter(u)]
+            pool = CW.free(self, st, pool, g["pos"])   # SG1 fix: no gate pull of a unit with a ground enemy at hand
             if not pool:
                 break
             # first phalanx, pike and spear, then the other melee infantry by armour and defence; without any heavy
@@ -5208,6 +5310,7 @@ class Tactician:
                 continue
             pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "reserve" and uid in st["by_id"]]
             pool = [u for u in pool if fighter(u)]
+            pool = CW.free(self, st, pool, wp)   # SG1 fix: nor up onto the wall
             if not pool and SIEGE_CHOKE_UP:
                 # Z13z7: a passage holder goes up when nobody else is free (owner rule: phalanx on the wall or in the streets)
                 pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "choke" and uid in st["by_id"]]
@@ -5273,7 +5376,7 @@ class Tactician:
             if sr.get(uid, ("",))[0] != "choke" or uid not in st["by_id"]:
                 self.choke.pop(uid, None)
                 continue
-            if job["id"] in want_ids:
+            if job["id"] in want_ids or CW.choke_keep(self, st, uid, job):   # SG1 fix: enemies near, kept
                 job["t"] = now
             elif now - job["t"] > SIEGE_CHOKE_KEEP_S:
                 self.choke.pop(uid, None)
@@ -5285,7 +5388,7 @@ class Tactician:
             if ch["id"] in held or len(self.choke) >= SIEGE_CHOKE_MAX:
                 continue
             pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "reserve" and uid in st["by_id"]]
-            sg1 = CW.street_pool(self, st, sr, pool, fighter)   # SG1 city.4: hoplites, spears, swords, pikes last
+            sg1 = CW.street_pool(self, st, sr, pool, fighter, ch["pt"])   # SG1 city.4: hoplites, spears, swords, pikes last
             pool = sg1 if sg1 is not None else [u for u in pool if fighter(u) and phalanx(u)]
             if not pool:
                 break
@@ -5305,6 +5408,7 @@ class Tactician:
         job = self.choke[uid]
         pt = tuple(job["pt"])
         near = [e for e in inside_foes if not self.foe_on_wall(e) and dist(pos(e), pt) < SIEGE_CHOKE_REACT_M]
+        near = CW.choke_targets(self, u, job, inside_foes, near)   # SG1 fix (3): rear only with a free front, else RG1
         if near:
             e = min(near, key=lambda f: dist(pos(f), pt))
             take(uid, e)
@@ -5314,7 +5418,7 @@ class Tactician:
         w = job.get("width") or 20.0
         self.notes[uid] = "holds the narrow street at (%.0f, %.0f), %.0f m wide" % (pt[0], pt[1], w)
         return {"name": "Choke %s" % uid, "units": [uid], "task": "move", "to": list(pt), "shape": "free",
-                "positions": [{"unit": uid, "x": pt[0], "z": pt[1]}], "face": list(job["face"]),
+                "positions": [{"unit": uid, "x": pt[0], "z": pt[1]}], "face": list(CW.choke_face(self, job)),
                 "width": max(12.0, min(40.0, w + 4.0)), "run": dist(pos(u), pt) > 60}
 
     def block_gates(self, st, known, hot):
@@ -5324,7 +5428,8 @@ class Tactician:
         the phalanx at the quiet West gate stood there all battle while the rest of the army fought alone)."""
         now = st["tick"]
         sectors = self.fight_sectors(st)
-        if not sectors:
+        strict = CW.gate_strict(self, st, sectors)   # SG1 fix 08.12. (2): no precaution block once the attack showed
+        if not sectors and not strict:
             self.block_need = {n: "nearest enemy" for n in hot}
             return set(hot)
         c = self.city
@@ -5333,13 +5438,15 @@ class Tactician:
             nm = g["name"]
             gp = tuple(g["pos"])
             why = None
-            ram = sorted(eid for eid, cg in self.carriers.items() if cg.get("gate") == nm)
+            # SG1 fix 08.12. (4): strict = only a ram; a tower whose projected point touched the gate kept the name
+            ram = sorted(eid for eid, cg in self.carriers.items()
+                         if cg.get("gate") == nm and (not strict or cg.get("kind") == "ram"))
             if ram:
                 why = "%s %s heads for it" % (self.carriers[ram[0]].get("kind") or "engine", ram[0])
             if why is None:
                 pts = [s["pt"] for s in sectors if not (s["kind"] == "ram" and s.get("gate") == nm)]
                 foot = [e for e in known if self.foe_is_foot(e) and c.is_inside(e["x"], e["z"]) is not True
-                        and not self.foe_on_wall(e) and dist(pos(e), gp) < SIEGE_GATE_FOOT_M
+                        and not self.foe_on_wall(e) and dist(pos(e), gp) < (CW.SG1_GATE_FOOT_M if strict else SIEGE_GATE_FOOT_M)
                         and all(dist(pos(e), gp) < dist(pos(e), q) for q in pts)]
                 if foot:
                     why = "enemy foot %s comes to the gate (%.0f m)" % (foot[0]["id"], dist(pos(foot[0]), gp))
@@ -5348,6 +5455,8 @@ class Tactician:
                 if b and b.get("health") is not None and b["health"] <= SG.ATT_GATE_OPEN_HEALTH \
                         and any(dist(pos(e), gp) < 150.0 for e in known):
                     why = "gate broken"
+            if why is None and strict:
+                why = CW.gate_burning(self, st, g, now)   # SG1 fix 08.12. (5): health falling (fire, ram) = busy
             if why is None:
                 ins = [e for e in known if self.foe_in(e) and not self.foe_on_wall(e) and dist(pos(e), gp) < SIEGE_GATE_INSIDE_M]
                 if ins:
@@ -5522,6 +5631,8 @@ class Tactician:
             uid = u["id"]
             if uid == rear:
                 continue
+            if CB.CTY1B_ON and CB.keeps(self, st, uid, groups):   # CTY1b: a lent reserve keeps its counter-attack
+                continue
             if self.elevated(u) is True and foes and self.contacts(u, foes):
                 continue                 # in melee on the wall: let it fight (a march order gets it hit in the back)
             r = self.eff_role(u)
@@ -5623,6 +5734,7 @@ class Tactician:
                 continue
             pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "reserve" and uid in st["by_id"]]
             pool = [u for u in pool if fighter(u)]
+            pool = CW.free(self, st, pool, th["dock"])   # SG1 fix: nor up onto the wall
             if not pool and SIEGE_CHOKE_UP:
                 # Z13z7: a passage holder goes up when nobody else is free (owner rule: phalanx on the wall or in the streets)
                 pool = [st["by_id"][uid] for uid, (r, _g) in sr.items() if r == "choke" and uid in st["by_id"]]
@@ -6108,6 +6220,13 @@ class Tactician:
             if r == "general":
                 own = self.own(st)
                 cand = [e for e in cand if self.contacts(e, [a for a in own if a["id"] != uid])]
+            if CB.CTY1B_ON and r == "reserve":   # CTY1b: a reserve the city board lends takes the counter-attack target
+                cand = CB.react(self, st, u, r, cand, inside_foes)
+                rg = CB.reform(self, st, u, cand)   # CTY1c: after the target routed, halt and re-form first
+                if rg:
+                    groups.append(rg)
+                    used.add(uid)
+                    continue
             if cand:
                 e = min(cand, key=lambda f: (-targeted.get(f["id"], 0) if r == "reserve" else 0, dist(pos(f), pos(u))))
                 groups.append({"name": "%s %s" % ({"reserve": "Reserve", "square": "Square", "cav": "Cavalry",
@@ -6526,6 +6645,8 @@ class Tactician:
             used.add(uid)
             return
         spot, why = self.siege_general_spot(st, u, inside_foes, sectors, top)
+        up = GA.step_at(self, st, u, foes, GA.ring_keep(self.city.plaza, inside=self.city.is_inside))   # GA3s
+        spot, why = (up, "GA3s: steps up for rally or inspire") if up else (spot, why)
         groups.append({"name": "General %s" % uid, "units": [uid], "task": "move", "to": list(spot),
                        "shape": "free", "positions": [{"unit": uid, "x": spot[0], "z": spot[1]}],
                        "run": dist(pos(u), spot) > 40})
@@ -7361,7 +7482,10 @@ class Tactician:
     def hand_to_game(self, st, u, j, why):
         """Z13z11b/e: hand a ship to the game AI (planner defend at the land point, else plain release)."""
         uid, now, land = u["id"], st["tick"], j["land"]
-        if self.cap("planner"):
+        if LND.LND1_OWN_ON:   # LND1 fix 08.12. (3): no release (it pulls the army), TWAI lands the ship itself (dismount)
+            return LND.own_start(self, st, u, j, why)
+        planner = self.cap("planner") and LND.LND1_PLANNER_ON   # owner 09.12.: the planner takes the whole army
+        if planner:
             line = "o=%s,defend,%.1f,%.1f,%.0f" % (uid, land[0], land[1], SHIP_DEFEND_R)
             how = "the game AI planner (defend the beach at (%.0f, %.0f))" % land
         else:
@@ -7370,7 +7494,8 @@ class Tactician:
         self.extra_lines.append(line)
         self.line_pass.add(line)
         self.hands_off.add(uid)
-        j.update(stage="game", t=now, pg=pos(u), how="planner" if self.cap("planner") else "release")
+        j.update(stage="game", t=now, pg=pos(u), how="planner" if planner else "release")
+        self.resend_at = now + 1   # E503R drift fix 09.12.: the executor sends every land unit's order again next tick
         if getattr(self, "ship_known", None) is None:
             self.ship_known = {x["id"] for x in st["units"] if x["side"] == "A"}
         self.log("Siege: ship %s %s: handed to %s, which steers it and lands the troops; TWAI gives it no order "
@@ -7401,7 +7526,7 @@ class Tactician:
             if j is None:
                 if u["kind"] != "ship":
                     continue
-                bt = self.beach_target(u)
+                bt = (LND.city_target(self, st, u) if LND.LND1_CITY_ON else None) or self.beach_target(u)   # owner 09.12.
                 if bt is None:
                     self.ship_hand[uid] = {"stage": "done", "t": now}
                     self.log("Siege: ship %s finds no beach landing line, stays with the game AI" % uid)
@@ -7428,8 +7553,12 @@ class Tactician:
                 if now - j["chk"] >= SHIP_SAIL_STILL_S:
                     still = dist(pos(u), j["pc"]) < 10.0
                     j["chk"], j["pc"] = now, pos(u)
-                why = None
-                if d <= SHIP_ARRIVE_M:
+                why = LND.sail_watch(self, st, u, j, d) if LND.LND1_SAIL_ON else None   # LND1 fix 08.12. (10)
+                if why == "":
+                    continue   # LND1 fix 08.12. (10): it sailed again (stood still, sails away) or sails its back leg
+                if why:
+                    pass       # LND1 fix 08.12. (10): it stands still near its water point: hand it over now
+                elif d <= SHIP_ARRIVE_M:
                     why = "is in front of the beach (%.0f m from the point)" % d
                 elif now - j["t"] >= SHIP_SAIL_MAX_S:
                     why = "did not get there in %d s (%.0f m left)" % (SHIP_SAIL_MAX_S, d)
@@ -7446,7 +7575,7 @@ class Tactician:
                             self.log("Siege: ship %s stood still, sails again to (%.0f, %.0f) (try %d)" % (
                                 uid, j["off"][0], j["off"][1], j["n"]))
                     continue
-                if SHIP_SELF_LAND and len(self.ship_self) < SHIP_SELF_N:
+                if SHIP_SELF_LAND and not LND.LND1_OWN_ON and len(self.ship_self) < SHIP_SELF_N:
                     self.ship_self.add(uid)
                     j.update(stage="self", t=now, chk=now, pc=pos(u), n=0)
                     self.log("Siege: ship %s %s: TWAI sails it itself straight onto the beach at (%.0f, %.0f), run, facing the "
@@ -7456,6 +7585,9 @@ class Tactician:
                 else:
                     self.hand_to_game(st, u, j, why)
                     continue
+            if st_ == "self" and LND.LND1_OWN_ON:   # LND1 fix 08.12. (3): the own landing (dismount), no beach run
+                LND.own_step(self, st, u, j)
+                continue
             if st_ == "self":
                 self.notes[uid] = "TWAI sails the ship onto the beach at (%.0f, %.0f) to land the troops" % j["q"]
                 still = None
@@ -7861,6 +7993,8 @@ class Tactician:
             lines.append(self.siege_attack.text(st))
         if STREETNET_ON:   # SN3b: knot names, streets, fights and cavalry routes (siege, settlement with a city model)
             lines += [x for x in (SNN.text(self, st),) if x]
+        if VB.VIL2J_ON and full:   # VIL2j: VILLAGE MAP block (village map known; start, new conversation, VIL2h)
+            lines += VB.lines(self, st)
         ct = self.carriers_text() if (self.siege_def() or self.siege_att()) else None
         if ct:
             lines.append(ct)

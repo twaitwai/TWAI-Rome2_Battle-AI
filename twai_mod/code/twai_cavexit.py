@@ -14,6 +14,9 @@ Rules:
    emergency, twai_arbiter.OWNERS); a live SPG1f claim (SPG1's fall back of a losing rider) owns the rider and CX1
    defers. No F5 counter-charge out of a losing exit. Spears keep SP2's 5 s exit (no copy here); a winning rider
    keeps MCAV1, HC1 and the hammer cycle.
+   F5T1 (twai_ridertable, owner A4b and A): against an as fast or faster enemy rider in contact the losing rider
+   stays unless own free spears on our side are within CX1_CHARGE_M and no help wins together (then out toward
+   them, ESC1's spear target); faster: today's rule.
 2. One exit point (exit_to, used by F5 time/break outs, SR1, GN1, SPG1 and the losing exit): the first exit of a
    rider in contact fixes the point for the episode. The caller's own point is kept when its straight way passes no
    unit (own or enemy, CX1_PAD_M beyond half its width); else CX1_DIRS directions CX1_OUT_M long are sampled: a clear
@@ -218,19 +221,24 @@ def exit_to(tac, st, u, foes, default, now, src):
         if ep is not None and _over(tac, st, u, foes, ep, now):
             m["ep"].pop(uid, None)
             ep = None
+            _mod("twai_ladder").note(tac, uid, "CX1", "exit", now - 1)   # LAD1: the exit episode ended (record only)
         if ep is not None:
             return ep["to"]
         if not _mod("twai_noretreat").touching(u, foes):
             return default
         bl = _blockers(st, u)
-        hit = first_block(_p(u), default, bl) if default is not None else None
-        if default is not None and hit is None:
+        x7 = _mod("twai_exitpoint").rider(tac, st, u, foes, default, now, src, bl)   # ARB7c live: the shared point
+        hit = first_block(_p(u), default, bl) if default is not None and x7 is None else None
+        if x7 is not None:
+            to, why, hit = x7
+        elif default is not None and hit is None:
             to, why = (float(default[0]), float(default[1])), "%s way clear" % src
         else:
             to, h2 = sample(tac, st, u, foes, bl)
             why = ("%s way blocked by %s, " % (src, hit[1]["id"]) if hit else "") + (
                 "clear way" if h2 is None else "least blocked way, %s at %.0f m" % (h2[1]["id"], h2[0]))
         m["ep"][uid] = {"to": to, "t0": now, "src": src}
+        _mod("twai_ladder").note(tac, uid, "CX1", "exit", now + CX1_MAX_S)   # LAD1: plan-time R row (record only)
         if default is None or hit is not None:   # an adopted caller point (clear way) is no new line
             tac.log("CX1: %s exit to (%.0f, %.0f) for %s (%s)" % (uid, to[0], to[1], src, why))
         return to
@@ -303,20 +311,26 @@ def f5_out(tac, st, u, near, foes, own, now):
         m = _mem(tac, now)
         NR, T = _mod("twai_noretreat"), _mod("twai_tactics")
         su = NR.speed(tac, u) or 0.0
-        fast = [e for e in near if T.is_cav(_role(tac, e)) and (NR.speed(tac, e) or 0.0) > su]
+        rr = _mod("twai_ridertable").rider_rule(tac, st, u, near, foes, own, now)   # F5T1: owner A4b and A
+        if rr[0] == "stay":   # an as fast or faster rider in contact, no own spears near or help that wins
+            _say(tac, m, (uid, "stay", rr[2], now // 30), "CX1: %s loses against %s but stays: %s" % (
+                uid, rr[2], rr[1]))
+            return None
+        fast = [e for e in near if rr[0] == "old" and T.is_cav(_role(tac, e)) and (NR.speed(tac, e) or 0.0) > su]
         if fast:   # SPG1's rule (ESC1): no back turned to a faster rider in contact
             _say(tac, m, (uid, "stay", fast[0]["id"], now // 30), "CX1: %s loses against %s but stays: %s is faster "
                  "(%.1f vs %.1f m/s)" % (uid, fast[0]["id"], fast[0]["id"], NR.speed(tac, fast[0]) or 0.0, su))
             return None
         wav = (_mod("twai_spearsongen")._level(tac, uid) or 0) >= getattr(_mod("twai_spearring"), "SR1_WAVER_LEVEL", 4)
-        hp = None if wav else helped(tac, st, u, near, foes, own, now)   # a wavering rider goes out anyway
+        hp = None if wav or rr[0] == "out" else helped(tac, st, u, near, foes, own, now)   # F5T1 out: help judged
         if hp is not None:   # owner 01.12.: help is there or comes and together they win: stays
             _say(tac, m, (uid, "help", tuple(hp[1]), now // 30), "CX1: %s loses against %s but stays: help %s, "
                  "together ratio %.1f" % (uid, ", ".join(e["id"] for e in near), "+".join(hp[1]), hp[0]))
             return None
         RX, ids = _mod("twai_riderexit"), [e["id"] for e in near]   # RX1 (owner 02.12.): a losing rider, melee
         rx = RX.f5_exit(tac, st, u, foes, near, _mod("twai_strikecycle").out_point(   # cavalry too, after a hammer:
-            tac, uid, RX.RX1_OUT_M, _p(u), foes, ids)) if RX.RX1_ON else None   # the way in, else a free way
+            tac, uid, RX.RX1_OUT_M, _p(u), foes, ids)) if RX.RX1_ON and rr[0] != "out" else None   # way in, or free
+        rx = (rr[3], "") if rr[0] == "out" else rx   # F5T1 (owner A2b): own spears near: ESC1's spear target
         to = exit_to(tac, st, u, foes, rx[0] if rx else None, now, "CX1")
         if to is None:   # exit_to failed (logged): F5 as before
             return None
@@ -328,6 +342,7 @@ def f5_out(tac, st, u, near, foes, own, now):
         _say(tac, m, (uid, "lose", ep.get("t0")), "CX1: %s loses against %s (lost %s men in 10 s, they lost %s): out "
              "to (%.0f, %.0f)" % (uid, ", ".join(e["id"] for e in near), mine, theirs, to[0], to[1]))
         face = (sum(e["x"] for e in near) / len(near), sum(e["z"] for e in near) / len(near))
+        _mod("twai_cavbreak").note_exit(tac, uid, ids, now)   # BK2: no straight re-charge after the exit
         return {"why": "losing", "to": (to[0], to[1]), "face": face, "t0": now}
     except Exception as e:  # noqa: BLE001
         _err(tac, e)

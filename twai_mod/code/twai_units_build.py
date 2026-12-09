@@ -214,7 +214,8 @@ BATTLE_TABLES = (
     "unit_ground_type_movement_modifiers", "character_skills", "character_skill_level_to_effects_junctions",
     "character_trait_levels", "trait_level_effects", "ancillaries", "ancillary_to_effects")
 
-BASE_PACKS = ("data.pack", "local_en.pack")     # the game itself, always last (lowest priority)
+BASE_PACKS = ("data.pack", "local_en.pack")     # the game itself, always last (lowest priority); PACK2 fix: default of
+# --base-packs only, twai_autobuild passes the game packs of the PC (data_rome2.pack before data.pack, DLC packs)
 
 # Row Hard: the link ability -> phase is not in any pack (special_ability_to_special_ability_phase_junctions has no
 # hard_* rows); the phases ship_speed_1/2/3 exist and match hard_10/20/30 by their order (10/20/30 strokes).
@@ -229,13 +230,19 @@ def read_used_mods(path):
         return re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', f.read(), re.M)
 
 
+def _game_pack_name(p):
+    """PACK2 fix: a folder name of a game pack in the dump (data.pack, data_rome2.pack, DLC data_*.pack, local_*.pack)."""
+    low = p.lower()
+    return p in BASE_PACKS or low.startswith("local_") or (low.startswith("data") and low[4:5] in (".", "_"))
+
+
 def battle_packs_of_dump(dump):
     """Packs in the dump folder that hold at least one battle table (folder names)."""
     import os
     out = []
     for p in sorted(os.listdir(dump)):
         d = os.path.join(dump, p, "db")
-        if os.path.isdir(d) and p not in BASE_PACKS and p != "data_rome2.pack":
+        if os.path.isdir(d) and not _game_pack_name(p):   # PACK2 fix: DLC data_*.pack are no battle mods
             if any(os.path.isdir(os.path.join(d, t + "_tables")) for t in BATTLE_TABLES):
                 out.append(p)
     return out
@@ -403,6 +410,8 @@ def main(argv=None):
     ap.add_argument("--ammo", default=None, help="Z18d: base twai_ammo.json (units part); proj/shots are rebuilt")
     ap.add_argument("--battle-packs", nargs="*", default=None,
                     help="Z18d: packs with battle tables (default: found in the dump folder)")
+    ap.add_argument("--base-packs", nargs="+", default=None,
+                    help="PACK2 fix: the game packs, highest priority first (default data.pack local_en.pack)")
     ap.add_argument("--out", default=".")
     a = ap.parse_args(argv)
     known = a.battle_packs if a.battle_packs is not None else battle_packs_of_dump(a.dump)
@@ -414,7 +423,7 @@ def main(argv=None):
         pass
     if a.used_mods:
         mods = read_used_mods(a.used_mods)
-        packs = [m for m in mods if m in dumped] + list(BASE_PACKS)
+        packs = [m for m in mods if m in dumped] + list(a.base_packs or BASE_PACKS)
         not_dumped = [m for m in mods if m not in dumped]
         if not_dumped:
             print("WARNING: not in the dump (run twai_packdump.py first): %s" % ", ".join(not_dumped))

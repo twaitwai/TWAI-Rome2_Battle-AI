@@ -8,8 +8,8 @@ Auf Stufe 2 und 3 fragt TWAI Claude nach einem Plan. Die Engine von [Stufe 1](oh
 
 - **Startplan.** Am Anfang schickt TWAI Claude eine Lagebeschreibung. Claude antwortet mit einem Plan: Welche eigene Einheit kämpft gegen welche feindliche, wer begleitet den General, welche Feinde zuerst, wo die Linie steht und welche Haltung gilt. Die Engine nimmt das als Werte in ihre eigenen Entscheidungen.
 - **Prüfungen in der Schlacht.** Claude wird bei wichtigen Anlässen wieder gefragt (Verstärkung, durchbrochene Linie, General fällt oder zieht ab, Feind im Rücken, festgefahrene Phase), sonst höchstens alle paar Minuten.
-- **Stufe 2 (normal)** nutzt das Modell Sonnet mit mittlerem Aufwand und weniger Prüfungen.
-- **Stufe 3 (schwer)** nutzt das Modell Opus mit hohem Aufwand und prüft öfter. Das verbraucht mehr von deinem Abo.
+- **Stufe 2 (advisor)** nutzt das Modell Sonnet mit mittlerem Aufwand und weniger Prüfungen.
+- **Stufe 3 (strategist)** nutzt das Modell Opus mit hohem Aufwand und prüft öfter. Das verbraucht mehr von deinem Abo.
 
 ## Was bei der Engine bleibt
 

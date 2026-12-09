@@ -36,6 +36,7 @@ import time
 import twai_mapfiles as M
 import twai_terrground as TG   # TERR2c: ground, water and fords of the battle tiles (switch TG.TERR2C_ON)
 import twai_terrhints as TH    # HINT1: the game AI hint lines of the battle tiles (switch TH.HINT1_ON)
+import twai_map2 as MP         # MAP2: tile hf detail in the heights, frame search before a drop (MP.MAP2_ON)
 
 TERR2_ON = True          # TERR2a (owner wish: every new switch on)
 ASYNC = True             # load in a background thread (tests set False)
@@ -226,8 +227,10 @@ def battle_setup(path):
                          and x[0] >= 256), None)
             kind = next((x for x in f if isinstance(x, str) and x.startswith(("land_", "naval", "settlement", "port"))),
                         "")
+            main = next((x for x in f if isinstance(x, str) and x.startswith("level") and "_" in x), None)
             return {"file": os.path.basename(path), "mtime": os.path.getmtime(path), "version": ver,
                     "folder": folder.strip("/").split("/")[-1], "share": pos, "size_m": size, "type": kind,
+                    "main": main,   # VIL2e: main building level and culture (level1_rom_Roman), None without one
                     "direction": f[1] if len(f) > 1 and isinstance(f[1], tuple) and len(f[1]) == 2 else None}
     return None
 
@@ -402,6 +405,9 @@ def choose(game_dir, battle, now=None, resume=None):
                 "half": half}, ""
     if pbt != "land_normal":
         return None, "%s; the defender rule is only for land_normal (type %s)" % (why, pbt or "?")
+    okc, whyc = __import__("twai_campaign").defender_ok(game_dir, now)   # PACK2 fix: grand campaign map only
+    if not okc:
+        return None, "%s; %s" % (why, whyc)
     c = _rule_px(kv, "defender")
     if c is None:
         return None, "%s; no defender position in twai_prebattle.txt" % why
@@ -414,10 +420,16 @@ def load(game_dir, plan):
     key = (game_dir, plan["folder"], round(plan["px"], 3), round(plan["py"], 3), plan["half"])
     if key in _MAPS:
         return _MAPS[key], ""
-    w, why = read_window(game_dir, plan["folder"], plan["px"], plan["py"], plan["half"])
-    if w is None:
-        return None, why
-    tile, frame = build(w[0], w[1], w[2], plan["px"], plan["py"], plan["half"])
+    if MP.MAP2_ON:   # MAP2: LF + the tiles' hf detail, and the raster for the frame search
+        tile, frame, why = MP.build(game_dir, plan, plan["half"], MAP_CELL_M)
+        if tile is None:
+            return None, why
+        w = (None, None, None, tile.map2["pack"])
+    else:
+        w, why = read_window(game_dir, plan["folder"], plan["px"], plan["py"], plan["half"])
+        if w is None:
+            return None, why
+        tile, frame = build(w[0], w[1], w[2], plan["px"], plan["py"], plan["half"])
     tile.terr2 = dict(plan, pack=w[3])
     if TG.TERR2C_ON:   # TERR2c: the tiles' ground on the same grid (tile.terr2c), in the same background load
         TG.attach(game_dir, plan, tile, frame)
@@ -467,6 +479,10 @@ def _update(tac, st):
     d = tac.__dict__.setdefault("terr2", {"state": "new"})
     tick = st.get("tick") or 0
     state = d.get("state", "new")
+    if state == "checked" and (d.get("map2") or {}).get("guess"):   # MAP2: a guessed frame is checked again
+        bt = tac.__dict__.get("tr1")
+        MP.recheck(tac, d, list(bt.live.samples()) if bt is not None else [], tick)
+        return
     if state == "new":
         box = d["box"] = {}
         args = (getattr(tac, "game_dir", None), getattr(tac, "battle", None))
@@ -510,8 +526,8 @@ def _update(tac, st):
         if tick - d["tick"] < CHECK_TICKS:
             return
         bt = tac.__dict__.get("tr1")
-        res = []
-        for x, z, h in (bt.live.samples() if bt is not None else ()):
+        res, smp = [], list(bt.live.samples()) if bt is not None else []
+        for x, z, h in smp:
             m = map_height(d["map"][0], d["map"][1], x, z)
             if m is not None:
                 res.append(m - h)
@@ -519,15 +535,18 @@ def _update(tac, st):
             return
         rms = math.sqrt(sum(r * r for r in res) / len(res))
         p = d["plan"]
-        if rms <= CHECK_RMS_M:
+        lim = MP.CHECK_RMS_M if MP.MAP2_ON else CHECK_RMS_M   # MAP2: with the tile detail a true frame fits to 1 m
+        if rms <= lim:
             d["state"] = "checked"
             _log(tac, "TERR2: map attached (%s, source %s, rms %.1f m on %d live cells)" % (
                 p["folder"], p["source"], rms, len(res)))
+        elif MP.MAP2_ON and MP.rescue(tac, d, smp, tick):   # MAP2: a searched frame as a guess before a drop
+            return
         else:
             d["state"] = "dropped"
             tac.__dict__["tr1_game"] = None
             _log(tac, "TERR2: map dropped (rms %.1f m on %d live cells over %.0f m; %s, source %s): live heights "
-                      "only" % (rms, len(res), CHECK_RMS_M, p["folder"], p["source"]))
+                      "only" % (rms, len(res), lim, p["folder"], p["source"]))
 
 
 class BattleMapSource:

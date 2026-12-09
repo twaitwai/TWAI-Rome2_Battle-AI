@@ -203,6 +203,8 @@ def _cands(tac, st, foes, busy):
         if u["id"] in allb:   # DD1b: a pike or hoplite keeps its place and brace in the line
             never.append(u["id"])
             continue
+        if __import__("twai_bracefirst").exempt(tac, st, u, False, "DD1"):   # ARB7d: a braced unit waits
+            continue
         out.append((u, r, T.is_cav(r) or u.get("kind") == "cav"))
     if never and not state(tac).get("b1b_said"):
         state(tac)["b1b_said"] = True

@@ -4,6 +4,13 @@ Unit checks on a small fake tactician, then the IV3 scenes (twai_scene, the real
 fix taken out on its own: owner flips are counted per unit from the group names (twai_arbiter.owner_of).
 Start: python twai_dev\\tests\\test_twai_fx1.py (re-runs itself with PYTHONHASHSEED=0; about 60 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: the scenes count violations and flips, not the withdraw timing
+__import__("twai_strength").STR1_ON = False   # STR1 07.12.: scene 4 control flip counts were calibrated with the old cost forecast (re-baseline in STR1b)
+# REPLY1 pin 07.12.: CH1 holds the outnumbered hammers A1.2, A1.3 (wing 0.46, 0.12); scene 4 then takes another course
+#   (67 vs 60 flips: CH1 wait / SV1 escape of the held riders and the general's chain; Hammer / CH1 flips 4 to 0)
+# REPLY1b 07.12.: CH1 holds out of SV1's ring: 57 flips (CH1 / SV1 pairs 7 to 4) but active 19 vs 18, and the course
+#   change drops the controls' FX1 situations (checks 15, 16, 18, 20 red); pin kept (scene 4 with REPLY1: test_twai_reply1b)
+__import__("twai_reply").REPLY1_ON = False
 import collections
 import json
 import os
@@ -25,12 +32,44 @@ import twai_cavexit as CXP, twai_genrear as G3P  # noqa: E401,E402
 # GEN3 relief strikes remove the A1.4 / A1.7 flips, CX1 lets the losing A1.2 out, which in the ADV45-off control
 # shows the old SV1 / Hammer flip); FX1 is checked on the scenes as before
 CXP.CX1_ON = G3P.GEN3R_ON = False
+import twai_exitpoint as EPP  # noqa: E402
+EPP.ARB7C_MODE = "off"   # pin 04.12. (ARB7c): the shared exit point changes the general's escapes in scene 4
 MSH.MSH1_ON = False   # MSH1 (01.12.) changes the missile walks of scene 4; FX1's numbers are measured without it
 import twai_riderexit as RXP  # noqa: E402
 RXP.RX1_ON = False   # RX1 (01.12.) changes the rider exits of scene 4 (FX1 56 vs 53 flips, no fix 65 vs 94); pinned off
 import twai_pikefront as PFP  # noqa: E402
 PFP.PIKE1_SIDE_KEEP_ON = False   # PIKE1 fix 02.12. (kept side, arc push) changes scene 4's rider ways (check 16: 7 vs 13,
 #                                 check 20: 20 / 69); FX1's numbers are measured without it, pinned off
+import twai_ridehold as CPP  # noqa: E402
+CPP.CPP1_WING_ON = False   # CPP1 fix 05.12. (wing hysteresis): at tick 124 the general keeps his ride-ahead point
+#   instead of a 60 m wing jump on a 2 m sighting change; scene 4 then takes another course (FX1 70 vs 53 flips, all
+#   extra flips from tick 157 on, after the sweep ended at 136; no fix 2 control 61 vs 78 with General / General
+#   evades 7 vs 13, FX1 stays 4); FX1's numbers are measured without it, pinned off (hold and guards stay on)
+import twai_genstrike as H5P  # noqa: E402
+H5P.H5_WAY_ON = H5P.H5_FC_ON = False   # H5 fixes 09.12. (clear way, forecast check) change the general's rear strikes in
+#   scene 4 (check 20: 20 / 87 flips); FX1's numbers are measured without them, pinned off
+import twai_hammercharge as HCP  # noqa: E402
+import twai_hammercommit as HCCP  # noqa: E402
+HCP.HC_MELEE_M = 40.0   # HC1 owner 05.12. (60 m): the hammer rider A1.2 switches to melee at 48 m on E1.2, scene 4
+#   then takes another course from tick 124 (FX1 19 vs 15 active, 65 vs 53 flips: the extra flips are the general's
+#   GE3, GN1, GEN3 and escape chain and A1.3's CH1, CS1, SU1, F5 jobs; no fix 2 control General / General evades 1 vs
+#   12, the box scene has no rider threat: (5, 0) with the skip out); FX1's numbers are measured at 40 m, pinned
+HCCP.HC1C_ON = False   # HC1c fix 05.12. (contact attack): only the ADV45 off control moves (23 / 95 vs 18 / 68:
+#   A1.2 attacks E1.2 at 6 m, the course splits at tick 78, later a GE3 / escape ping-pong of the general); defaults 15 / 53 unchanged,
+#   scenes 1 and 6 better (13 vs 15, 5 vs 7 active); pinned off (HC1C_SHOCK_ON changes nothing here)
+import twai_genplus as GN1FP  # noqa: E402
+GN1FP.GN1F_ON = False   # GN1f fix 06.12. (straight in on a pinned target): defaults unchanged (15 / 53), only the
+#   controls move (no fix 25 / 78, ADV45 off 20 / 66, fix 4 scene 7 vs 8): the general's strikes in scene 4 hit earlier; pinned off
+import twai_forecast as PT1BP  # noqa: E402
+PT1BP.PT1B_ON = False   # PT1b fix 06.12. (forecast counts only real helpers): defaults unchanged (15 / 53), the no fix
+#   controls calm down (no fix 24 / 70 vs 26 / 94, fix 4 scene 4 vs 4), so the margins measured without it shrink; pinned off
+import twai_linebook as CMD6DP  # noqa: E402
+CMD6DP.CMD6D_ON = False   # CMD6d 06.12. (the line 1 book binds the writers): defaults unchanged (15 / 53), only the ADV45 off
+#   control moves (19 / 76 vs 18 / 68); pinned off
+import twai_arb5b as ARB5BP  # noqa: E402
+ARB5BP.ARB5B_ON = False   # ARB5b 06.12. (special tasks and rescues live, goal rank): defaults unchanged (15 / 53, no fix
+#   26 / 94), only the ADV45 off control moves (24 / 90 vs 18 / 68); pinned off
+__import__("twai_missiletype").MTY1_ON = False   # MTY1 07.12. (missile type targets): only the ADV45 off control moves (20 / 69 vs 18 / 68)
 
 fails = []
 N = [0]

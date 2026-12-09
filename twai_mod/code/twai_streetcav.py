@@ -6,8 +6,15 @@ phalanx". Old rule (twai_tactics.siege_step): siege cavalry never attacks spears
 Rules: a pinned spear or pike is a target only from behind or the flank; a free spear is never charged and its street is
 never ridden; streets with enemy cavalry are not ridden; a free enemy cavalry unit within SC_CATCH_M ends the ride.
 Hook: twai_tactics.Tactician.siege_finish, switch twai_tactics.STREETCAV_ON. No import of twai_tactics (no cycle).
-plan_route(tac, st, u, t, pinner=None) is the planner SN3b (Claude street-net text and via directives) can reuse."""
+plan_route(tac, st, u, t, pinner=None) is the planner SN3b (Claude street-net text and via directives) can reuse.
+Fix 07.12. (battle A 20261207_011840, A1.2 54 order changes, ARB0b "move (110, 215), move (95, 35)" every 10 s): a
+lurking rider (SN5a) whose retry found no route got no group on that one tick, so the old order ("Cavalry wait at the
+square") went out, then the lurk hold again; now it keeps its lurk hold on that tick too (switch SC_LURK_KEEP_ON).
+SN3a fix 09.12. (owner decision 09.12.): also in the village defence (switch SN3A_VIL_ON, hook twai_vilcity.finish):
+riders inside the village or at a gap ride its street net into the rear of enemy foot our foot pins; a rider without a
+route keeps its VIL1 order. SN3c's endgame general ride stays off there (VIL4h (d) and VIL5 own the general's hammer)."""
 import math
+import sys
 
 import twai_cavdefence as CD   # SN5a: fall back reset, SN4b approach and lurk (switch CD.CD_ON)
 import twai_cavroute as CR
@@ -35,6 +42,8 @@ SC_TIRED = 4.0               # fatigue level (twai_fatigue 0..5) from which a un
 SC_TIRED_RIDE = 5.0          # fatigue level that ends a ride already under way (game test 110005: 4.0 ended every ride)
 SC_RETRY_S = 30              # after an aborted or ended ride no new ride for this long
 SC_REPLAN_S = 5              # an idle rider looks for a route this often
+SC_LURK_KEEP_ON = True       # fix 07.12. (battle A): a lurking rider with no route keeps its lurk hold (no 1-tick flip)
+SN3A_VIL_ON = True           # SN3a fix 09.12.: street cavalry in the village defence too (hook twai_vilcity.finish)
 SC_TRY_N = 4                 # targets tried per rider and plan
 RIDER_ROLES = ("shock_cav", "melee_cav", "missile_cav")   # roles of the unit json (no general, chariot, elephant)
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
@@ -222,7 +231,9 @@ def targets(tac, st, own):
         share = lambda x: x["men"] / float(max(1, x["men"], tac.init_men.get(x["id"], 0)))
         out.append((rank, share(p) - share(e), e, p))
     out.sort(key=lambda x: (x[0], x[1], x[2]["id"]))
-    return [(e, p) for _r, _s, e, p in out]
+    tg = [(e, p) for _r, _s, e, p in out]
+    cb = sys.modules.get("twai_citycounter")   # CTY1b: the city board's counter-attack target first (lazy, no cycle)
+    return cb.prefer(tac, st, tg) if cb is not None and cb.CTY1B_ON else tg
 
 
 def _move(uid, p):   # a free move (one street stretch per order, as twai_route.Walker)
@@ -302,6 +313,9 @@ def _step(tac, st):
             if why and m["why"].get(uid) != why:
                 m["why"][uid] = why
                 tac.log("Street cav: %s no route (%s)" % (uid, why))
+            g = CD.lurk(tac, st, m, u) if SC_LURK_KEEP_ON else None   # fix 07.12.: a lurk holds on (no old order)
+            if g is not None:
+                mine[uid] = g
             continue
         m["why"].pop(uid, None)
         taken.add(e["id"])
@@ -314,6 +328,8 @@ def _step(tac, st):
         g = _rider(tac, st, m, u, r, own, foes_in)
         if g is not None:
             mine[uid] = g
+    if sys.modules.get("twai_vilcity") and sys.modules["twai_vilcity"].inside(tac):
+        return mine   # SN3a fix 09.12.: in a village VIL4h (d) and VIL5 own the general's endgame hammer
     return SC2.endgame(tac, st, m, own, foes_in, mine)   # SN3c: endgame general
 
 

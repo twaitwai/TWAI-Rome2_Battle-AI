@@ -35,6 +35,8 @@ T.SD.SD1_ON = False  # SD1 (owner 19.11. W1/W2) forbids the sallies checked here
 
 GAME = __import__("twai_paths").game_dir()   # TWAI_GAME, config.json or Steam auto-detect
 import twai_paths as P
+import twai_citywall2 as CW  # noqa: E402
+CW.SG1_GATE_ON = False   # owner 08.12.: the scenes were built with the precaution gate blocks (SG1 fix 08.12. (3) pinned off)
 KARTEN = P.data_path(GAME, "twai_karten")   # data folder <game>\twai\data if it exists, else the game folder
 MAPS = P.data_path(GAME, "twai_maps")
 BRUND = ("settlement_greek_ports/greek_port_a", "small")

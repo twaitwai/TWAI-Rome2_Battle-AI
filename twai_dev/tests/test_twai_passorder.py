@@ -112,6 +112,20 @@ mt = step.first("ARB.meter")
 late = [step.last(n) for n in ("LD.settle", "FS.apply", "SF.apply", "PAD.mark", "SV.apply", "SWT.apply", "SK.apply")]
 check("B7 ARB0 meter after the last group writers (CMD6b, VIS1e, VIS1c, PA2; FX3)", mt is not None and None not in late
       and all(p < mt for p in late), (mt, late))
+ab, ar = step.first("ABLL.late"), step.first("round", False, "/ 5.0")
+check("B8 ABL1 ability block after the ARB0 meter (resolver slot between) and before the rounding",
+      None not in (mt, ab, ar) and mt < ab < ar and before(step, c("ABLL.early"), c("SWT.apply"))[0], (mt, ab, ar))
+fin, afin = Src(T.Tactician.siege_finish), Src(T.Tactician.siege_attack_finish)
+ls, ss = step.first("LT.siege_attack"), step.first("self.siege_attack_finish")
+ok1, i1 = before(fin, c("self.siege_step"), c("LT.siege_defence"))
+ok2, i2 = before(fin, c("LT.siege_defence"), c("SNN.keep"))
+check("B9 LATE1s: siege attack entry right before the siege attack return; defence entry after siege_step, before SN3b",
+      None not in (ls, ss) and ls < ss and ok1 and ok2, (ls, ss, i1, i2))
+ok1, i1 = before(fin, c("SC.groups"), c("SX.groups"))
+ok2, i2 = before(fin, c("SX.groups"), c("RG.groups"))
+ok3, i3 = before(afin, c("self.siege_attack.step"), c("SX.groups"))
+check("B10 SX1 after the SN3a SC.groups call (before RG1) and after SiegeAttack.step in the siege attack",
+      ok1 and ok2 and ok3, (i1, i2, i3))
 
 print("--- C. 'last writer' comments against the real order")
 WRITER = re.compile(r"^\s*(\w+)\.apply\(self, st, groups")

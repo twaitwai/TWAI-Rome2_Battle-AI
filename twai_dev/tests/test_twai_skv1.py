@@ -13,6 +13,10 @@ import twai_arbiter as ARB
 import twai_bindsafe as SKV
 import twai_skirmbind as SKB
 import twai_tactics as T
+import twai_propose as PRO  # noqa: E402
+PRO.ARB5_MODE = "shadow"   # pin 05.12. (GOLIVE1): live, ARB3's melee claim (reflex) beats the run back while the
+# binder touches the slinger (may_leave: no relief, not faster); SKV1 then ends its run "taken by melee" (2b to 2f,
+# 3a). Owner question in Nachtrag_GOLIVE1.
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

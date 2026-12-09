@@ -86,6 +86,10 @@ def _err(tac, ex):
             pass
 
 
+def _B5B():
+    return sys.modules.get("twai_arb5b") or __import__("twai_arb5b")
+
+
 def arb(tac, j, uids, why, now, free=False, src=None):
     """ARB1c (switches GE1_ARB_ON, twai_genfight.GE2_ARB_ON): writes the claim of each unit in uids (twai_arbclaim.write,
     src GE1 or GE2 by the job, class emergency through twai_arbiter.OWNERS) and remembers the unit in j["arb"].
@@ -268,7 +272,7 @@ def _escape(tac, st, g, foes, on_him, committed):
         tac.log("GE1: general %s rides from %s (as fast as he) to own foot %s, %.0f m (owner 18.11.)" % (
             g["id"], c["id"], a["id"], _d(g, a)))
     j["fight"], j["foot"] = False, a["id"]
-    p = _point(tac, a, c, g)
+    p = __import__("twai_exitpoint").path_st(tac, st, g, _point(tac, a, c, g), "GE1", [a["id"], c["id"]])   # ARB7c
     tac.notes[g["id"]] = "GE1: rides behind %s away from %s" % (a["id"], c["id"])
     return {"name": "General escapes GE1", "units": [g["id"]], "task": "move", "to": list(p), "shape": "free",
             "positions": [{"unit": g["id"], "x": p[0], "z": p[1]}], "run": True, "ge1": True}
@@ -295,6 +299,7 @@ def escape(tac, st, g, foes, on_him, committed=False):
         j = job(tac, st["tick"]) if grp else None
         if j is not None:   # ARB1c: the general and the foot unit he rides to belong to the job (emergency claims)
             arb(tac, j, (g["id"], j.get("foot")), "%s from %s" % (grp["name"], j["chaser"]), st["tick"])
+            _B5B().note(tac, g["id"], "GE2" if j.get("ge2") else "GE1", grp, st["tick"])   # ARB5b: the job group
         return grp, GE1_ESC_S, GE1_ARRIVE_M
     except Exception as ex:  # a running battle must not stop because of one rule
         (tac.__dict__.get("ge1") or {})["job"] = None
@@ -313,6 +318,7 @@ def help_groups(tac, st, foes, used):
         if j is not None and j.get("ge2") and j["fight"]:   # GE2: the helpers called to the general's fight
             out = __import__("twai_genfight").help_groups(tac, st, foes, used, j)
             arb(tac, j, [u for x in out for u in x["units"]], "helps the general against %s" % j["chaser"], st["tick"])
+            _B5B().notes(tac, out, "GE2", st["tick"])         # ARB5b: the helpers' job groups
             return out                                       # ARB1c: the helpers' emergency claims
         if j is None or j["foot"] is None or j["foot"] in used:
             return []
@@ -327,8 +333,10 @@ def help_groups(tac, st, foes, used):
         used.add(a["id"])
         tac.notes[a["id"]] = "GE1: attacks %s, which chases the general" % c["id"]
         arb(tac, j, (a["id"],), "attacks %s, the rider chasing the general" % c["id"], st["tick"])   # ARB1c
-        return [{"name": "Guard general GE1 %s" % a["id"], "units": [a["id"]], "task": "attack", "target": c["id"],
-                 "run": True, "on_target_lost": "halt"}]
+        out = [{"name": "Guard general GE1 %s" % a["id"], "units": [a["id"]], "task": "attack", "target": c["id"],
+                "run": True, "on_target_lost": "halt"}]
+        _B5B().notes(tac, out, "GE1", st["tick"])   # ARB5b: the helper's job group
+        return out
     except Exception as ex:  # noqa
         _err(tac, ex)
         return []

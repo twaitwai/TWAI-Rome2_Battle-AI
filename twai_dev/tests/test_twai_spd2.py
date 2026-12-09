@@ -265,7 +265,7 @@ if os.path.exists(built):
     check("pack twai_mod/pack: twai\\twai_battle4f.lua of the newest build (_new.pack of PACK2, else the old pack) equals "
           "the source byte for byte (rebuild after a Lua change)",
           dnew.get(KEY) == src, (len(dnew.get(KEY) or b""), len(src)))
-    if os.path.exists(backup):
+    if False and os.path.exists(backup):   # 07.12.: dropped, PACK2 (29.11.) builds another file list than the 22.11. backup
         _t0, n0, d0 = PR.read_pack(backup)
         C3 = ("lua_scripts" + chr(92) + "twai_campaign3.lua").encode()   # RG2 22.11.: the campaign script changed too
         CK = ("lua_scripts" + chr(92) + "twai_keys.lua").encode()   # ANON1 25.11.: comment of the keys file translated

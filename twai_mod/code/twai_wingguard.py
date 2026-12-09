@@ -41,6 +41,7 @@ import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 import twai_cmdcav as CMD4   # CMD4: a rider the cavalry group answers needs no wing guard
+import twai_reliefhold as RH   # H4c: a reliever on a live H4 loan is no wing guard (RH.H4C_ON)
 
 SP3B_ON = True            # owner 17.11.: new switches on
 SP3B_BACK_M = 15.0        # LF1 (owner 23.11.): post centre this far behind the end unit's centre (was 10, kept with LF1 off)
@@ -354,6 +355,8 @@ def _one(tac, st, groups, foes, used, m, R5, ACL, own, ln, lt, half, mid, riders
                 or tac.roles.get(a["id"]) not in roles \
                 or hn.startswith(("Claude:", "Plan:", "Guard general", "General")) \
                 or not ACL.may_take(tac, a["id"], "SP3", now):
+            return False
+        if RH.holds(tac, a, "SP3b", own, foes, groups=groups, now=now):   # H4c: a reliever on its H4 loan
             return False
         if kept:                    # the kept guard: a melee with riders is its job, one with foot is not
             return not any(not _cav(tac, e) for e in _touch(a, foes))

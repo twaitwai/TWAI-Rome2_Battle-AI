@@ -32,7 +32,7 @@ ARB1_STALE_S = 5    # a claim without its own end (until None) is gone this long
 # class -> (priority, hold seconds). None: until released or until the caller's own time (take(until=...)).
 CLASSES = {
     "exit": (100, None),       # enforced exit: withdraw, rout, hopeless (WF1, DG1, GU1, RW1): until free
-    "melee": (95, None),       # melee lock (NR1): reserved for ARB3, not used by ARB1
+    "melee": (95, None),       # melee lock: ARB3 (twai_meleeclaim), held beside the ARB1 claim, checked by may_take
     "emergency": (90, 10),     # about to break, general in danger, wrapped unit (H1 level 4, GE1, GE2, SU1)
     "directive": (80, None),   # Claude directive: its own time
     "task": (70, None),        # plan task (PT1): task time
@@ -45,7 +45,7 @@ CLASSES = {
 }
 OTHER = (0, 0)              # unknown writer ("other" in ARB0): lowest, no hold
 _SRC_CLS = {}               # module name -> class, first entry of OWNERS wins
-for _pre, _own, _cls in OWNERS:
+for _pre, _own, _cls, *_lv in OWNERS:   # ARB5: a level column follows
     _SRC_CLS.setdefault(_own, _cls)
 
 
@@ -70,8 +70,14 @@ def active(tac):
     return bool(ARB1_ON) and field(tac)
 
 
+def _MC():
+    return sys.modules.get("twai_meleeclaim") or __import__("twai_meleeclaim")
+
+
 def registry(tac):
-    """tac.arb (created on first use)."""
+    """tac.arb (created on first use). ARB3 on: a view of the claims in tac._prop (twai_meleeclaim.registry)."""
+    if _MC().ARB3_ON:
+        return _MC().registry(tac)
     d = tac.__dict__.get("arb")
     if d is None:
         d = tac.__dict__["arb"] = {}
@@ -131,18 +137,21 @@ def _left(c, now):
     return "%d s left" % max(0, int(round(c["until"] - now)))
 
 
-def may_take(tac, uid, src_or_class, now, log=False):
-    """True when the writer may give uid a new group now (see module text). Never raises (on an error: True,
-    the module decides as before)."""
+def may_take(tac, uid, src_or_class, now, log=False, job=None):
+    """True when the writer may give uid a new group now (see module text). job (a group or an order, optional):
+    ARB3 lets an emergency take a unit held in melee only for a job that keeps it there. Never raises (on an error:
+    True, the module decides as before)."""
     try:
         if not active(tac):
             return True
         _lazy(tac, now)
+        cls, prio, _hold = cls_of(src_or_class)
+        src = src_of(src_or_class)
+        if _MC().veto(tac, uid, cls, src, now, job):   # ARB3: held foot in melee (twai_meleeclaim)
+            return False
         c = claim_of(tac, uid, now)
         if c is None:
             return True
-        cls, prio, _hold = cls_of(src_or_class)
-        src = src_of(src_or_class)
         if c.get("src") == src or cls == "exit":
             return True
         if cls == "emergency" and c.get("cls") != "exit":
@@ -173,6 +182,10 @@ def write(tac, uid, src_or_class, why, now, until=None):
     src = src_of(src_or_class)
     old = registry(tac).get(uid)
     since = old["since"] if old and old.get("src") == src and _live(old, now) else now
+    try:   # ARB7b live: the commitment hold replaces the hold column for held classes (twai_commit.claim_hold)
+        hold = (sys.modules.get("twai_commit") or __import__("twai_commit")).claim_hold(tac, cls, src, hold)
+    except Exception:   # noqa: BLE001
+        pass
     if until is None and hold is not None:
         until = now + hold
     c = {"src": src, "cls": cls, "prio": prio, "why": why or "", "since": since, "until": until, "seen": now}
@@ -198,6 +211,8 @@ def take(tac, groups, uid, new_group, src, why, now, until=None):
             new_group = next((g for g in groups if g.get("name") == new_group), None)
         if not isinstance(new_group, dict):
             return None
+        if active(tac) and _MC().veto(tac, uid, cls_of(src)[0], src_of(src), now, new_group):
+            return None   # ARB3: an emergency does not move a unit held in melee out of it
         for i in range(len(groups) - 1, -1, -1):
             g = groups[i]
             if g is new_group or uid not in (g.get("units") or []):

@@ -25,6 +25,9 @@ def check(name, ok, info=""):
 
 import twai_paths as P    # noqa: E402
 import twai_tactics as T  # noqa: E402
+T.LND.LND1_PLANNER_ON = True   # pin 09.12.: this test is about the game AI planner defend line (default off since 09.12.)
+T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
+T.LND.LND1_ROUTE_ON = False   # pin LND1 fix 08.12. (12): the ship scenes are straight-line ones; the sea routes are test_twai_lnd1l.py
 
 GAME = __import__("twai_paths").game_dir()   # TWAI_GAME, config.json or Steam auto-detect
 KARTEN = P.data_path(GAME, "twai_karten")

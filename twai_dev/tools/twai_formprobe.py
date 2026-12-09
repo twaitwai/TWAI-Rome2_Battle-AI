@@ -70,8 +70,8 @@ STEPS_DE = r"""FORM1 Spieltest G-FORM1: Formation aus dem Spielspeicher finden
 4. Wenn du magst: eine eigene Einheit mit Schildwall oder Testudo 3 bis 4 Mal ein- und ausschalten,
    mindestens 30 Sekunden Abstand, und jedes Mal die PC-Uhrzeit (Stunde:Minute:Sekunde) notieren.
 5. Nach der Schlacht TWAI beenden. Vor dem Auswerten TWAI nicht neu starten.
-6. Auswerten (neuester Ordner in twai_dev\sitzungen, deine Uhrzeiten als --mark):
-   python twai_dev\tools\twai_formprobe.py twai_dev\sitzungen\<Ordner> --mark 21:14:05 --mark 21:15:10
+6. Auswerten (neuester Ordner in twai_dev\sessions, deine Uhrzeiten als --mark):
+   python twai_dev\tools\twai_formprobe.py twai_dev\sessions\<Ordner> --mark 21:14:05 --mark 21:15:10
 7. Probe ausschalten: python twai_dev\tools\twai_formprobe.py off
 8. Die ganze Ausgabe an Claude geben. Claude traegt dann den Platz im Speicher ein."""
 

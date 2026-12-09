@@ -11,6 +11,8 @@ import twai_disengage2 as D2
 import twai_exec as X
 import twai_general2 as G2
 import twai_tactics as T
+import twai_vil5 as V5
+V5.VIL5_ON = False   # VIL5 (07.12.): the 30 s cap became a re-check; E3 pins DG1b's cap of a unit losing men in contact
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

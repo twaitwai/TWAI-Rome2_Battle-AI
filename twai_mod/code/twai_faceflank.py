@@ -19,6 +19,7 @@ job: FA1 only turns the holder in place, so it takes no unit and writes no claim
 import math
 import sys
 
+import twai_strength as STR1M   # STR1 fix 09.12.: strength ratio from stats with the global switch
 import twai_fatigue as FAT
 import twai_spearguard as SPG
 import twai_faceline as FLN   # FA2: holders of face groups are FA1 candidates too (switch FLN.FA2_ON)
@@ -125,6 +126,10 @@ def _share(u, d):
 
 def strength(tac, e, u):
     """Enemy against own unit: sqrt of cost x men share (json cost), clamped 0.6 .. 1.6; 1.0 without data."""
+    pw = getattr(tac, "power", None)   # STR1 fix 09.12.: test stubs (arb2, fa1, fa2) have no power: old cost path
+    if STR1M.STR1_ON and STR1M.STR1_GLOBAL_ON and pw is not None:
+        ce, cu = pw(e), pw(u)
+        return max(0.6, min(1.6, math.sqrt(ce / cu))) if ce > 0 and cu > 0 else 1.0
     de, du = _db(tac, e), _db(tac, u)
     ce, cu = (de.get("cost") or 0) * _share(e, de), (du.get("cost") or 0) * _share(u, du)
     if ce <= 0 or cu <= 0:
@@ -302,6 +307,7 @@ def apply(tac, st, groups, foes):
             a = bearing(_p(u), _p(e))
             if a is not None:
                 out[uid] = (a, e["id"])
+                __import__("twai_ladder").note(tac, uid, "FA1", "face", now)   # LAD1: plan-time R row (record only)
     mem["prev"] = {e["id"]: (now, e["x"], e["z"]) for e in foes}
     mem["tick"] = now
     return out

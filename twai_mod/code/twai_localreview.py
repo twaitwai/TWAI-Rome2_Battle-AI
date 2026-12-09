@@ -16,6 +16,10 @@ Parts:
                         C0r triggers at easy, tac.want_claude, tac.asked, situation, review, a GN1 forecast check for
                         rider fights against riders and GN2 for the general, tac.set_plan (only when the answer has
                         directives), PTC.answered, log, plans log record.
+LR1b (game test 06.12.: A1.4 rear charge on E1.2 with both ways round blocked, then 93 s on a 60 s directive):
+switch LR1B_ON. situation() adds "lr1b_no_way" [[own, enemy, [blocker ids]]] from FR1's own way check
+(twai_flankround.ways_blocked); side_for gives no side for such a pair, so the rules pick the next reachable unit or
+target. step() ends LR1's own directives at their time (tactics would extend an attack up to 90 s).
 Switch LR1_ON. Only level easy and only plain field battles (twai_localplan.plain_field and its level gate). Never
 raises ("LR1 error: ..." in the log; after LR1_ERR_MAX errors the reviews stop for the battle). No twai_tactics import
 at module level; the free angle check (LV4) imports twai_gangup (F3_MIN_DEG) and with it twai_tactics on first use.
@@ -67,6 +71,7 @@ import time
 import twai_whiteflag as WD   # WD3: LR1 evade moves never become a white flag
 
 LR1_ON = True               # LV2 (owner wish: every new switch on)
+LR1B_ON = True              # LR1b: no side attack where FR1 finds both ways round blocked; directives end at their time
 LR1_ERR_MAX = 3             # errors in one battle before the local reviews stop
 CONTACT_M = 35.0            # engine contact (twai_tactics CONTACT 25 m * 1.4, contacts() and the Outnumbered ask)
 MELEE_M = 25.0              # melee in the briefing (twai_tactics CONTACT)
@@ -251,6 +256,7 @@ class _Review:
         self.back = {uid for uid, reason, _foe in self.ev["broken"] if "unreachable" in reason}
         import twai_sitprofile as SPF   # LV5: the whole battle on scales (None with LV5_ON off: rules as before)
         self.pf = SPF.profile(sit) if SPF.LV5_ON else None
+        self.no_way = {(a, e): by for a, e, by in sit.get("lr1b_no_way") or ()}   # LR1b: FR1 both ways round blocked
 
     # -- facts
     def res(self, a, e):
@@ -357,12 +363,17 @@ class _Review:
         enemy: a free side (riders rear first, foot flank first; riders on spears or pikes only the rear). A free
         enemy: riders rear, foot the flank of pikes and phalanx units, else straight."""
         if not self.bound(e):
-            return True, ("rear" if mounted(u) else "flank" if hard_front(e) else None)
+            how = "rear" if mounted(u) else "flank" if hard_front(e) else None
+            if how is not None and (u["id"], e["id"]) in self.no_way:
+                return False, None   # LR1b: FR1 finds both ways round e blocked for u
+            return True, how
         if mounted(u):
             opts = ("rear",) if spearish(e) else ("rear", "flank")
         else:
             opts = ("flank", "rear")
         how = self.free_side(e, u, opts)
+        if how is not None and (u["id"], e["id"]) in self.no_way:
+            return False, None   # LR1b: FR1 finds both ways round e blocked for u
         return (how is not None), how
 
     # -- answer parts
@@ -662,11 +673,69 @@ def situation(tac, st):
                                  "trend": round(float(ind["trend"]), 1) if ind.get("trend") is not None else None},
                 "opposite": dict(sp.get("opposite") or {}), "escort": sp.get("escort"),
                 "abilities": _abilities(tac, now),
+                "lr1b_no_way": _lr1b_no_way(tac, st, own, foes) if LR1B_ON else [],
                 "routing": {k: [{"id": u["id"], "pos": [round(float(u["x"]), 1), round(float(u["z"]), 1)],
                                  "men": int(u["men"])} for u in st["units"]
                                 if u["side"] == s and u.get("routing") and u["men"] > 0 and u["kind"] != "ship"]
                             for k, s in (("own", "A"), ("his", "E"))}})
     return sit
+
+
+def _lr1b_no_way(tac, st, own, foes):
+    """LR1b: [own id, enemy id, blocker ids] for every pair where FR1 (twai_flankround.ways_blocked, the executor's
+    own both-ways-round test) finds no free way round the enemy block."""
+    import twai_flankround as FR
+    out = []
+    for e in foes:
+        if not FR.kind_db(tac.db, e.get("type")):
+            continue
+        for u in own:
+            by = FR.ways_blocked(tac.db, u, e, st, "rear")
+            if by:
+                out.append([u["id"], e["id"], by])
+    return out
+
+
+def _lr1b_log(cmdr, sit, why, ans):
+    """LR1b: one line per side attack the review would have given without the way check."""
+    nw = {(a, e): by for a, e, by in sit.get("lr1b_no_way") or ()}
+    if not nw:
+        return
+    plain = review(dict(sit, lr1b_no_way=[]), why)
+    now = {d["unit"]: d for d in ans.get("directives") or []}
+    for d in plain.get("directives") or []:
+        by = nw.get((d["unit"], d.get("target")))
+        if not by or not d.get("attack_from"):
+            continue
+        n = now.get(d["unit"])
+        alt = ("now %s" % _dtext(n)) if n else "no directive for %s" % d["unit"]
+        cmdr.log("LR1b: no %s charge for %s on %s (both ways round blocked by %s), %s" % (
+            d["attack_from"], d["unit"], d["target"], ", ".join(by), alt))
+
+
+def _lr1b_end(cmdr, st, s):
+    """LR1b: LR1's own directives (marked "_lr1b") end at their time; tactics would extend an attack while its
+    target fights (up to the start plan's 90 s). The end is the until of the first sight of each directive."""
+    if not LR1B_ON:
+        return
+    try:
+        tac, now = cmdr.tac, st.get("tick") or 0
+        dirs = getattr(tac, "directives", None) or {}
+        ends = s.setdefault("ends", {})
+        for uid in [k for k in ends if k not in dirs]:
+            del ends[uid]
+        for uid, (d, until, _t0) in list(dirs.items()):
+            if not d.get("_lr1b"):
+                continue
+            if uid not in ends or ends[uid][0] is not d:
+                ends[uid] = (d, until)
+            if now > ends[uid][1]:
+                dirs.pop(uid, None)
+                del ends[uid]
+                cmdr.log("LR1b: %s directive %s %s ends at its time (%s s), back to the engine" % (
+                    uid, d.get("action"), d.get("target") or "", d.get("seconds")))
+    except Exception as ex:  # noqa
+        cmdr.log("LR1b error: %s: %s" % (type(ex).__name__, ex))
 
 
 def _abilities(tac, now):
@@ -764,6 +833,7 @@ def step(cmdr, st):
     if not LR1_ON or getattr(cmdr, "level", None) != "easy":
         return False
     s = _state(cmdr)
+    _lr1b_end(cmdr, st, s)   # LR1b: LR1's directives end at their time
     if s["off"]:
         return False
     tac = cmdr.tac
@@ -786,6 +856,9 @@ def step(cmdr, st):
         sit = situation(tac, st)
         ans = _forecast(cmdr, tac, st, review(sit, why))
         answer = json.loads(json.dumps(ans))   # set_plan may change what it gets; the log keeps the answer
+        if LR1B_ON:
+            for d in ans.get("directives") or []:
+                d["_lr1b"] = True   # LR1b: _lr1b_end ends it at its time
         # an empty answer changes nothing: no set_plan (a keep_plan review resets the PT1 opposite and escort locks
         # and raises calm; iv3 scene 4 showed 3 more I7 hits after such a no-op review at t=70)
         warn = WD.local_set_plan(tac, ans, st, "LR1") if ans.get("directives") else []   # WD3: no white flag
@@ -804,6 +877,8 @@ def step(cmdr, st):
             sit = dict(sit, profile=prof)   # the plans log record keeps the raw values
         for d in answer.get("directives") or []:
             cmdr.log("LR1:    " + _dtext(d))
+        if LR1B_ON:
+            _lr1b_log(cmdr, sit, why, answer)
         for w in warn:
             cmdr.log("LR1:    Note: " + w)
         _record(cmdr, st, sit, answer, warn, lp["n"], why)

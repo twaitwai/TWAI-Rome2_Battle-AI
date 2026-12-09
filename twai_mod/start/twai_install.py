@@ -4,6 +4,7 @@ Start: double click "1 Install TWAI.bat" in the TWAI folder, or
        python twai_mod\\start\\twai_install.py [--no-pip] [--no-pack] [--no-maps] [--no-units] [--no-claude] [--no-logo] [--no-bar]
 1. Installs the missing Python packages of twai_mod\\requirements.txt with pip.
 2. Copies TWAI_Claude_Rome2.pack into the game's data folder when it is not there yet (never overwrites a pack).
+   PACK2 fix 08.12.: the pack is built first from this PC's own game files (twai_packlocal.ensure), then copied.
    PNG1: also copies the picture TWAI_Claude_Rome2.png next to it (the mod manager shows it), never overwriting one.
 3. Pulls the map data out of the game packs when it is missing (twai_dev\\tools\\twai_mapdump.py --felder: city maps and
    field battle tiles, about 230 MB, into twai_mod\\data\\twai_karten; the game packs are only read). REL2: --walls
@@ -14,6 +15,9 @@ Start: double click "1 Install TWAI.bat" in the TWAI folder, or
 5. IN3: logo icon for the TWAI folder and, on a yes, a desktop icon (twai_install_logo.py).
 6. Checks everything and prints a list. Exit code = number of missing required parts.
 """
+import datetime
+import glob
+import hashlib
 import importlib
 import os
 import shutil
@@ -24,6 +28,7 @@ import twai_install_claude as CL   # IN2: Claude Code install and login (switch 
 import twai_install_logo as LG     # IN3: logo on the TWAI folder and a desktop icon (switch LG.IN3_ON)
 import twai_install_bar as BR     # INST3: progress bar (switch BR.INST3_ON, off with TWAI_NO_BAR=1 or --no-bar)
 import twai_inst1 as I1            # INST1: game folder from the registry, config.json, Claude optional (switch I1.INST1_ON)
+import twai_packlocal as PL        # PACK2 fix 08.12.: pack built from this PC's game files (switch PL.LOCAL_BUILD_ON)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
@@ -101,17 +106,61 @@ def pack_sources(root=ROOT, mod=MOD):
     return sorted(found, key=os.path.getmtime, reverse=True)
 
 
-def copy_pack(game, sources):
-    """'present', 'copied', 'no game' or 'no source'. Never overwrites a pack that is already in the game."""
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def same_file(a, b):
+    """INST1 fix: equal size and equal SHA-256 (dates do not count)."""
+    return os.path.getsize(a) == os.path.getsize(b) and _sha256(a) == _sha256(b)
+
+
+def copy_pack(game, sources, info=None, stamp=None):
+    """'copied', 'current', 'replaced', 'locked', 'no game' or 'no source'.
+    INST1 fix 09.12.: a pack in data that differs from the shipped one (size or SHA-256) is replaced under the same name.
+    The old file is moved to data\\<pack>.bak_<stamp> first (one backup only). A locked file (game running) gives
+    'locked' and nothing changes. info['backup'] gets the backup path."""
     if not game or not os.path.isdir(os.path.join(game, "data")):
         return "no game"
-    dst = os.path.join(game, "data", PACK)
-    if os.path.isfile(dst):
-        return "present"
     if not sources:
         return "no source"
-    shutil.copy2(sources[0], dst)
-    return "copied"
+    dst = os.path.join(game, "data", PACK)
+    if not os.path.isfile(dst):
+        shutil.copy2(sources[0], dst)
+        return "copied"
+    if same_file(sources[0], dst):
+        return "current"
+    stamp = stamp or datetime.date.today().strftime("%Y%m%d")
+    bak = "%s.bak_%s" % (dst, stamp)
+    tmp = dst + ".new"
+    try:
+        shutil.copy2(sources[0], tmp)
+        os.replace(dst, bak)   # fails while Rome 2 holds the file
+    except OSError:
+        if os.path.isfile(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return "locked"
+    try:
+        os.replace(tmp, dst)
+    except OSError:
+        os.replace(bak, dst)   # put the old pack back
+        return "locked"
+    for old in glob.glob(dst + ".bak_*"):   # keep at most one backup (the new one)
+        if os.path.normcase(old) != os.path.normcase(bak):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    if info is not None:
+        info["backup"] = bak
+    return "replaced"
 
 
 def png_sources(root=ROOT, mod=MOD):
@@ -307,9 +356,19 @@ def _run(argv, P):
     P.finish()
     P.start(4)
     if "--no-pack" not in argv:
-        res = copy_pack(game, pack_sources())
+        pinfo = {}
+        if PL.LOCAL_BUILD_ON and PL.PB is not None:   # PACK2 fix 08.12.: built from this PC's own game files
+            res = PL.ensure(game, force=True, say=_say, info=pinfo)
+        else:
+            res = copy_pack(game, pack_sources(), pinfo)
         if res == "copied":
-            _info("Pack copied into %s\\data. Activate it in the mod manager." % game)
+            _info("Pack installed into %s\\data. Activate it in the mod manager." % game)
+        elif res == "replaced":
+            _say("Pack: replaced the old pack in %s\\data with the new one. Backup at %s" % (game, pinfo.get("backup")))
+        elif res == "current":
+            _info("Pack: already current.")
+        elif res == "locked":
+            _say("Pack: could not replace the old pack, the file is in use. Close Rome II and run the installer again.")
         elif res == "no source":
             _say("No copy of %s found next to TWAI (twai_mod\\pack or the TWAI folder)." % PACK)
             _say("Put the pack file into twai_mod\\pack and run this installer again.")

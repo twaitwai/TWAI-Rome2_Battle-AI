@@ -8,6 +8,7 @@ import os
 import tempfile
 
 import twai_genabil as GA
+GA.GA3_ON = False   # GA3 (07.12.) changed the rally/inspire reflex (H1 morale, important units) and the refusal rule; this test pins the Z23 rules
 import twai_tactics as T
 T.GENERAL_ONLY_ROUTING = False   # Z13z6: part 6 checks the step-up spot with the old strike rule (it passed by its timing)
 T.GENERAL_NO_SPEAR_STRIKE = False   # Z13z8 defaults off (old rules checked here)

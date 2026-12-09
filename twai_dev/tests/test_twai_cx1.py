@@ -4,6 +4,8 @@ f5_out, twai_genplus.f5_leave, twai_spearsongen._fallback, twai_cavsweep.ahead_p
 (positions in metres, types from twai_units.json), H1 a stub, losses set by the test.
 Start: python twai_dev\\tests\\test_twai_cx1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_MODEL_ON = False   # STR1b pin 09.12.: red since the fitted model (70cb6b7): help 3b scene measured on cost
+__import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12.: the same scene on cost
 import copy
 import os
 

@@ -10,11 +10,17 @@ instead of leaving to rescue another own unit.
   attack directive is skipped for this tick, the directive stays; siege_step gives the role order, so SN3b has no Claude
   group to keep over the fall back); Tactician.siege_step, react branch of the square role (the enemy drops out of the
   candidates).
-- One log line per episode (mover, rescued unit); an episode ends SB1_CLEAR_S after the last hold. Never raises."""
+- One log line per episode (mover, rescued unit); an episode ends SB1_CLEAR_S after the last hold. Never raises.
+- SB1 fix 09.12. (owner decision 09.12.): also in the village defence (switch SB1_VIL_ON). The village blockades are the
+  VIL1 gap holders, or the VIL4e square entry holders (twai_vilcity roles, RG1's blockades); holds() lends the village
+  model (twai_vilcity.scope); hook: Tactician.directive_groups, attack branch outside the walled siege (Claude's attack
+  directive on a village holder)."""
 import twai_forecast as FC
 import twai_rearguard as RG
+import twai_vilcity as VC   # SB1 fix 09.12.: the village defence
 
 SB1_ON = True                 # switch SB1 (owner 18.11.: new switches default ON)
+SB1_VIL_ON = True             # SB1 fix 09.12.: a village blockade (VIL1 gap or VIL4e entry holder) holds too
 SB1_RATIO = 1.5               # owner 18.11.: enemy power near the blockade >= this x (blockade + rescued unit): it holds
 SB1_NEAR_M = RG.RG_REAR_M     # "near the blockade": RG1's radius of an enemy near a blockade unit (80 m)
 SB1_CLEAR_S = RG.RG_CLEAR_S   # an episode ends this long after the last hold (RG1's episode end, 8 s)
@@ -84,19 +90,20 @@ def holds(tac, st, u, t, foes, why="attack"):
     if not SB1_ON:
         return False
     try:
-        if u is None or t is None or not tac.siege_def():
-            return False
-        group = group_of(tac, st, u)
-        if not group:
-            return False
-        r = rescued(tac, st, u, t)
-        if r is None:
-            return False
-        en, ow = balance(tac, group, r, foes)
-        if not over(en, ow):
-            return False
-        _episode(tac, st, u, r, t, en, ow, why)
-        return True
+        with VC.scope(tac, SB1_VIL_ON, st):   # SB1 fix 09.12.: a village defence lends its model (no-op in a siege)
+            if u is None or t is None or not VC.defends(tac, SB1_VIL_ON):
+                return False
+            group = group_of(tac, st, u)
+            if not group:
+                return False
+            r = rescued(tac, st, u, t)
+            if r is None:
+                return False
+            en, ow = balance(tac, group, r, foes)
+            if not over(en, ow):
+                return False
+            _episode(tac, st, u, r, t, en, ow, why)
+            return True
     except Exception as ex:  # noqa
         try:
             m = _mem(tac)

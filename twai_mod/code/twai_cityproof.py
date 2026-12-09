@@ -25,6 +25,8 @@ walls or gates that comes later applies the held pick then. Campaign data (a fre
 defends) is never touched: PB1 then only picks the model, as before.
 Hooks: twai_prebattle_check.city_fallback (retry at the top, gate before apply_city). Switch CITYPROOF_ON (default
 True). Off: PB1 sets the siege from any fitting pick, as before.
+PB1b second guard (07.12.): with campaign data settlement_unfortified a walled model is refused (switch
+twai_prebattle_check.PB1B_ON).
 """
 import time
 
@@ -95,10 +97,22 @@ def proof(cmd, fit, m, loaded=None, ter=None):
     return ("terrain map of this battle: " + w) if w else None
 
 
+def _village_walled(tac, m):
+    """PB1b (switch twai_prebattle_check.PB1B_ON): True for a walled model m in a settlement_unfortified battle."""
+    import twai_prebattle_check as PC
+    import twai_village as V
+    return (PC.PB1B_ON and getattr(m, "inside", None) is not None
+            and (tac.battle or {}).get("battle_type") in V.VIL1_BATTLE_TYPES)
+
+
 def gate(cmd, fit, m, loaded=None, now=None, ter=None):
     """city_fallback before apply_city: True = apply (campaign data, or proof), False = the pick is held."""
     tac = cmd.tac
     if getattr(tac, "battle", None) is not None:
+        if _village_walled(tac, m):      # PB1b second guard: a walled model contradicts a village battle type
+            _say(cmd, "GT1: city map %s has walls, but the campaign says %s: not set" % (
+                _name(m), tac.battle.get("battle_type")))
+            return False
         return True                      # campaign data: the battle type is known, PB1 only picks the model
     why = proof(cmd, fit, m, loaded, ter)
     if why:

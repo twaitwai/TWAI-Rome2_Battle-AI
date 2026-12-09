@@ -35,6 +35,10 @@ RW_COVER_M = 45.0        # endgame without a target: this far behind the centre 
 RW_COVER_N = 3           # ... of at most this many own units nearest to the general
 RW_MARGIN_M = 50.0       # the cover spot stays this far inside the map
 
+CLAUDE_WD_BAL = 50.0     # owner 08.12.: near our rules, not the same: Claude's withdraw in a field battle needs the own stat
+CLAUDE_WD_LOSS = 30.0    # balance at or below this AND own losses (GU1 own_losses, routing half) at or above this, or
+#                          one of TWAI's own lost rules true (tac.hopeless, verdict lost); else refused, the unit fights on
+
 ACTION = "withdraw"
 HOLD_NOTE = "hold (settlement or city defence): units fight on, nobody leaves the field"
 PROMPT_NOTE = ("LEAVING THE FIELD: a unit leaves the field only with the withdraw action (white flag: directive action "
@@ -64,6 +68,25 @@ def _d(a, b):
 def no_leave(tac):
     """True: the hold profile is active (switch on): nobody leaves the field, the general included."""
     return bool(RETREAT_WD_ON and GU.hold_profile(tac))
+
+
+def claude_wd_refused(tac, st):
+    """Owner 08.12.: refusal text for Claude's withdraw action in a field battle (RW1: Claude's withdraw refused: balance X,
+    losses Y %), None when it may run: not a field profile (settlement, city, naval: unchanged), TWAI's own lost rules
+    true, or balance and losses at the CLAUDE_WD numbers. Never raises (None)."""
+    try:
+        if GU.profile(tac).get("kind") != "field" or getattr(tac, "hopeless", False):
+            return None
+        v = tac.verdict
+        if getattr(v, "lost", False) or getattr(v, "level", None) == "lost":
+            return None
+        ind = v.ind or v.measure(tac, st)
+        bal, loss = ind["balance"], GU.own_losses(ind)
+        if bal <= CLAUDE_WD_BAL and loss >= CLAUDE_WD_LOSS:
+            return None
+        return "RW1: Claude's withdraw refused: balance %.0f, losses %.0f %%" % (bal, loss)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def level(tac):
@@ -128,6 +151,12 @@ def directives(tac, items, st, warn):
         else:
             keep.append(d)
             continue
+        if d.get("action") == ACTION and RETREAT_WD_ON:
+            plaus = claude_wd_refused(tac, st)   # owner 08.12.: plausibility check near TWAI's rules
+            if plaus:
+                warn.append("Directive refused: %s withdraw: not plausible, balance and losses too good" % uid)
+                tac.log(plaus)
+                continue
         no = GC.withdraw_refused(tac, st, u, foes) if d.get("action") == ACTION else None   # GW3: a way to save the general exists, no withdraw
         if no:
             warn.append("Directive refused: %s: %s" % (uid, no))
@@ -200,6 +229,7 @@ def endgame_cover(tac, st, g, foes):
     p, near = cover_spot(tac, st, g, foes)
     if p is None:
         return None
+    p = __import__("twai_exitpoint").path_st(tac, st, g, p, "RW1")   # ARB7c: the shared way to the cover spot
     tac.notes[g["id"]] = "Endgame mode: general stays behind his own line (%s) at (%.0f, %.0f)" % (
         ", ".join(u["id"] for u in near), p[0], p[1])
     return {"name": "General endgame cover", "units": [g["id"]], "task": "move", "to": list(p), "shape": "free",

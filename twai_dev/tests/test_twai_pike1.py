@@ -291,6 +291,8 @@ F_ROLES = {"A1.1": "general", "A1.2": "line1", "A1.3": "line1", "A1.6": "line1",
 
 def missiles(on, phase):
     PF.PIKE1_ON = on
+    MTYP = __import__("twai_missiletype")   # pin 07.12. (MTY1): with MTY1 the archer prefers the javelins E1.5 even
+    keep_mty, MTYP.MTY1_ON = MTYP.MTY1_ON, False   # with PIKE1 off (owner list: bows on skirmishers)
     try:
         us = front_scene()
         st = scene(5, us)
@@ -303,6 +305,7 @@ def missiles(on, phase):
         return next((g.get("target") for g in gs if "A1.7" in g["units"]), None)
     finally:
         PF.PIKE1_ON = True
+        MTYP.MTY1_ON = keep_mty
 
 
 m_off, m_on = missiles(False, "advance"), missiles(True, "advance")

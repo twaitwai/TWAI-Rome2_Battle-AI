@@ -201,7 +201,9 @@ for u in ("A1.9", "A1.10"):
 s0 = hd["South gap"][0]
 outpos[s0] = (gl["South gap"]["pt"][0], gl["South gap"]["pt"][1] - 3)
 outpos["E1.7"] = (gl["South gap"]["pt"][0] + 2, gl["South gap"]["pt"][1] - 22)   # at the South gap, fights our pike
+F.FORT1F_FIGHT_ON = False   # FORT1f: E1.7 stands 22 m outside the gap; this scene pins the old 30 m holder fight
 t.step(scene(12, outpos))
+F.FORT1F_FIGHT_ON = True
 g = by_unit(t)
 check("out: the rider attacks the rear of the enemy at a gap, the javelin rider throws from range",
       g["A1.9"]["task"] == "attack" and g["A1.9"]["target"] == "E1.7" and g["A1.9"].get("attack_from") == "rear"

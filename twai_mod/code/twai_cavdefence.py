@@ -14,12 +14,20 @@ C. Gate (twai_tactics.siege_finish, after SN3a): an attack order of a rider (sho
    CA_SIDE_DEG off its front (a spear also CA_PIN_S s pinned and still). Rider groups lose engage_within_m (the executor
    reflex "defends slot" would charge a spear that walks near). Groups named CD_EXEMPT have their own approach check.
 Hooks: twai_streetcav._step / _rider (B, A), twai_tactics.siege_finish (C). Switch CD_ON (off: as before). B needs
-twai_cavapproach.CA_ON and twai_cavroute.CR_ON."""
+twai_cavapproach.CA_ON and twai_cavroute.CR_ON.
+SN3a fix 09.12. (owner decision 09.12.): the gate C also in the village defence (switch CD_VIL_ON, hook
+twai_vilcity.finish after SN3a and RG1): rider attacks inside the village or at a gap (VIL1 riders, CH1, IR1, CMD4)
+into a front or on free foot become a lurk at a safe knot, as in the city. VIL1's own rider strikes (they passed VIL3's
+force check and VIL5's OS1) and rider-against-rider attacks (VIL3's CMD4 and CH1 decide them in a village) pass."""
+import sys
+
 import twai_cavapproach as CA
 import twai_cavroute as CR
 import twai_streets as STR
 
 CD_ON = True               # switch SN5a (on 16.11. for the owner's game test G-SN5a)
+CD_VIL_ON = True           # SN3a fix 09.12.: the gate C in the village defence too
+CD_VIL_EXEMPT = ("VIL1 ",)  # SN3a fix 09.12.: VIL1 groups (rider strikes after VIL3's force check) pass in a village
 CD_FRONT_M = 120.0         # after a fall back an SN3a target stands this near the new front (passage or square)
 CD_SAFE_M = 60.0           # a lurk knot has no enemy this near
 CD_MISSILE_SPEAR_M = 40.0  # missiles or skirmishers are a target only without an enemy spear this near
@@ -288,6 +296,11 @@ def gate(tac, st, foes, groups, used):
         return groups
 
 
+def _vil(tac):
+    m = sys.modules.get("twai_vilcity")
+    return bool(m and m.inside(tac))
+
+
 def _gate(tac, st, groups):
     SC, by = _sc(), st["by_id"]
     own, en = tac.own(st), enemies(st)
@@ -295,15 +308,16 @@ def _gate(tac, st, groups):
     out, add = [], []
     for g in groups:
         riders = [x for x in g.get("units") or [] if is_rider(tac, by.get(x))]
-        if not riders or str(g.get("name", "")).startswith(CD_EXEMPT):
+        vil = _vil(tac)
+        if not riders or str(g.get("name", "")).startswith(CD_EXEMPT + (CD_VIL_EXEMPT if vil else ())):
             out.append(g)
             continue
         if g.get("engage_within_m") and g.get("task") in ("move", "halt") and len(riders) == len(g["units"]):
             g = dict(g)
             g.pop("engage_within_m")
         e = by.get(g.get("target") or "") if g.get("task") == "attack" else None
-        if e is None or e.get("side") != "E":
-            out.append(g)
+        if e is None or e.get("side") != "E" or (vil and (SC.is_foe_cav(tac, e) or tac.is_general(e))):
+            out.append(g)   # SN3a fix 09.12.: in a village rider against rider stays with VIL3 (CMD4, CH1)
             continue
         stop = {}
         for x in riders:

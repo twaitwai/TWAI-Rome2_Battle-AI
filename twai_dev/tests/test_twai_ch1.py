@@ -155,7 +155,9 @@ check("HC1 hammer on the pinned E1.7 held while 3 riders are free",
 logs = []
 t = tactician(logs)
 B4 = dict(B3, **{"A1.8": (0, 0), "E1.5": (-60, 18), "E1.6": (0, 18), "E1.1": (60, -20)})
+__import__("twai_reply").REPLY1_ON = False   # REPLY1 pin: E1.6 and E1.1 win their foot fights in 9 and 23 s (free)
 gs = run(t, scene(220, B4), [att("A1.4", "E1.7", "Hammer %s", attack_from="rear")])
+__import__("twai_reply").REPLY1_ON = True
 check("hammer allowed when every enemy rider is bound to own foot",
       holder(gs, "A1.4").get("name") == "Hammer A1.4" and not ch(logs), (holder(gs, "A1.4"), ch(logs)))
 

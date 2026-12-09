@@ -1,0 +1,475 @@
+"""twai_siegecav.py - SCV1: siege attack, the cavalry never rides ahead alone (owner 06.12.2026).
+
+Player report (version 0.1.5): "kamikaze attacks with its cavalry during sieges". Owner rule for walled cities: the
+riders wait with the army, the foot takes a gate, then the riders use the street net to strike from behind into enemies
+the foot has pinned (game test 01.12., GT4). A blocked gate lets no rider through (GQ1b stays), a street held by free
+enemies is a blockade, and the force ratio stops lone charges.
+
+1. Blockade (twai_streets.Spread._cav_step): every street of a front with an enemy that no own foot pins (within
+   SN_CONTACT_M) is closed for riders, not only spear fronts. Class 1 (missiles and the general) only on a pinned front.
+   No open way: the rider waits (the old class 3 ride to the square is not used). On the way an enemy that is no target
+   of the ride and that no own foot pins ends the ride (as a spear did before), unless it touches the rider already.
+2. Gate (twai_gatequeue.mounted, SiegeAttack._other_groups): riders keep their staging flank slots until the foot holds
+   the entry gate area (own foot inside within SCV1_HOLD_M of the inner gate side, no fighting enemy within
+   SCV1_CLEAR_M of it, no free one within SCV1_CLEAR_M of the riders' spot outside) and pins at least one enemy
+   inside. Once held, the gate stays open while the foot pins an enemy (it may march on into the city); an enemy in the
+   gate area closes it at once until the foot holds it again. While it is open the riders wait at their spots
+   SCV1_SPOT_M outside the gate (side by side SCV1_SPOT_SIDE_M apart) and GQ1b admits them one at a time; an admitted
+   rider rides at once and alone from there through the gate onto its free street way (owner 06.12.: no gathering).
+   Without a free way it goes back to its spot and gives the gate back (no new try for SCV1_RETRY_S). Claude's
+   directive into the city for a rider waiting outside is refused while the gate is closed (GQ.directive_busy).
+3. Force check (twai_forecast.decide: FC_GO_R, alone FC_ALONE_R): right after a ride is planned, once per tick and
+   target (mates: the own foot that pins the target's front); again when the walker would strike (mates: riders riding
+   at the same front within SCV1_MATE_M, and the pinners). The forecast uses its straight times; the street way itself
+   is capped by SCV1_RIDE_MAX_S (way length / run speed). No go: no ride, the rider waits.
+4. Strike (twai_route.Walker.order, guard): at the end of its way a rider strikes only within SCV1_STRIKE_M of its
+   target, else it holds at its last knot; after SCV1_HOLD_S of holding the ride ends (new plan or wait).
+5. Fallbacks ("did not get round", "stops lurking", no start node, the street net's error path, the old run to the
+   square): a rider outside goes to its spot outside; a rider inside halts where it stands (no way back out through the
+   gate throat, which the foot uses).
+6. Outside: the flank guard engages within 120 m only when the force check allows it against the nearest enemy outside
+   (else SCV1_GUARD_M); a sally fight takes a rider only when the force check allows it.
+The outside wait needs GQ1b (twai_siege.ATT_GATE_QUEUE on). State: SiegeAttack._scv1, walker record keys scv_ok and
+scv_hold. Log prefix "SCV1:" (forecast lines "SCV1: forecast ..."). Switch off: every hook gives the old orders.
+No import of twai_tactics / twai_siege (no cycle)."""
+import math
+
+import twai_cavapproach as CA
+import twai_forecast as FC
+import twai_route as RT
+import twai_streets as STR
+
+SCV1_ON = True               # switch (owner 06.12.2026)
+SCV1_VIL_ON = True           # SCV1 fix 09.12. (owner): the same rider rule when TWAI attacks a village (vil_riders, gaps as entries)
+SCV1_HOLD_M = 60.0           # the foot holds the gate area: own foot inside within this of the inner gate side ...
+SCV1_CLEAR_M = 40.0          # ... and no fighting enemy inside within this of it (as SN_GATE_FREE_M)
+SCV1_OPEN_KEEP_S = 10        # the gate stays open for riders this long after the condition last held (no flicker)
+SCV1_SPOT_M = 45.0           # the riders wait this far outside the gate (owner 06.12., as GQ_HOLD_M) ...
+SCV1_SPOT_SIDE_M = 20.0      # ... side by side this far apart
+SCV1_BESIDE_M = 50.0         # fix 06.12. (owner: the spot met GQ1's foot hold point): the riders' first spot lies this
+                             # far beside GQ_HOLD_M's point (guessed: one waiting foot unit is about 40 m wide)
+SCV1_RETRY_S = 10            # an admitted rider without a free way gives the gate back: no new try for this long
+SCV1_MELEE_M = 25.0          # a rider inside this near an enemy is in melee and keeps it (NR1, as CONTACT)
+SCV1_RIDE_MAX_S = 120        # a planned street way longer than this at the rider's run speed is not ridden
+SCV1_STRIKE_M = 80.0         # at the end of its way a rider strikes only a target this near (as CA_FINAL_M)
+SCV1_HOLD_S = 15             # a rider holding at its last knot ends the ride after this long
+SCV1_MATE_M = 120.0          # riders riding at the same front this near to the target count as mates at the strike
+SCV1_GUARD_M = 30.0          # flank guard: engage distance when the force check refuses the nearest enemy outside
+SCV1_LOG_S = 20              # repeated lines at most this often
+GUARD_OLD_M = 120.0          # the old flank guard engage distance (twai_siege._other_groups)
+LBL = "SCV1: "
+
+
+def _d(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def _p(u):
+    return (u["x"], u["z"])
+
+
+def _mem(sa):
+    m = getattr(sa, "_scv1", None)
+    if m is None:
+        m = sa._scv1 = {"open_t": {}, "open": {}, "tick": {}, "why": "", "said": {}, "slot": {}, "spots": {},
+                        "retry": {}, "go": {}}
+    return m
+
+
+def _say(sa, key, now, text):
+    m = _mem(sa)
+    if now - m["said"].get(key, -99999) >= SCV1_LOG_S:
+        m["said"][key] = now
+        sa.tac.log(LBL + text)
+
+
+def _foot(tac, st):
+    return [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing")]
+
+
+def pinned(tac, st, foes):
+    """Ids of the enemies in foes that own foot pins (an own foot unit within SN_CONTACT_M, as Spread._cav_step)."""
+    foot = _foot(tac, st)
+    return {f["id"] for f in foes if any(_d(_p(u), _p(f)) <= STR.SN_CONTACT_M for u in foot)}
+
+
+def _pinners(tac, st, foes):
+    """Ids of the own foot units that pin an enemy of foes."""
+    return {u["id"] for u in _foot(tac, st) if any(_d(_p(u), _p(f)) <= STR.SN_CONTACT_M for f in foes)}
+
+
+# ---------------------------------------------------------------- 1. blockade (twai_streets.Spread)
+def blockade(tac, st, F):
+    """Spread._cav_step: edge ids closed for riders, the streets of every front with an enemy no own foot pins."""
+    pin = pinned(tac, st, [f for fr in F.values() for f in fr["foes"]])
+    out = set()
+    for fr in F.values():
+        if any(f["id"] not in pin for f in fr["foes"]):
+            out |= STR.front_edges(tac.city, fr)
+    return out
+
+
+def shun(tac, st, u, old, eids=()):
+    """Spread.go: the walker gives the ride up at an enemy in its way it must not fight: a spear (old rule), or an
+    enemy that is no target of the ride and that no own foot pins (a blockade), unless it touches the rider already."""
+    foot, here, mine = _foot(tac, st), _p(u), set(eids or ())
+
+    def no(e):
+        if old is not None and old(e):
+            return True
+        if e["id"] in mine or _d(here, _p(e)) <= RT.RT_TOUCH_M:
+            return False
+        return not any(_d(_p(v), _p(e)) <= STR.SN_CONTACT_M for v in foot)
+    return no
+
+
+# ---------------------------------------------------------------- 2. gate and the spot outside (twai_gatequeue, twai_siege)
+def is_open(sa, st, foes, entry):
+    """True while the foot pins at least one enemy inside and no enemy stands at the inner gate side (or a free one at
+    the riders' spot outside), once own foot held the gate area (kept SCV1_OPEN_KEEP_S; the foot may march on into the
+    city). An enemy in the gate area closes it until the foot holds the area again."""
+    tac, now, c = sa.tac, st["tick"], sa.tac.city
+    m, name = _mem(sa), entry["name"]
+    if m["tick"].get(name) == now:
+        return m["open"].get(name, False)
+    live = STR.Spread.live(sa, foes)
+    inner = tuple(sa.inner_target(entry))
+    base = _base(sa, entry)
+    pin = sorted(pinned(tac, st, live))
+    held = [u for u in _foot(tac, st) if c.is_inside(u["x"], u["z"]) is True and _d(_p(u), inner) <= SCV1_HOLD_M]
+    ground = [e for e in foes if not e.get("routing") and e.get("visible") is not False and e.get("kind") != "ship"
+              and tac.elevated(e) is not True and _d(_p(e), base) <= SCV1_CLEAR_M]
+    pin_out = pinned(tac, st, ground)
+    near = sorted([e for e in live if _d(_p(e), inner) <= SCV1_CLEAR_M] + [
+        e for e in ground if e["id"] not in pin_out and _d(_p(e), inner) > SCV1_CLEAR_M], key=lambda e: _d(_p(e), inner))
+    taken = m.setdefault("taken", {})
+    if near:
+        taken[name] = False
+    elif held:
+        taken[name] = True
+    if taken.get(name) and not near and pin:
+        m["open_t"][name] = now
+        why = "own foot (%s) holds the gate area and pins %s" % (held[0]["id"], ", ".join(pin)) if held else (
+            "the gate area was held, own foot pins %s" % ", ".join(pin))
+    elif near:
+        why = "%s stands in the gate area (%.0f m from the inner gate side, %.0f m from the riders' spot)" % (
+            near[0]["id"], _d(_p(near[0]), inner), _d(_p(near[0]), base))
+    elif not taken.get(name):
+        why = "no own foot inside within %.0f m of the gate" % SCV1_HOLD_M
+    else:
+        why = "own foot pins no enemy inside yet"
+    t = m["open_t"].get(name)
+    ok = not near and t is not None and now - t <= SCV1_OPEN_KEEP_S     # an enemy in the gate area closes it at once
+    if m["open"].get(name) != ok:
+        tac.log(LBL + ("%s open for the riders: %s" % (name, why) if ok else "riders wait outside %s: %s" % (name, why)))
+    m["open"][name], m["tick"][name], m["why"] = ok, now, why
+    return ok
+
+
+def may_admit(sa, st, foes, entry):
+    """twai_gatequeue.mounted (GQ1b): a rider is admitted to the entry gate only while is_open (always when off)."""
+    if not SCV1_ON:
+        return True
+    try:
+        return is_open(sa, st, foes, entry)
+    except Exception as ex:  # noqa
+        sa.tac.log(LBL + "error %r (gate), the old orders go on" % (ex,))
+        return True
+
+
+def _base(sa, entry):
+    """The centre of the riders' spots: SCV1_SPOT_M outside the gate, along gate -> its outside point, else gate ->
+    staging point (as GQ.hold_point); the staging point when that lies inside."""
+    m = _mem(sa)
+    key = (entry["name"], "base")
+    if key not in m["spots"]:
+        gp, o = tuple(entry["pos"]), entry.get("outside")
+        stage = tuple((getattr(sa, "sector", None) or {}).get("stage") or gp)
+        v = (o[0] - gp[0], o[1] - gp[1]) if o else (0.0, 0.0)
+        if math.hypot(*v) < 1.0:
+            v = (stage[0] - gp[0], stage[1] - gp[1])
+        L = math.hypot(*v)
+        p = (gp[0] + v[0] / L * SCV1_SPOT_M, gp[1] + v[1] / L * SCV1_SPOT_M) if L >= 1.0 else stage
+        if L >= 1.0 and SCV1_BESIDE_M > 0:   # fix 06.12.: beside the foot's hold point, on a side outside the city
+            for sg in (1, -1):
+                q = (p[0] - v[1] / L * sg * SCV1_BESIDE_M, p[1] + v[0] / L * sg * SCV1_BESIDE_M)
+                if sa.tac.city.is_inside(q[0], q[1]) is not True:
+                    p, m["spots"][(entry["name"], "side")] = q, (-v[1] / L * sg, v[0] / L * sg)
+                    break
+        m["spots"][key] = stage if sa.tac.city.is_inside(p[0], p[1]) is True else p
+    return m["spots"][key]
+
+
+def spot(sa, entry, uid):
+    """The spot of rider uid outside the gate: _base, side by side by slot (0, +1, -1, +2 ...)."""
+    m, c = _mem(sa), sa.tac.city
+    i = m["slot"].setdefault(uid, len(m["slot"]))
+    key = (entry["name"], i)
+    if key not in m["spots"]:
+        base, gp = _base(sa, entry), tuple(entry["pos"])
+        v = (base[0] - gp[0], base[1] - gp[1])
+        L = math.hypot(*v) or 1.0
+        sd = m["spots"].get((entry["name"], "side"))   # fix 06.12.: beside the foot, the next spots farther out
+        k = i if sd else (i + 1) // 2 * (1 if i % 2 else -1)
+        p = (base[0] + sd[0] * k * SCV1_SPOT_SIDE_M, base[1] + sd[1] * k * SCV1_SPOT_SIDE_M) if sd else             (base[0] - v[1] / L * k * SCV1_SPOT_SIDE_M, base[1] + v[0] / L * k * SCV1_SPOT_SIDE_M)
+        m["spots"][key] = p if k == 0 or c.is_inside(p[0], p[1]) is not True else base
+    return m["spots"][key]
+
+
+def _march(add, name, uid, to, wps, why):
+    """Spread.march without engage_within_m: a waiting rider never charges from its spot (the executor's slot reflex
+    would attack an enemy coming within that distance, a spear block too); melee on contact stays the game's."""
+    add({"name": name, "units": [uid], "task": "move", "to": list(to), "shape": "free",
+         "positions": [{"unit": uid, "x": to[0], "z": to[1]}], "waypoints": [list(q) for q in wps], "run": True}, why)
+
+
+def fresh(sa, now, cands):
+    """twai_gatequeue.mounted: the riders that may be admitted now (not within SCV1_RETRY_S of giving the gate back)."""
+    if not SCV1_ON:
+        return cands
+    r = _mem(sa)["retry"]
+    return [u for u in cands if now >= r.get(u["id"], -99999)]
+
+
+def wait(sa, st, u, entry, add, why, foes=()):
+    """The order of a rider that does not ride: outside to its spot SCV1_SPOT_M outside the gate (an admitted rider gives
+    the gate back: GQ1b's head is free for the next unit, this rider tries again after SCV1_RETRY_S); inside a halt
+    where it stands (no way back out through the throat the foot uses). Returns "spot" or "halt"."""
+    tac, c, now = sa.tac, sa.tac.city, st["tick"]
+    uid, here, name, gate = u["id"], _p(u), "Cavalry %s" % u["id"], entry["name"]
+    if c.is_inside(here[0], here[1]) is True:
+        add(CA._halt(name, uid), "street net: holds where it stands (SCV1: %s)" % why)
+        _say(sa, ("halt", uid, why), now, "%s holds where it stands in the city: %s" % (uid, why))
+        return "halt"
+    q = getattr(sa, "_gq1", None)
+    s = q.gates.get(gate) if q is not None else None
+    if s and s.get("head") == uid:
+        q.gates[gate] = {}
+        _mem(sa)["retry"][uid] = now + SCV1_RETRY_S
+        tac.log(LBL + "%s gives %s back (%s), waits at its spot outside, next try in %d s" % (uid, gate, why, SCV1_RETRY_S))
+    to = spot(sa, entry, uid)
+    _march(add, name, uid, to, [], "waits at its spot %.0f m outside %s (SCV1: %s)" % (SCV1_SPOT_M, gate, why))
+    if why != "waits for the gate":
+        _say(sa, ("wait", uid, why), now, "%s waits at its spot outside %s: %s" % (uid, gate, why))
+    return "spot"
+
+
+def _riding(sa, uid):
+    sp = getattr(sa, "spread", None)
+    return sp is not None and (uid in sp.plan or uid in ((getattr(sp, "ca", None) or {}).get("lurk") or {}))
+
+
+def ready(sa, st, foes, cav, gq, entry, used, add):
+    """Hook in SiegeAttack._other_groups after GQ.mounted (phase city, entry gate open, GQ1b on): the ids of the
+    riders that go to the street net this tick (riding already, admitted by GQ1b, inside). Riders in melee inside keep
+    it (NR1); riders outside not admitted wait at their spots outside while the gate is open for riders, else they keep
+    their flank slots. The switch off or GQ1b off: gq unchanged (the old orders)."""
+    if not SCV1_ON or gq is None:
+        return gq
+    try:
+        return _ready(sa, st, foes, cav, gq, entry, used, add)
+    except Exception as ex:  # noqa
+        sa.tac.log(LBL + "error %r (gate), the old orders go on" % (ex,))
+        return gq
+
+
+def _ready(sa, st, foes, cav, gq, entry, used, add):
+    tac, c = sa.tac, sa.tac.city
+    m = _mem(sa)
+    free = [u for u in cav if u["id"] not in used and not u.get("routing")]
+    taken = {m["slot"][u["id"]] for u in free if u["id"] in m["slot"]}
+    for u in sorted(free, key=lambda v: v["id"]):
+        if u["id"] not in m["slot"]:
+            i = min(j for j in range(len(free) + len(taken) + 1) if j not in taken)
+            m["slot"][u["id"]] = i
+            taken.add(i)
+    live = STR.Spread.live(sa, foes)
+    open_ = is_open(sa, st, foes, entry)
+    ride = set()
+    for u in free:
+        uid, inside = u["id"], c.is_inside(u["x"], u["z"]) is True
+        if _riding(sa, uid):
+            ride.add(uid)
+        elif inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
+            add({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"},
+                "fights in the city: keeps its melee (SCV1, NR1)")
+        elif uid in gq:
+            ride.add(uid)          # admitted or inside: its own ride now (no way or no go: it waits, Spread._cav_step)
+        elif open_ and not inside:
+            wait(sa, st, u, entry, add, "waits for the gate", foes)
+    return ride
+
+
+def after(sa, st, foes, cav, cq, entry, used, add):
+    """Hook in SiegeAttack._other_groups after the street net (phase city, entry gate open): a rider of cq (every rider
+    when cq is None) without an order this tick (no start node, the street net's error path, ATT_SPREAD off) waits
+    at its spot outside (or halts inside) instead of the old run to the square."""
+    if not SCV1_ON:
+        return
+    try:
+        for u in cav:
+            if u["id"] in used or (cq is not None and u["id"] not in cq):
+                continue
+            wait(sa, st, u, entry, add, "no street net order", foes)
+    except Exception as ex:  # noqa
+        sa.tac.log(LBL + "error %r (wait), the old orders go on" % (ex,))
+
+
+# ---------------------------------------------------------------- 3./4. force check, strike (twai_streets, twai_route)
+def ride_ok(sp, sa, st, u, foes):
+    """Spread._cav_step right after launch: may u ride its new way? The way (street length / run speed) at most
+    SCV1_RIDE_MAX_S, and the force check against its target once per tick and target (mates: the own foot that pins
+    the target's front; owner 06.12.: a rider may ride alone). False: the caller drops the way and the rider waits."""
+    tac, now, uid = sa.tac, st["tick"], u["id"]
+    w, pl = sp.walker.rec.get(uid) or {}, sp.plan.get(uid) or {}
+    K = [tuple(q) for q in (w.get("knots") or [])]
+    if K:
+        L = sum(_d(a, b) for a, b in zip([_p(u)] + K[:-1], K))
+        v = max(1.0, STR.Spread.speed(tac, u))
+        if L / v > SCV1_RIDE_MAX_S:
+            _say(sa, ("long", uid), now, "%s does not ride: its way is %.0f m (%.0f s), more than %d s through the "
+                 "city" % (uid, L, L / v, SCV1_RIDE_MAX_S))
+            return False
+    by = {f["id"]: f for f in foes}
+    x = by.get(w.get("eid"))
+    if x is None:
+        return True
+    m = _mem(sa)
+    m["go"] = {k: g for k, g in m["go"].items() if k[0] == now}
+    key = (now, uid, x["id"])
+    if key not in m["go"]:
+        mates = _pinners(tac, st, [by[i] for i in pl.get("eids", ()) if i in by]) - {uid}
+        go, r = FC.decide(tac, st, u, x, list(by.values()), tac.own(st), mates=tuple(sorted(mates)), who="SCV1")
+        m["go"][key] = (go, r)
+    go, r = m["go"][key]
+    if not go:
+        _say(sa, ("nogo", uid, x["id"]), now, "%s does not ride at %s: force check ratio %.1f (alone %.1f, together "
+             "%.1f needed), waits" % (uid, x["id"], r, FC.FC_ALONE_R, FC.FC_GO_R))
+    return go
+
+
+def guard(sp, sa):
+    """Spread.go: the strike guard of a rider's walker (twai_route.Walker.order(guard=))."""
+    return lambda *a: strike(sp, sa, *a)
+
+
+def strike(sp, sa, tac, st, u, e, w, add, name, d_e, at_end, foes):
+    """twai_route.Walker.order, the first time the walker would strike e (not in contact yet): None = strike as before
+    (CA.final may still ride round to the rear); "hold" = it holds at its last knot (order given); "gone" = the ride
+    ends after SCV1_HOLD_S of holding (walker record dropped; Spread plans anew or the rider waits)."""
+    if not SCV1_ON or d_e <= RT.RT_TOUCH_M or w.get("scv_ok") == e["id"]:
+        return None
+    uid, now = u["id"], st["tick"]
+    if at_end and d_e > SCV1_STRIKE_M:
+        why = "%s is %.0f m away (strikes only within %.0f m)" % (e["id"], d_e, SCV1_STRIKE_M)
+    else:
+        by, own = {f["id"]: f for f in foes}, tac.own(st)
+        mine = set((sp.plan.get(uid) or {}).get("eids") or ()) | {e["id"]}
+        ride = {x for x, q in sp.plan.items() if x != uid and q.get("cav") and set(q.get("eids") or ()) & mine}
+        mates = {v["id"] for v in own if v["id"] in ride and _d(_p(v), _p(e)) <= SCV1_MATE_M}
+        mates |= _pinners(tac, st, [by[i] for i in mine if i in by])
+        go, r = FC.decide(tac, st, u, e, foes, own, mates=tuple(sorted(mates - {uid})), who="SCV1")
+        if go:
+            w["scv_ok"] = e["id"]
+            w.pop("scv_hold", None)
+            return None
+        why = "force check against %s: ratio %.1f, no strike" % (e["id"], r)
+    t0 = w.setdefault("scv_hold", now)
+    if now - t0 >= SCV1_HOLD_S:
+        sp.walker.rec.pop(uid, None)
+        tac.log(LBL + "%s ends its ride after %d s at its last knot: %s" % (uid, now - t0, why))
+        return "gone"
+    if t0 == now:
+        tac.log(LBL + "%s holds at its last knot: %s" % (uid, why))
+    K, k = w.get("knots") or [], w.get("k", 0)
+    p = K[k - 1] if 0 < k <= len(K) and _d(_p(u), K[k - 1]) <= CA.CA_KNOT_BACK_M else None
+    add(CA._move(name, uid, p) if p else CA._halt(name, uid), "street net: holds at its last knot (SCV1: %s)" % why)
+    return "hold"
+
+
+# ---------------------------------------------------------------- 6. outside: sally fights, flank guard (twai_siege)
+def sally(sa, st, near, e, foes, cav):
+    """Hook in SiegeAttack.step (sally): a rider of near fights e outside the city only when the force check allows it
+    (mate: the nearest other unit of near, it fights e too). Foot units unchanged; switch off: near unchanged."""
+    if not SCV1_ON:
+        return near
+    try:
+        tac, ids = sa.tac, {u["id"] for u in cav}
+        srt = sorted(near, key=lambda v: _d(_p(v), _p(e)))
+        out = []
+        for u in srt:
+            if u["id"] in ids:
+                mate = next((v["id"] for v in srt if v["id"] != u["id"]), None)
+                go, r = FC.decide(tac, st, u, e, foes, tac.own(st), mates=(mate,) if mate else (), who="SCV1 sally")
+                if not go:
+                    _say(sa, ("sally", u["id"], e["id"]), st["tick"], "%s does not fight %s outside: force check "
+                         "ratio %.1f" % (u["id"], e["id"], r))
+                    continue
+            out.append(u)
+        return out
+    except Exception as ex:  # noqa
+        sa.tac.log(LBL + "error %r (sally), the old orders go on" % (ex,))
+        return near
+
+
+def guard_m(sa, st, u, p, foes):
+    """The engage distance of a rider's flank guard slot p: GUARD_OLD_M (120 m, the old value) when no enemy outside is
+    that near or the force check allows the fight against the nearest one, else SCV1_GUARD_M."""
+    if not SCV1_ON:
+        return GUARD_OLD_M
+    try:
+        tac = sa.tac
+        c = tac.city
+        out = [e for e in foes if not e.get("routing") and _d(_p(e), p) <= GUARD_OLD_M and tac.elevated(e) is not True
+               and (c is None or c.is_inside(e["x"], e["z"]) is not True)]
+        if not out:
+            return GUARD_OLD_M
+        e = min(out, key=lambda f: _d(_p(f), p))
+        go, _r = FC.decide(tac, st, u, e, foes, tac.own(st), who="SCV1 guard")
+        return GUARD_OLD_M if go else SCV1_GUARD_M
+    except Exception as ex:  # noqa
+        sa.tac.log(LBL + "error %r (flank guard), the old orders go on" % (ex,))
+        return GUARD_OLD_M
+
+
+# ---------------------------------------------------------------- SCV1 fix 09.12.: village attack (twai_village._attack)
+def vil_riders(tac, m, st, foes, riders, used, add):
+    """Village attack: the riders never ride ahead alone. A village has no gate: every gap is an entry (twai_streets.
+    gap_entry). A rider outside rides only while a gap is open (is_open: own foot inside holds the gap's inner area and
+    pins an enemy, no enemy in the gap area), then by the street net to the rear of a pinned front (Spread.cav_step,
+    blockades, force check); a rider inside does the same by its own rules and keeps its melee; without a way it waits
+    (outside at its spot at the gap, inside it halts). Riders outside while no gap is open are not touched (the old VIL1
+    rider orders, which pass the force check). Returns the ids that got an order. add(group, why) writes one group."""
+    got = set()
+    if not SCV1_VIL_ON or not SCV1_ON or not riders:
+        return got
+
+    def add2(g, why):
+        got.update(g["units"])
+        add(g, why)
+    sa = STR.vil_adapter(tac, m)
+    if not sa.ok:
+        return got
+    ents = [STR.gap_entry(m, g) for g in m.gaps]
+    if not ents:
+        return got
+    live = STR.Spread.live(sa, foes)
+    foot = [u for u in _foot(tac, st) if m.is_inside(u["x"], u["z"]) is True]
+    near = [e for e in ents if any(_d(_p(u), e["inner"]) <= SCV1_HOLD_M for u in foot)]   # only a held gap can be open
+    opened = [e for e in near if is_open(sa, st, foes, e)]
+    ride = []
+    for u in riders:
+        uid, inside = u["id"], m.is_inside(u["x"], u["z"]) is True
+        if inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
+            add2({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"}, "fights in the village: keeps its melee (SCV1)")
+        elif inside or opened or _riding(sa, uid):
+            ride.append(u)
+    if ride:
+        mx = sum(u["x"] for u in ride) / len(ride)
+        mz = sum(u["z"] for u in ride) / len(ride)
+        entry = min(opened or ents, key=lambda e: _d((mx, mz), e["pos"]))
+        sa.spread.cav_step(sa, st, foes, ride, used, add2, entry)
+        for u in ride:
+            if u["id"] not in used:
+                wait(sa, st, u, entry, add2, "no street net order", foes)
+    return got

@@ -337,7 +337,9 @@ s6 = st_at(100, dict(FAR_RIDER, **{"A1.11": (-25, -25), "A1.14": (25, -25), "E1.
 tick(tf, s6)
 m = tf._cmd1["cmd7b"]
 m["state"]["A1.11"], m["state"]["A1.14"] = ["back", 100], ["back", 100]
+__import__("twai_overranks").CMD7D_ON = False   # CMD7d off: measures the old bows-only back spot (sling 25 m behind line)
 ga, gb = scr(tf, s6, "A1.11", "E1.3")[0], scr(tf, s6, "A1.14", "E1.3")[0]
+__import__("twai_overranks").CMD7D_ON = True
 check("16 state back at the back spot: the bow shoots over the line, the sling only moves",
       ga["task"] == "attack" and ga["target"] == "E1.3" and gb["name"] == "Missiles back A1.14" and
       gb["to"] == [25.0, -25.0], (ga, gb))

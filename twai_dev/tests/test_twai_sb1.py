@@ -5,6 +5,7 @@ in the flank"): A1.5 (militia) holds the passage at (-39, 80), A1.3 (hoplites) b
 melee with E1.5. Enemy positions and E1.9/E1.11 are assumed (the logs give none). Square scene: A1.9 holds the square,
 A1.7 fights E1.4 north of it (assumed). Start: python twai_dev\\tests\\test_twai_sb1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_strength").STR1_ON = False   # STR1 07.12.: measures the old cost forecast ratios (re-baseline in STR1b)
 import math
 import os
 import sys
@@ -200,6 +201,15 @@ def sq_scene(many):
 
 def sq_step(many):
     Us = sq_scene(many)
+    import twai_citywall2 as CW   # the scene keeps A1.6 and A1.8 at the gates (precaution blocks, SG1_GATE_ON off)
+    CW.SG1_GATE_ON = False
+    try:
+        return _sq_step(Us)
+    finally:
+        CW.SG1_GATE_ON = True
+
+
+def _sq_step(Us):
     tq, lq = defender(Us)
     tq.siege_roles.update({"A1.9": ("square", None), "A1.7": ("reserve", None), "A1.6": ("reserve", None),
                            "A1.8": ("reserve", None)})

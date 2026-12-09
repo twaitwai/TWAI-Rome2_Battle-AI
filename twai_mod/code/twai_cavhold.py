@@ -188,7 +188,7 @@ def _touch(u, units):
 def field(tac, st, deploy_ok=False):
     """Field battle, not a siege, not hopeless, no endgame; the deployment only with deploy_ok (plan intake)."""
     try:
-        if not _mod("twai_engineposture").is_field(tac) or getattr(tac, "endgame", None):
+        if not _mod("twai_vilcmd").field(tac) or getattr(tac, "endgame", None):   # VIL3: is_field or a village
             return False
         if deploy_ok:
             return not getattr(tac, "hopeless", False) and bool(_mod("twai_pikepin").field(tac))
@@ -212,7 +212,8 @@ class Ctx:
         self.own_nc = [o for o in self.own if not rider(tac, o)]   # own foot, artillery, elephants
         self.riders = [o for o in self.own if rider(tac, o) and _share_ok(tac, o)]
         self.eles = [o for o in self.own if _role(tac, o) == "elephant"]
-        self.free = [e for e in self.fight if rider(tac, e) and _share_ok(tac, e) and not self.bound(e)]
+        self.free = [e for e in self.fight if rider(tac, e) and _share_ok(tac, e)
+                     and (not self.bound(e) or self.frees(e))]   # REPLY1 (a): bound only while his fight lasts
         try:
             self.home = _mod("twai_genradius").home(tac, st)
         except Exception:  # noqa
@@ -227,6 +228,12 @@ class Ctx:
     def bound(self, e):
         """Enemy e in melee with own foot, artillery or an elephant (riders fighting own riders stay free)."""
         return bool(_touch(e, self.own_nc))
+
+    def frees(self, e):
+        """REPLY1 (a): a bound rider that wins his fight within CH1_WINDOW_S threatens other clashes (he stays a
+        bound charge target: bound() unchanged)."""
+        RP = _mod("twai_reply")
+        return RP.REPLY1_ON and RP.free_at(self.tac, self.st, e, self.own) <= CH1_WINDOW_S
 
     def eta(self, u, c):
         return max(0.0, _d(_p(u), c) - _contact()) / max(0.5, _speed(self.tac, u))
@@ -315,11 +322,14 @@ class Ctx:
             return self.army(c) >= CH1_ARMY_R
         return self.army_tick()[1]
 
-    def local(self, u, c, t=None):
+    def local_es(self, c, t=None):
         es = [f for f in self.free if self.eta(f, c) <= CH1_WINDOW_S]
         if t is not None and rider(self.tac, t) and not t.get("routing") and all(f["id"] != t["id"] for f in es):
             es.append(t)
-        return self.value(self.team(c, u, True), es)
+        return es
+
+    def local(self, u, c, t=None):
+        return self.value(self.team(c, u, True), self.local_es(c, t))
 
 
 # ---------------------------------------------------------------- the judge
@@ -372,6 +382,15 @@ def judge(ctx, u, g, c, t, key):
     keep = rec.get("st") == "go" and rec.get("key") == key
     held = rec.get("st") == "hold" and ctx.now - rec.get("t0", ctx.now) < CH1_HOLD_S
     free_a = ctx.army_free(c)
+    RP = _mod("twai_reply")
+    if RP.REPLY1_ON and str(g.get("name") or "") == "Hammer %s" % u["id"]:   # REPLY1 (b): a wing hammer by its wing
+        a = RP.wing_ratio(ctx.tac, ctx.team(c, u, True, True), ctx.local_es(c, t))   # own riders there (the general
+        # keeps his own place: GE4, GN2) against the free enemy riders there
+        wr = RP.REPLY1_WING_KEEP_R if keep else RP.REPLY1_WING_R   # a running wing go keeps at the lower value
+        if a < wr and (free_a or key[0] == "h"):
+            RP.say(ctx.tac, ("ch1", u["id"]), "%s no wing hammer: own riders there %.2f of the free enemy riders "
+                   "there (army state %s)" % (u["id"], a, "free" if free_a else "hold"), ctx.now)
+        free_a = a >= wr and (free_a or key[0] == "h")   # the arc ("h"): by the wing alone
     if free_a or l_ >= CH1_LOCAL_R or (keep and max(a, l_) >= CH1_KEEP_R):
         if not held:
             return True, "not outnumbered" if free_a else "local %s" % _r(l_), a, l_
@@ -429,6 +448,8 @@ def clash(ctx, u, g):
         pt = _point(st, u, g)
         if _ahead(ctx, pt) > CH1_FWD_M:
             return pt, None, ("p", round(pt[0] / 20.0), round(pt[1] / 20.0))
+        if _mod("twai_reply").REPLY1_ON and name == "Hammer %s" % u["id"] and _ahead(ctx, pt) > _ahead(ctx, _p(u)):
+            return pt, None, ("h",)   # REPLY1 (b): the arc out (not the way back), one key per unit, by the wing only
     return None
 
 
@@ -628,6 +649,7 @@ def _wait(ctx, u, g, rec, key, rs, at):
         rec["key"] = key
     lk = rec.get("key") if (rec.get("key") or ("p",))[0] == "t" else ("p",)   # log key: target, or "a move"
     pt, s = spear_at(ctx, u, rec)
+    pt = _mod("twai_reply").hold_point(tac, st, u, pt, ctx.fight, now)   # REPLY1b: hold where SV1 needs no escape
     rec["sp"] = s["id"] if s else None
     if rs is not None:
         a, l_ = rs

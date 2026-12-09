@@ -9,6 +9,7 @@ import math
 import os
 
 import twai_attackpos as AQ
+AQ.HILL1_ON = False   # HILL1 pinned off: this test measures the exact TERR2b take (only-better rule)
 import twai_fatigue as FA
 import twai_mapfiles as M
 import twai_tactics as T

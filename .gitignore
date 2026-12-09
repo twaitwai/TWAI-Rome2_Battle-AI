@@ -5,8 +5,9 @@ __pycache__/
 # Cleanup trash folder (the owner deletes it himself)
 _to_delete/
 
-# Game test session logs (twai_dev/sitzungen)
+# Game test session logs (twai_dev/sessions, old name sitzungen)
 sitzungen/
+sessions/
 
 # Output dumps
 out_*.txt
@@ -45,6 +46,8 @@ twai_ground_effects.json
 # Pack copy in the mod folder (git is not the transport for the pack)
 twai_mod/pack/*.pack
 twai_mod/pack/**/*.pack
+# PACK2 fix 08.12.: the pack built on this PC from its game files and its build stamp
+twai_mod/pack/local/
 
 # IN3: folder icon file the installer writes per PC
 desktop.ini

@@ -163,6 +163,8 @@ class _Ctx(object):
         self.occ, self.fronts = {}, {}
         skip = set(getattr(tac, "withdrawn", ()) or ()) | set(getattr(tac, "hands_off", ()) or ())
         self.skip = skip | set(getattr(tac, "retreating", {}) or {}) | set((getattr(tac, "relief", {}) or {}).values())
+        _vil = sys.modules.get("twai_village")   # VIL4f (own switch): no veto or side job on village / fort plan units
+        self.skip |= {x for g in groups if _vil and _vil.plan_owned(g) for x in g.get("units") or ()}
 
     def role(self, u):
         try:
@@ -405,6 +407,7 @@ def _fill(c, mem):
         pool = [(u, i) for u, i in idle if _d(_p(u), _p(e)) <= H2_REACH_M and (tac.roles.get(u["id"]) != "reserve"
                 or n_res > keep) and tac.catchable(u, e, c.st)[0] and not _odds(c, u, e)[0]]
         pool = [r for r in pool if LK.h2_ok(c, r[0], e)] if LK.LC3_ON else pool   # LC3: line 1 only where LC1 lets it
+        pool = [r for r in pool if not __import__("twai_grpcheck").leaves(tac, c.st, r[0], now)]   # GRP1: what it leaves
         if not pool:
             continue
         u, i = next((r for r in sorted(pool, key=lambda r: (_d(_p(r[0]), _p(e)), r[0]["id"]))
