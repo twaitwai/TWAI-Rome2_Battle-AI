@@ -21,6 +21,7 @@ Rules here (hook in twai_elshock.one, in melee after the EL2 break exit, so "lea
    EL4_BACK_S; NR1 skips the elephant for EL4_FREE_S (nr_free), so the order is not turned back into an attack on T.
 State tac._el4. Never raises: an error logs once and EL2 runs unchanged.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_elephant as EL
@@ -36,8 +37,8 @@ EL4_BACK_S = 10            # guessed: the target just left is barred this long (
 EL4_FREE_S = 10            # guessed: NR1 lets the switching elephant go for this long
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _es():
@@ -50,18 +51,12 @@ def _mem(tac):
 
 
 def _broken(tac, ex):
-    mem = _mem(tac)
-    if not mem["broken"]:
-        mem["broken"] = True
-        try:
-            tac.log("EL4 error: %s: %s (EL2 stays in the melee this time)" % (type(ex).__name__, ex))
-        except Exception:  # noqa
-            pass
+    _err_mem(tac, _mem(tac), "EL4 error: %s: %s (EL2 stays in the melee this time)", ex, key="broken")
 
 
 def melee_mate(tac, a, u):
     """True when own unit a counts as melee backup of elephant u (json role via eff_role)."""
-    if a["id"] == u["id"] or a.get("routing") or a.get("men", 0) <= 0 or tac.is_general(a) or EL.is_elephant(tac, a):
+    if a["id"] == u["id"] or TRIP.rt(a, "T01-142", "twai_elchain.melee_mate") or a.get("men", 0) <= 0 or tac.is_general(a) or EL.is_elephant(tac, a):
         return False
     return tac.eff_role(a) in E3.FOOT_ROLES + E3.RIDER_ROLES   # EL3's melee roles (read at call time: import cycle)
 

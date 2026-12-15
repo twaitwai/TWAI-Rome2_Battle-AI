@@ -108,35 +108,22 @@ CALM = "SEEK1s"   # claim src of the search, body and general groups (OWNERS row
 
 # ---------------------------------------------------------------- small helpers
 
-def _now(st):
-    try:
-        return int(st.get("tick") or 0)
-    except (TypeError, ValueError):
-        return 0
+from twai_unitq import now_tick as _now
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _norm(x, z):
-    n = math.hypot(x, z)
-    return (x / n, z / n) if n > 1e-9 else (0.0, 0.0)
+from twai_unitq import unit_dxz0 as _norm   # P2b T08 M4
 
 
-def _cent(ps):
-    ps = list(ps)
-    if not ps:
-        return None
-    return sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)
+from twai_unitq import centre_of_points as _cent
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
 def _fresh():
@@ -174,18 +161,10 @@ def _say(tac, m, key, now, text):
     tac.log(text)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
-def _is_general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _is_general
 
 
 def _scout(tac, u):
@@ -198,44 +177,19 @@ def _scout(tac, u):
         return u.get("kind") == "cav"
 
 
-def _rider(tac, e):
-    """An enemy rider (also his general, chariots and elephants): the contact unit runs off when it charges."""
-    try:
-        return bool(tac.is_cav_unit(e))
-    except Exception:  # noqa: BLE001
-        return e.get("kind") == "cav"
+from twai_unitq import is_cav as _rider   # P2b T07 s8
 
 
-def _range(tac, e):
-    mi = (tac.db.get(e["type"]) or {}).get("missile") or {}
-    vals = [mi.get("range"), e.get("range")]
-    return max([float(v) for v in vals if isinstance(v, (int, float))] + [0.0])
+from twai_unitq import enemy_range as _range   # P2b T05 M3
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
-def _fwd(tac):
-    try:
-        f = tac.axes()[0]
-        return f if f != (0.0, 0.0) else (0.0, 1.0)
-    except Exception:  # noqa: BLE001
-        return 0.0, 1.0
+from twai_unitq import forward_axis as _fwd
 
 
-def _terrain(tac):
-    TM = sys.modules.get("twai_terrainmap")
-    if TM is None or not getattr(TM, "TR1_ON", False):
-        return None
-    try:
-        bt = TM.terrain(tac)
-        return bt if bt is not None and bt.features() else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import terrain_map as _terrain
 
 
 # ---------------------------------------------------------------- conditions
@@ -276,12 +230,7 @@ def _ghosts(tac, st):
     return {e["id"]: e for e in VI.ghosts(tac, st) if (e.get("men") or 0) > 0 and e.get("kind") != "ship"}
 
 
-def _gmap(groups):
-    gm = {}
-    for g in groups:
-        for uid in g.get("units") or ():
-            gm.setdefault(uid, g)
-    return gm
+from twai_unitq import first_group_of as _gmap   # P2b T15 M1
 
 
 def _takeable(tac, st, u, g, fighting, now, gather=False):
@@ -610,6 +559,18 @@ def _tracked(m, fighting, shooters, ghosts):
     return tr
 
 
+def _ku1(tac, st, near, strikers, e0, ratio, go):
+    """W2.1 KU1 shadow: the first striker against the single found enemy with the power ratio and SEEK1's answer
+    (strike at once, against SEEK1_STRIKE_RATIO). Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        u = next((x for x in near if x["id"] in strikers), None)
+        if KU.KU1_MODE == "shadow" and u is not None:
+            KU.shadow(tac, st, "SEEK1", u, e0, KU.kind_of(tac, st, u, e0, False, near), ratio, go, SEEK1_STRIKE_RATIO)
+    except Exception as e:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
+
+
 def _find(tac, st, m, now, gm, own, fighting, shooters=()):
     """A find: visible fighting enemies and hidden shooters (SEEK1b: a hidden enemy that shoots counts as seen, at
     its real position while it shoots)."""
@@ -629,6 +590,7 @@ def _find(tac, st, m, now, gm, own, fighting, shooters=()):
         op, ep = sum(_power(tac, u) for u in near), _power(tac, e0)
         take = {u["id"] for u in _take_list(tac, st, near, gm, fighting, now)}
         strikers = [u["id"] for u in near if u["id"] in take and _role(tac, u) != "artillery"]
+        _ku1(tac, st, near, strikers, e0, op / ep if ep > 0 else 99.0, bool(strikers) and op >= SEEK1_STRIKE_RATIO * ep)
         if strikers and op >= SEEK1_STRIKE_RATIO * ep:
             m["strike"] = {"target": e0["id"], "units": strikers}
             m["state"] = "strike"

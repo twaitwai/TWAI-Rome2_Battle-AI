@@ -63,11 +63,13 @@ Rules of review (one job per unit, in this order; owner rule ids in brackets):
   (PT1 escort; owner: never strip the last escort). keep_plan is always true: the engine re-pairs the line itself
   and a full plan from a review would reset the phase (set_plan: anchor moved > 60 m -> form).
 """
+from twai_unitq import append_json_line   # P2b T17 M7
 import json
 import math
 import re
 import time
 
+import twai_cavspear as CSP   # SP2 fix 15.12.: the one spear gate
 import twai_whiteflag as WD   # WD3: LR1 evade moves never become a white flag
 
 LR1_ON = True               # LV2 (owner wish: every new switch on)
@@ -813,6 +815,11 @@ def _forecast(cmdr, tac, st, ans):
             if not go:
                 cmdr.log("LR1:    %s attack %s dropped: GN1 forecast ratio %.1f, no go" % (u["id"], x["id"], r))
                 continue
+        if d.get("action") == "attack" and u is not None and x is not None and CSP.SP2_FIELD_ON:   # SP2 fix 15.12.
+            mates = tuple(o["unit"] for o in ans["directives"] if o is not d and o.get("target") == d.get("target"))
+            if not CSP.spear_ok(tac, st, u, x, mates, "LR1")[0]:   # rider on spear foot: free, thrown out, forecast
+                cmdr.log("LR1:    %s attack %s dropped: spear gate (SP2)" % (u["id"], x["id"]))
+                continue
         keep.append(d)
     ans["directives"] = keep
     return ans
@@ -901,8 +908,4 @@ def _record(cmdr, st, sit, answer, warn, n, why):
            "latency": 0.0, "why": [str(w) for w in why], "briefing": "", "answer": answer, "warnings": list(warn),
            "tokens": {"cache_read_input_tokens": None, "cache_creation_input_tokens": None, "output_tokens": None},
            "source": "local", "situation": sit}
-    try:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    append_json_line(path, rec)   # P2b T17 M7

@@ -53,11 +53,7 @@ def apply(tac, st, groups, foes):
         LK.err(tac, "CO1", e)
 
 
-def _missile(tac, u):
-    try:
-        return LK.T().is_missile(tac.eff_role(u))
-    except Exception:  # noqa
-        return False
+from twai_linekeep import is_missile_unit as _missile   # P2b T05 M1
 
 
 def _walk(tac, u):
@@ -127,6 +123,8 @@ def co2_free(tac, st, u, g, fwd, block, engaged):
     try:
         if not CO2_ON:
             return None
+        if LK._mod("twai_cmdlead").advancing(tac, u["id"]):   # SO1 fix 15.12.: CMD6b advances the whole line 1: no wait
+            return "line 1 advances (CMD6b)"
         if u["id"] in block and LK._mod("twai_lineintact").block_exempt(tac, st, u, g):   # LH1: not ahead of the line
             return "block member"
         if not engaged or g.get("task") != "attack":

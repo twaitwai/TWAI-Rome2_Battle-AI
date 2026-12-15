@@ -15,12 +15,14 @@ Extends the general's existing strike (Tactician.general_strike_target, general_
   and no reason for general_escape (he stays in the melee with it). escort_groups keeps the escort on its wing.
 - No strike when the general has under H5_MEN_MIN of his start men (H1 facts "lost", else the first seen men).
 State per tactician in tac.h5gs. The module gets tac as argument and does not import twai_tactics (no cycle)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
 import twai_elephant as EL
 import twai_genplus as GNP   # GN1: skip_id, the strike target is no free cavalry near itself
 import twai_strikelane as SL   # GS1: a free strike side, no lane through own units
+import twai_gsrider as RS   # GS1 fix 14.12.: a side within reach of a free enemy rider is the second choice
 
 H5_RADIUS_M = 150.0      # target this close to the general; no free enemy cavalry this close to general or target
 H5_BREAK = 50            # H1 break score of the target at or above this
@@ -42,17 +44,14 @@ H5_FC_ON = True          # new strike only when the forecast (twai_forecast, GRP
 PASS = object()          # general_strike_target: no H5 decision, the old rules decide
 
 
-def _T(tac):
-    """The tactician's module (twai_tactics) without importing it here."""
-    return sys.modules[type(tac).__module__]
+from twai_unitq import module_of_tac as _T
 
 
-def _pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _pos
 
 
-def _dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dist
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 
 class State:
@@ -120,7 +119,7 @@ def missile_near(tac, g, foes):
             continue
         if e.get("ammo") is not None and e["ammo"] <= 0:
             continue
-        rng = e.get("range") or ((tac.db.get(e["type"]) or {}).get("missile") or {}).get("range") or H5_MISSILE_M
+        rng = db_range(tac.db, e) or e.get("range") or H5_MISSILE_M
         if _dist(_pos(e), _pos(g)) < rng:
             out.append(e)
     return out
@@ -134,7 +133,7 @@ def danger(tac, g, foes, own):
 def front(tac, own, g):
     """Own units that form the front: not the general, not routing, a line role or foot."""
     T = _T(tac)
-    return [a for a in own if a["id"] != g["id"] and not a.get("routing")
+    return [a for a in own if a["id"] != g["id"] and not TRIP.rt(a, "T01-247", "twai_genstrike.front")
             and (tac.roles.get(a["id"]) in FRONT_ROLES or not T.is_cav(tac.db.role_of(a)))]
 
 
@@ -176,7 +175,7 @@ def _ways(tac, g, t, own):
 def _blocker_on(tac, t, foes, pts):
     """Id of a non-routing enemy foot unit (not the target) within H5_WAY_CLEAR_M of the way pts, or None."""
     for f in foes:
-        if f["id"] == t["id"] or f.get("routing") or not tac.alive(f) or not _seen(f) or f.get("kind") == "cav":
+        if f["id"] == t["id"] or TRIP.rt(f, "T01-248", "twai_genstrike._blocker_on") or not tac.alive(f) or not _seen(f) or f.get("kind") == "cav":
             continue
         if _T(tac).is_cav(tac.db.role_of(f)):
             continue      # riders are free_cav_near's business
@@ -186,16 +185,21 @@ def _blocker_on(tac, t, foes, pts):
     return None
 
 
-def way_side(tac, g, t, foes, own):
-    """H5 fix 09.12.: (side, None) = the first free GS1 side (by length) whose way is clear; (None, blocker id) when
-    every way is blocked; (None, None) = straight way, clear (GS1 off)."""
-    first = None
+def way_side(tac, g, t, foes, own, strict=False):
+    """H5 fix 09.12.: (side, None) = the first free GS1 side (by length) whose way is clear (GS1 fix 14.12.: and safe from
+    free enemy riders, else the first clear side as before); (None, blocker id) when
+    every way is blocked; (None, None) = straight way, clear (GS1 off). strict (SU1 fix 15.12., an optional strike):
+    a side that only a free enemy rider reaches is no side, (None, None) when that is all there is."""
+    first, held = None, None
     for name, pts in _ways(tac, g, t, own):
         b = _blocker_on(tac, t, foes, pts)
         if b is None:
-            return name, None
+            if not RS.GS1_RIDER_SIDE_ON or RS.rider_on(tac, g, pts, foes, own, t["id"]) is None:
+                return name, None
+            held = held or (name,)    # GS1 fix 14.12.: clear of foot, but a free enemy rider reaches it: the second choice
+            continue
         first = first or b
-    return None, first
+    return (held[0], None) if held and not strict else (None, first)
 
 
 def way_blocker(tac, g, t, foes, own, side=None):

@@ -249,9 +249,10 @@ check("231709 end to end, VIL2 on: the sally check keeps the village (kind siege
                    and any("Sally check" in x and "VIL1 village map egyptian_minor_city_a minor_a sure from the "
                            "deployment" in x for x in l1)), (t1.battle, l1))
 t0, l0 = res[False]
-check("231709 end to end, switch off: today's result, a field battle in which the AI defends (the logged flip)",
-      not REAL or (t0.battle.get("kind") == "field" and t0.battle.get("ai") == "defender"
-                   and any("Sally out" in x and "AI defends" in x for x in l0)), (t0.battle, l0))
+# SO1 fix 15.12. (owner): a sally keeps the campaign role, so the switch-off field battle keeps the AI attacker
+check("231709 end to end, switch off: a field battle in which the AI keeps its campaign role (attacker, SO1 fix)",
+      not REAL or (t0.battle.get("kind") == "field" and t0.battle.get("ai") == "attacker"
+                   and any("Sally out" in x and "AI attacks" in x for x in l0)), (t0.battle, l0))
 plan = V.local_plan(t1, st) if REAL else {"posture": "attack", "intent": "VIL1 attack by"}
 check("231709 with VIL2: VIL1 runs the village attack (village() true, level easy plan posture attack through the "
       "gaps)", not REAL or (V.village(t1) and plan and plan.get("posture") == "attack"

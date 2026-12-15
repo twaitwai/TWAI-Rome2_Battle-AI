@@ -8,6 +8,8 @@ import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_d
 import types
 
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
+LND.LND1_RULEB_ON = False   # LND1 fix 13.12.: these checks pin the old pull guard (rule B has its own test, test_twai_lnd1rb.py)
 
 fails = []
 

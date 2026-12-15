@@ -66,7 +66,7 @@ OFF = [(CPP, "CPP1_ON", False)]
 print("--- A. data")
 src = open(CPP.__file__, encoding="utf-8").read()
 check("A1 switch CPP1_ON True, start values at the top (seen 15 s, wing 40 m, charge 60 m), log prefix and state named",
-      CPP.CPP1_ON is True and src.index("CPP1_ON = True") < src.index("def _mod(") and CPP.CPP1_SEEN_S == 15
+      CPP.CPP1_ON is True and src.index("CPP1_ON = True") < src.index("from twai_unitq import mod_get as _mod") and CPP.CPP1_SEEN_S == 15
       and CPP.CPP1_SIDE_M == 40.0 and CPP.CPP1_CHARGE_M == 60.0 and '"CPP1: "' in src and '"_cpp1"' in src)
 hooks = {}
 for mod in (CSW, CM, SUP):

@@ -76,6 +76,13 @@ CATALOG = {
     "E207": ("Bridge", "Battle does not start",
              "Fewer than 3 units are moving; deployment phase not finished.",
              "Start the battle; if it stays, send twai_state.txt."),
+    "E208": ("Units", "unit types without unit data (UNK1)",
+             "A unit mod (e.g. Pantheon) adds unit types the unit data set does not know; TWAI guesses their role "
+             "from the type key and uses default stats.",
+             "Build the unit data again with the mods active (1 Install TWAI.bat); send twai_log.txt (UNK1 lines)."),
+    "E209": ("Code", "module error lines in the battle (W0)",
+             "One or more TWAI modules caught an unexpected program error in the battle and went on with a safe default.",
+             "Send twai_general_log.txt (lines '<ID> error: ...' and the 'Error summary' line); play with TWAI_STRICT=1 to stop at the first one."),
     "E301": ("Terrain", "no trigger before the battle",
              "Campaign script twai_campaign2.lua not loaded or the event PendingBattle does not exist.",
              "twai_log.txt: 'twai_campaign2.lua loaded' and 'prebattle written'? Otherwise photo by hand: twai_terrain.py snap."),
@@ -137,6 +144,82 @@ CATALOG = {
 }
 
 REPEAT_WINDOW_S = 60.0
+
+
+# ---------------------------------------------------------------- W0 strict mode and error summary (V4)
+
+DIAG_SUMMARY_ON = True       # W0: one "Error summary" line at the end of a battle (and E209 when N > 0)
+STRICT_ENV = "TWAI_STRICT"   # W0: TWAI_STRICT=1 makes swallow() re-raise (tests and dev runs, never for players)
+SWALLOW_REPEAT = 100         # W0: the same (tag, error type) is logged at 1 and then every 100th time
+ERR_LINE_RE = re.compile(r"^(?:\d\d:\d\d:\d\d )?([A-Z][A-Za-z0-9]*)(?:[: ]+[a-z][a-z-]*)?:? error\b")
+STRICT = os.environ.get(STRICT_ENV, "") == "1"   # value at import; strict() re-reads the environment
+_err_counts = {}             # module ID -> error lines since the last summary
+_swallow_seen = {}           # (tag, exception type) -> count
+
+
+def strict():
+    """True with TWAI_STRICT=1 in the environment (read at every call, so tests can toggle it)."""
+    return os.environ.get(STRICT_ENV, "") == "1"
+
+
+def count_line(s):
+    """Count a log line that is an error line of a module ("UNK1 error: ...", "GE1: error ..."). Never raises."""
+    try:
+        m = ERR_LINE_RE.match(str(s))
+        if m:
+            _err_counts[m.group(1)] = _err_counts.get(m.group(1), 0) + 1
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+def swallow(log, tag, exc, default=None):
+    """An except block calls this instead of passing silently: logs "<tag> error: <Type>: <msg>" (the first time
+    and every SWALLOW_REPEAT-th time per tag and type) and returns default. With strict mode on it re-raises exc.
+    Never raises otherwise, also not when log fails."""
+    if strict():
+        try:
+            if callable(log):
+                log("%s error: %s: %s (strict)" % (tag, type(exc).__name__, exc))
+        except Exception:  # noqa: BLE001
+            pass
+        raise exc
+    try:
+        k = (tag, type(exc).__name__)
+        n = _swallow_seen[k] = _swallow_seen.get(k, 0) + 1
+        if callable(log) and (n == 1 or n % SWALLOW_REPEAT == 0):
+            log("%s error: %s: %s%s" % (tag, type(exc).__name__, exc, " (%d times)" % n if n > 1 else ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return default
+
+
+def error_summary(log, diag=None):
+    """End of battle: one line "Error summary: N error lines in M modules (ID x, ...)" and, with N > 0 and a
+    diag, a warning E209 for twai_errors.txt. Resets the counters. Returns the line (None when switched off)."""
+    try:
+        counts = dict(_err_counts)
+        _err_counts.clear()
+        _swallow_seen.clear()
+        if not DIAG_SUMMARY_ON:
+            return None
+        n = sum(counts.values())
+        top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        line = "Error summary: %d error lines in %d modules%s" % (
+            n, len(counts), " (%s)" % ", ".join("%s %dx" % kv for kv in top) if top else "")
+        if callable(log):
+            log(line)
+        if n > 0 and diag is not None:
+            diag.warn("E209", line[len("Error summary: "):300])
+        return line
+    except Exception as e:  # noqa: BLE001
+        try:
+            if callable(log):
+                log("DIAG error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa: BLE001
+            pass
+        return None
 
 
 def find_claude():

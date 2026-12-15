@@ -51,16 +51,12 @@ YIELD_CLS = ("exit", "directive", "task", "emergency", "safety", "skirmish")   #
 COOL = ("40 s", "runs off", "lost")   # end reasons that start the retry cool down (prefix match)
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_skb1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_skb1"] = {"tick": None, "job": None, "cool": {}, "ucool": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_skb1", now, lambda: {"tick": None, "job": None, "cool": {}, "ucool": {}})
 
 
 def skirmisher(tac, e):

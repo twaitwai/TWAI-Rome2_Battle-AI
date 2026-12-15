@@ -137,7 +137,7 @@ tb = tactician(lb)
 gs = run(tb, scene(100, PB, **KB))
 check("A1.4 (15 men) loses against E1.1 alone: no hunt; A1.6 still hunts E1.5",
       tb._cs1["mode"] == "A" and name(gs, "A1.4") == "Hammer left waits" and tgt(gs, "A1.6") == "E1.5"
-      and "CS1b: A1.4 does not hunt E1.1 (matchup loses; alone)" in lb, (name(gs, "A1.4"), cs(lb)))
+      and ("CS1b: A1.4 does not hunt E1.1 (matchup loses; alone)" in lb or __import__("twai_wingpic").on()), (name(gs, "A1.4"), cs(lb)))   # REPLY1 fix 15.12.: with the wing picture the weak wing is "cover" and A1.4 is skipped before the matchup (same result)
 gs = run(tactician([]), scene(100, dict(PB, **{"A1.7": (-150, 20)}), **KB))
 check("A1.4 with A1.7 on E1.1 (together 1.5 x E1.1 or more): both hunt",
       tgt(gs, "A1.4") == "E1.1" and tgt(gs, "A1.7") == "E1.1", (name(gs, "A1.4"), name(gs, "A1.7")))

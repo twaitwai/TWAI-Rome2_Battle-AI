@@ -17,6 +17,7 @@ Spear or pike: twai_spearguard (spear_db on the tactician side, spear() with st[
 Hooks: twai_tactics (import, apply before F5), twai_cavcycle (import, 5 s check), twai_exec (import, cycle limit,
 attack return). This module imports neither twai_tactics nor twai_exec. Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -39,23 +40,18 @@ SP2_LANE_M = 30.0         # the ride to the rear point keeps this far (plus half
 SP2_COMMIT_M = 60.0       # endgame: a rider this close to its target keeps the charge (SP1 and guard keep the sides)
 SP2_HOPE_S = 20           # rule 4: no rear chance this long in a row: the last rider withdraws
 SP2_SET_ON = True         # SP2 fix 09.12. (owner, session 20261209_103058): in a settlement no recharge into a spear front
-SP2_SET_S = 60            # ... for this long after SP2 pulled the rider out of those spears (guessed: about 4 cycles)
+SP2_SET_S = 30            # ... for this long after SP2 pulled the rider out of those spears (owner 15.12.: 30 s, was 60)
+SP2_FIELD_ON = True       # SP2 fix 15.12. (CAV step 1): spear_ok is the one spear gate for riders in the field too
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _seg(p, a, b):
-    """Distance from point p to the segment a-b."""
-    vx, vz = b[0] - a[0], b[1] - a[1]
-    n = vx * vx + vz * vz
-    k = 0.0 if n < 1e-9 else max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / n))
-    return _d(p, (a[0] + k * vx, a[1] + k * vz))
+from twai_unitq import seg_dist as _seg   # P2b T11 M1
+from twai_unitq import say_once_m as _say_once_m   # P2b B say
 
 
 def _mem(tac):
@@ -66,10 +62,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text):
-    mem = _mem(tac)
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        tac.log(text)
+    _say_once_m(tac, _mem(tac), key, text)
 
 
 # ---------------------------------------------------------------- geometry (bearing as SP1)
@@ -139,15 +132,60 @@ def spear_out(tac, st, u, near, now):
         return False
 
 
-def _settle(tac):
-    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
-    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+from twai_unitq import settle_battle as _settle
 
 
 def _set_mark(tac, uid, sp, now):
-    """SP2 fix 09.12.: remember the spears a rider was pulled out of (settlement only)."""
+    """SP2 fix 09.12.: remember the spears a rider was pulled out of (settlement). SP2 fix 15.12. (field): also per
+    spear unit mem["thrown"][eid] = (now, rider), read by spear_ok. Never writes tac.block (it would forbid the rear)."""
     if SP2_SET_ON and _settle(tac):
         _mem(tac).setdefault("set", {})[uid] = (now, {e["id"] for e in sp})
+    elif SP2_FIELD_ON and not _settle(tac):
+        th = _mem(tac).setdefault("thrown", {})
+        for k in [k for k, v in th.items() if now < v[0] or now - v[0] > SP2_SET_S]:
+            th.pop(k, None)
+        for e in sp:
+            th[e["id"]] = (now, uid)
+
+
+# ---------------------------------------------------------------- the one spear gate (CAV step 1)
+
+def _rider(tac, u):
+    """A charging rider: shock or melee cavalry (not the general, elephants, chariots, javelin cavalry)."""
+    return tac.db.role_of(u) in ("shock_cav", "melee_cav")
+
+
+def spear_ok(tac, st, u, e, mates=(), who=""):
+    """(ok, why): may the rider u charge the enemy e now? Not a spear or pike, not a rider, a settlement battle or
+    SP2_FIELD_ON off: ok. Else (1) free spears (not twai_flankrule.bound, only with FL1b on; who "HM" skips it, the
+    hammer has its own FL1 handling): no. (2) SP2 pulled a rider out of e within SP2_SET_S and u is not in the rear of
+    e: no. (3) who "LR1": the GN1 forecast with the mates (GP flank) must say go. u None (F3 target pick): any rider.
+    Logs "SP2: <uid> no charge on <eid> (<why>)" once per reason. Never raises (an error means ok)."""
+    if not SP2_FIELD_ON or e is None or _settle(tac):
+        return True, ""
+    try:
+        if e.get("routing") or not (SPG.spear_db(tac, e) or SPG.pike_db(tac, e)):
+            return True, ""
+        if u is not None and not _rider(tac, u):
+            return True, ""
+        import twai_flankrule as FL   # lazy: twai_flankrule imports no SP2
+        now, why = st.get("tick") or 0, None
+        if who != "HM" and FL.FL1B_ON and not FL.bound(st, e, u if u is not None else "", mates):
+            why = "free spears (FL1)"
+        th = _mem(tac).get("thrown", {}).get(e["id"])
+        if why is None and th is not None and 0 <= now - th[0] <= SP2_SET_S and (u is None or not rear(e, u)):
+            why = "threw out %s %d s ago" % (th[1], now - th[0])
+        if why is None and who == "LR1" and u is not None:
+            import twai_forecast as FC
+            go, r = FC.decide(tac, st, u, e, tac.foes(st), tac.own(st), mates=tuple(mates), who="LR1")
+            why = None if go else "LR1 forecast no go (ratio %.1f)" % r
+        if why is None:
+            return True, ""
+        _say(tac, ("nochg", u["id"] if u is not None else "F3", e["id"], why[:10], (th or (0,))[0]),
+             "SP2: %s no charge on %s (%s)" % (u["id"] if u is not None else "F3 gang", e["id"], why))
+        return False, why
+    except Exception:  # noqa
+        return True, ""
 
 
 def no_recharge(tac, st, groups, now):
@@ -246,7 +284,7 @@ def endgame(tac, st, foes):
     out = set(getattr(tac, "withdrawn", None) or ())
     own = [u for u in st["units"] if u.get("side") == "A" and u.get("kind") != "ship" and u["men"] > 0
            and not u.get("routing") and u["id"] not in out]
-    live = [e for e in foes if e["men"] > 0 and not e.get("routing")]
+    live = [e for e in foes if e["men"] > 0 and not TRIP.rt(e, "T01-054", "twai_cavspear.endgame")]
     if not own or not live or any(u.get("kind") != "cav" for u in own):
         return None
     if not all(SPG.spear_db(tac, e) for e in live):

@@ -64,3 +64,4 @@ fatigue_probe_out/
 scan_*.txt
 prof.out
 twai_dev/tools/twai_release_silence.txt
+twai_dev/golden/

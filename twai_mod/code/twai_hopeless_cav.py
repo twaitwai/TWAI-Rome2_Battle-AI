@@ -14,12 +14,11 @@ HC_STUCK_M = 10.0
 HC_MAX_S = 180            # at the latest this long after the battle turned hopeless: rout
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 
 class HopelessCav:
@@ -31,7 +30,7 @@ class HopelessCav:
         """Group for a missile cavalry unit in the hopeless mode, or None = rout now (the caller withdraws it)."""
         uid, now = u["id"], st["tick"]
         r = self.mem.setdefault(uid, {"t0": now, "chk": now, "p": _p(u), "mode": None})
-        rng = float(u.get("range") or 0.0)
+        rng = float(db_range(tac.db, u) or u.get("range") or 0.0)
         ammo = u.get("ammo")
         why = None
         if contacts:

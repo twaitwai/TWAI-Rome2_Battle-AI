@@ -21,6 +21,7 @@ twai_startplan (schema, build_system_prompt), twai_general2.build_system_prompt.
 GW1 (21.11., twai_genstay): in a field battle not lost the general's step back (rule 2) stays a move.
 WD3 (25.11., twai_whiteflag): rule 2 only in a lost battle or for a breaking unit, never for LR1/LV6 moves or a
 target behind the own line."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_genclaude as GC   # GW3: Claude's withdraw of the general only as the last resort
@@ -57,12 +58,10 @@ PROMPT_SWAP = (   # twai_general2.INSTRUCTIONS: old text -> RW1 text
 )
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def no_leave(tac):
@@ -78,6 +77,7 @@ def claude_wd_refused(tac, st):
         if GU.profile(tac).get("kind") != "field" or getattr(tac, "hopeless", False):
             return None
         v = tac.verdict
+        TRIP.check("T03-R3", "verdict.level lost but verdict.lost false", lambda: getattr(v, "level", None) == "lost" and not getattr(v, "lost", False), tac)
         if getattr(v, "lost", False) or getattr(v, "level", None) == "lost":
             return None
         ind = v.ind or v.measure(tac, st)
@@ -126,6 +126,12 @@ def request(tac, u, why):
     return True
 
 
+def _refuse(tac, warn, msg):
+    """P2b T02 M3: a refused Claude directive: warning line for Claude and the log line."""
+    warn.append("Directive refused: " + msg)
+    tac.log("Directive from Claude refused: " + msg)
+
+
 def directives(tac, items, st, warn):
     """Hook Tactician.set_directives: withdraw directives and retreat moves are handled here (hold: refused, else
     withdraw); returns the other directives for the old code."""
@@ -162,14 +168,10 @@ def directives(tac, items, st, warn):
             warn.append("Directive refused: %s: %s" % (uid, no))
             continue
         if no_leave(tac):
-            msg = "%s %s refused: %s" % (uid, said, HOLD_NOTE)
-            warn.append("Directive refused: " + msg)
-            tac.log("Directive from Claude refused: " + msg)
+            _refuse(tac, warn, "%s %s refused: %s" % (uid, said, HOLD_NOTE))
             continue
         if not request(tac, u, why):
-            msg = "%s %s refused: the bridge has no withdraw call, the unit fights on" % (uid, said)
-            warn.append("Directive refused: " + msg)
-            tac.log("Directive from Claude refused: " + msg)
+            _refuse(tac, warn, "%s %s refused: the bridge has no withdraw call, the unit fights on" % (uid, said))
             continue
         if d.get("action") != ACTION:
             warn.append("Directive %s %s is a retreat: %s withdraws from the field instead (white flag)" % (uid, said, uid))
@@ -184,7 +186,10 @@ def withdrawn_groups(tac, st, foes, used):
     out = []
     for uid, why in sorted((getattr(tac, "rw_why", None) or {}).items()):
         u = st["by_id"].get(uid)
-        if u is None or u.get("side") != "A" or u["men"] <= 0 or uid in used or uid not in tac.withdrawn:
+        if u is None or u.get("side") != "A" or u["men"] <= 0 or uid in used:
+            continue
+        if uid not in tac.withdrawn:
+            TRIP.note("T02-R6", "rw_why unit not in withdrawn", tac)
             continue
         out.append(tac.wd_group(st, u, foes, why))
         used.add(uid)

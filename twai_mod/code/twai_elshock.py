@@ -24,6 +24,7 @@ Rules here:
 The groups "Elephant EL2 <id>" and "EL2 help <id>" are in twai_front2.KEEP_PREFIX, so F3 and H2 keep their angle.
 No import of twai_tactics. Errors are caught by twai_elephant.Elephants.groups (the E1 fault path).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
@@ -65,8 +66,8 @@ EL2_FOLLOW_WALK_M = 35.0   # follow: walk again when the gap is smaller than thi
 NO_HELP_ROLES = ("missile_inf", "javelin_inf", "artillery", "missile_cav", "elephant")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def front_deg(u, e):
@@ -183,9 +184,7 @@ def limit(tac, u, e):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -1e9) >= EL2_SAY_S:
-        m["said"][key] = now
-        tac.log(text)
+    _say_every(tac, m, key, now, text, EL2_SAY_S)
 
 
 def _charge(uid, t):
@@ -256,7 +255,7 @@ def follow(tac, st, u, foes, own, m):
         return None
     e = min(efoot, key=lambda f: _d(u, f))
     out = set(getattr(tac, "withdrawn", ()) or ()) | set(getattr(tac, "retreating", {}) or {})
-    mine = [a for a in own if a["id"] != u["id"] and a["id"] not in out and not a.get("routing")
+    mine = [a for a in own if a["id"] != u["id"] and a["id"] not in out and not TRIP.rt(a, "T01-152", "twai_elshock.follow")
             and not tac.is_general(a) and not EL.is_elephant(tac, a) and not is_cav(tac, a)
             and tac.eff_role(a) not in NO_HELP_ROLES]                  # line foot only, no skirmish screen
     if not mine:

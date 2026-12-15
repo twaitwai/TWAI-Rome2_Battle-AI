@@ -131,8 +131,9 @@ def kind(tac):
 
 # R1-R2: the session case, full step path
 tac, logs = run_sally()
-check("R1 sally out on a field map ends as a field battle, AI attacks (full step, map evaluation running first)",
-      kind(tac) == ("field", "attacker") and tac.battle.get("sally") is True,
+# SO1 fix 15.12. (owner): a sally keeps the campaign role; here the AI defended in the campaign, so it stays defender
+check("R1 sally out on a field map ends as a field battle, the AI keeps its campaign role (defender) (full step, map evaluation running first)",
+      kind(tac) == ("field", "defender") and tac.battle.get("sally") is True,
       "%s, tac._so1=%r, log %s" % (kind(tac), getattr(tac, "_so1", None),
                                    [l[:120] for l in logs if "SO1" in l or "ally" in l][-6:]), expected_fail="SO1b")
 check("R2 the battle started as the campaign said (siege, settlement_unfortified, AI defender)",
@@ -147,7 +148,7 @@ try:
 finally:
     SO.SO1_ON = True
 check("R3 control: GT24b stand-off breaker off -> the same replay ends as a field battle",
-      kind(tac3) == ("field", "attacker") and any(l.startswith("Sally out:") for l in logs3), kind(tac3))
+      kind(tac3) == ("field", "defender") and any(l.startswith("Sally out:") for l in logs3), kind(tac3))   # SO1 fix 15.12.: role kept
 
 # R4: real settlement evidence (b= buildings in the state) keeps the siege, decided at the first tick
 tac4, logs4 = run_sally(pending_ticks=0, ticks=4, buildings={"b1": {"x": 0.0, "z": 0.0}})
@@ -325,8 +326,11 @@ def spg1_run():
     return first, [l for l in logs if l.startswith("SPG1: ") and "attacks his general" in l]
 
 
-f_on, sl_on = spg1_run()
-f_off, sl_off = with_switch(SG, "SPG1_ON", False, spg1_run)
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): GH2 masses his general with ours earlier and E1.1 routs before the spears start, so
+# the control scene runs with the old need of 2.0 (the SPG1 spear rule is the test, not the cavalry timing)
+import twai_cmdcav as CMDC  # noqa: E402
+f_on, sl_on = with_switch(CMDC, "CMD4_GEN_R", 2.0, spg1_run)
+f_off, sl_off = with_switch(CMDC, "CMD4_GEN_R", 2.0, lambda: with_switch(SG, "SPG1_ON", False, spg1_run))
 check("R18 SPG1: free spears attack his mounted general 60 m before our foot (%s)" % sorted(f_on),
       len(f_on) >= 1 and bool(sl_on), (f_on, sl_on[:1]))
 check("R19 SPG1 control: switch off no spear unit goes for him in the same ticks", not f_off and not sl_off,

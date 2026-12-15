@@ -31,16 +31,13 @@ EK1_FIGHT_S = 20.0       # chosen by us: the strike lasts about this long; help 
 EK1_REACH_S = 30.0       # chosen by us: a melee rider of the group reaches the target within this
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _speed(tac, u):
@@ -50,18 +47,10 @@ def _speed(tac, u):
         return 0.0
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
-def _general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _general
 
 
 def _eta(ctx, u, p):

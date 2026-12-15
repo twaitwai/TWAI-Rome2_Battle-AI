@@ -107,43 +107,28 @@ SECTORS = ("front", "right", "rear", "left")
 
 # ---------------------------------------------------------------- helpers
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import say_window as _say_window   # P2b B say
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_fc3")
-    if m is None:
-        m = tac.__dict__["_fc3"] = {}
-    return m
+    return _mem_get(tac, "_fc3", lambda: {})
 
 
 def _err(tac, e):
-    m = _mem(tac)
-    if m.get("err"):
-        return
-    m["err"] = True
-    try:
-        tac.log("FC3 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "FC3 error: %s: %s", e)
 
 
 def _say(tac, m, key, now, text):
-    last = m.setdefault("said", {}).get(key)
-    if last is not None and 0 <= now - last < FC3_LOG_S:
-        return False
-    m["said"][key] = now
-    tac.log(text)
-    return True
+    return _say_window(tac, m, key, now, text, FC3_LOG_S)
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
-def _add(p, v, k):
-    return (p[0] + v[0] * k, p[1] + v[1] * k)
+from twai_unitq import add_scaled as _add
 
 
 def _bear(v):
@@ -155,9 +140,7 @@ def _sdiff(a, b):
     return (b - a + 180.0) % 360.0 - 180.0
 
 
-def _vec(b):
-    r = math.radians(b)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit as _vec   # P2b T08 M1
 
 
 def _names(ids):
@@ -173,10 +156,7 @@ def _width(u):
 
 
 def _touch(u, foes):
-    try:
-        return bool(_mod("twai_noretreat").touching(u, foes))
-    except Exception:  # noqa: BLE001
-        return any(FC._d(FC._p(e), FC._p(u)) <= 25.0 for e in foes)
+    return _mod("twai_linekeep").melee(u, foes)   # P2b T07 M3: the same NR1 test with the same fallback
 
 
 def _owner(name):
@@ -208,11 +188,7 @@ def _kind(tac, u):
         return "foot" if u.get("kind") == "inf" else None
 
 
-def _general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _general
 
 
 # ---------------------------------------------------------------- mass (FLD7 hook point)

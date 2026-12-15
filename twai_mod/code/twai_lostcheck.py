@@ -51,11 +51,7 @@ LOST1B_PHALANX = 0.5     # chosen by us: when pikes and hoplites give at least t
                          # do not count (riders never charge a closed phalanx front: FL1c, PIKE1, owner phalanx rules)
 
 
-def _mod(name):
-    try:
-        return sys.modules.get(name) or __import__(name)
-    except ImportError:
-        return None
+from twai_unitq import mod_or_none as _mod
 
 
 def _mem(m):
@@ -70,10 +66,17 @@ def _ind(tac, st):
     return v.ind or v.measure(tac, st)
 
 
-def _bal_then(tac, now):
-    """Balance LOST1_FALL_S or more seconds ago (twai_verdict history), None without history that old."""
+def _bal_then(tac, now, side="A"):
+    """Balance LOST1_FALL_S or more seconds ago (twai_verdict history), None without history that old.
+    side "E" (PU2 fix 14.12.): his balance, 100 minus the history value."""
     old = [h for h in getattr(tac.verdict, "hist", None) or () if now - h[0] >= LOST1_FALL_S]
-    return old[-1][3] if old else None
+    return (old[-1][3] if side == "A" else 100.0 - old[-1][3]) if old else None
+
+
+def _side(tac, st, side):
+    """(units of this side the tactician knows, units of the other side it knows). A: own and foes as always. E (PU2 fix
+    14.12., the player): what the AI sees of him (foes) and the AI units (own)."""
+    return (tac.own(st), tac.foes(st)) if side == "A" else (tac.foes(st), tac.own(st))
 
 
 def _abs_free(side):
@@ -82,46 +85,47 @@ def _abs_free(side):
     return (side.get("power") or 0.0) * (side.get("free") or 0.0) / fight if fight > 0 else 0.0
 
 
-def signs(tac, st, board, m, now, why):
-    """List of the sign texts that hold this tick. why: the CMD5c lines broken text or None."""
+def signs(tac, st, board, m, now, why, side="A", ind=None):
+    """List of the sign texts that hold this tick. why: the CMD5c lines broken text or None. side "E" (PU2 fix 14.12.):
+    the signs for the player, ind = his mirrored indicators; sign 3 (own CMD1 board) is skipped, sign 8 is info only."""
     VD, GU, CS = _mod("twai_verdict"), _mod("twai_giveup"), _mod("twai_combatstate")
-    ind = _ind(tac, st)
+    ind = ind if ind is not None else _ind(tac, st)
     own, foe = ind.get("own") or {}, ind.get("foe") or {}
     out = []
     info = []
     bal = ind.get("balance")
-    then = _bal_then(tac, now)
+    then = _bal_then(tac, now, side)
     if bal is not None and bal <= LOST1_BAL_MAX and then is not None and bal < then:
         out.append("balance %.0f falling" % bal)
     ro, rf = ind.get("rate_own") or 0.0, ind.get("rate_foe") or 0.0
     rmin = getattr(VD, "RATE_MIN", 2.0)
     if ro >= rmin and ro > LOST1_RATE_X * max(rf, rmin):
         out.append("losses %.1fx his" % (ro / max(rf, rmin)))
-    alive = {u["id"] for u in st.get("units") or () if u.get("side") == "A" and (u.get("men") or 0) > 0
-             and not u.get("routing")}
-    l1 = m.get("l1") or set()
-    if why:
-        out.append(why)
-    elif l1 and 2 * len([k for k in l1 if k not in alive]) > len(l1):
-        out.append("half of line 1 routing or gone")
+    if side == "A":   # sign 3 needs the own CMD1 board: not for the player
+        alive = {u["id"] for u in st.get("units") or () if u.get("side") == "A" and (u.get("men") or 0) > 0
+                 and not u.get("routing")}
+        l1 = m.get("l1") or set()
+        if why:
+            out.append(why)
+        elif l1 and 2 * len([k for k in l1 if k not in alive]) > len(l1):
+            out.append("half of line 1 routing or gone")
     gone = GU.own_losses(ind) if own else 0.0
     if gone >= LOST1_GONE_PCT:
         out.append("routing and gone %.0f %%" % gone)
     if foe and own and _abs_free(foe) > (own.get("power") or 0.0):
         out.append("his free power above all own fighting power")
     h1 = getattr(tac, "h1", None)
-    mine = tac.own(st)
+    mine, foes = _side(tac, st, side)
     if h1 is not None and mine:
         bad = [u for u in mine if (h1.level(u["id"]) or 0) >= LOST1_WAVER_LEVEL
                or (h1.score(u["id"]) or 0) >= LOST1_WAVER_SCORE]
         if 2 * len(bad) > len(mine):
             out.append("most units wavering (%d of %d)" % (len(bad), len(mine)))
-    g = _general(tac, st, ind, h1, now)
+    g = _general(tac, st, ind, h1, now, side)
     if g:
         out.append(g)
-    foes = tac.foes(st)
     routers = [u for u in st.get("units") or () if u.get("side") == "A" and u.get("routing") and (u.get("men") or 0) > 0]
-    riders = [e["id"] for e in foes if e.get("kind") == "cav" and _free_cav(tac, e, mine)] if routers else []
+    riders = [e["id"] for e in foes if e.get("kind") == "cav" and _free_cav(tac, e, mine)] if routers and side == "A" else []
     if len(riders) >= LOST1_RIDERS_N:
         (info if _f() else out).append("his free riders (%s) can hunt" % ", ".join(riders[:3]))   # owner 08.12.: info only, no sign
     return out
@@ -132,14 +136,15 @@ def _f():
     return getattr(_mod("twai_giveup"), "LOST1F_ON", True)
 
 
-def general_veto(tac, st, bal):
+def general_veto(tac, st, bal, side="A"):
     """Owner 08.12.: text when our general is alive and fighting (in the battle, not routing) and the own stat balance
-    is at or above LOST1_OWN_BAL, else None. Never raises."""
+    is at or above LOST1_OWN_BAL, else None. Never raises. side "E" (PU2 fix 14.12.): his general, bal = his balance."""
     try:
         if bal is None or bal < LOST1_OWN_BAL:
             return None
         for u in st.get("units") or ():
-            if u.get("side") == "A" and u.get("kind") != "ship" and tac.is_general(u) and (u.get("men") or 0) > 0                     and not u.get("routing"):
+            if u.get("side") == side and u.get("kind") != "ship" and tac.is_general(u) and (u.get("men") or 0) > 0 \
+                    and not u.get("routing"):
                 return "general %s alive and fighting, balance %.0f" % (u["id"], bal)
     except Exception:  # noqa: BLE001
         pass
@@ -153,9 +158,9 @@ def _free_cav(tac, e, own):
         return False
 
 
-def _general(tac, st, ind, h1, now):
+def _general(tac, st, ind, h1, now, side="A"):
     """Sign 7 text or None."""
-    gens = [u for u in st.get("units") or () if u.get("side") == "A" and u.get("kind") != "ship"
+    gens = [u for u in st.get("units") or () if u.get("side") == side and u.get("kind") != "ship"
             and (u.get("men") or 0) > 0 and tac.is_general(u)]
     if not gens:
         return "own general gone" if (ind.get("own") or {}).get("general_had") else None
@@ -166,7 +171,7 @@ def _general(tac, st, ind, h1, now):
         return "own general below %d %% men" % round(100 * LOST1_GEN_MEN)
     if h1 is not None and (h1.level(u["id"]) or 0) >= LOST1_WAVER_LEVEL:
         return "own general wavering"
-    near = tac.contacts(u, tac.foes(st))
+    near = tac.contacts(u, _side(tac, st, side)[1])
     R2 = _mod("twai_relief2")
     if near and R2 is not None:
         try:
@@ -185,17 +190,18 @@ def _phalanx(tac, u):
         return False
 
 
-def fresh_veto(tac, st):
+def fresh_veto(tac, st, side="A"):
     """GT2 LOST1b: the veto text when the own fresh units hold LOST1B_RATIO of his power that can fight them, else
     None. Fresh: own land units, not the general, not routing, not wavering (H1 level LOST1_WAVER_LEVEL), men at least
     LOST1B_FRESH of the start men (Tactician.init_men). His power: his known units (VIS1 view), not routing; his riders
-    left out when pikes and hoplites give LOST1B_PHALANX of the fresh power. Never raises (None)."""
+    left out when pikes and hoplites give LOST1B_PHALANX of the fresh power. Never raises (None). side "E" (PU2 fix
+    14.12.): the player's fresh units against the AI units."""
     try:
         h1 = getattr(tac, "h1", None)
         init = getattr(tac, "init_men", None) or {}
         fresh = []
         for u in st.get("units") or ():
-            if u.get("side") != "A" or u.get("kind") == "ship" or u.get("routing") or not (u.get("men") or 0) > 0:
+            if u.get("side") != side or u.get("kind") == "ship" or u.get("routing") or not (u.get("men") or 0) > 0:
                 continue
             if tac.is_general(u) or (h1 is not None and (h1.level(u["id"]) or 0) >= LOST1_WAVER_LEVEL):
                 continue
@@ -206,8 +212,9 @@ def fresh_veto(tac, st):
         fp = sum(max(0.0, float(tac.power(u))) for u in fresh)
         php = sum(max(0.0, float(tac.power(u))) for u in fresh if _phalanx(tac, u))
         VI = _mod("twai_enemyview")
-        his = VI.known(tac, st) if VI is not None and getattr(VI, "VIS1_ON", False) else tac.foes(st)
-        his = [e for e in his if e.get("side") == "E" and e.get("kind") != "ship" and not e.get("routing")
+        his = (VI.known(tac, st) if VI is not None and getattr(VI, "VIS1_ON", False) else tac.foes(st)) if side == "A" \
+            else tac.own(st)
+        his = [e for e in his if e.get("side") != side and e.get("kind") != "ship" and not e.get("routing")
                and (e.get("men") or 0) > 0]
         no_riders = fp > 0 and php >= LOST1B_PHALANX * fp
         counted = [e for e in his if not (no_riders and _rider(tac, e))]
@@ -262,3 +269,30 @@ def check(tac, st, board, m, now, why):
         return None, bal, loss
     tac.log("LOST1: lost (signs: %s) for %d s" % (", ".join(s), now - r["t0"]))
     return "signs: " + ", ".join(s), bal, loss
+
+
+def mirror_lost(tac, st, ind_m, mem, now):
+    """PU2 fix 14.12. (owner 14.12.): the same LOST1 rules with the sides swapped = is the battle lost for the PLAYER?
+    ind_m: the verdict indicators mirrored (his own = our foe), mem: a dict that holds the hold clock ("t0").
+    Returns the reason text while it holds for LOST1_HOLD_S, else None. No log (the caller logs). Sign 3 (own CMD1
+    board) is skipped for him. Never raises: errors go to the caller."""
+    GU = _mod("twai_giveup")
+    loss = GU.own_losses(ind_m) if ind_m.get("own") else 0.0
+    if loss >= LOST1_LOSS_ALL:
+        return "losses %.0f %% at or above %.0f %%" % (loss, LOST1_LOSS_ALL)
+    bal = ind_m.get("balance", 50.0)
+    s = signs(tac, st, None, {}, now, None, "E", ind_m)
+    b = {"ai": {"attacker": "defender", "defender": "attacker"}.get((getattr(tac, "battle", None) or {}).get("ai"))}
+    prof = GU.battle_profile(dict(getattr(tac, "battle", None) or {}, **b))[2]
+    if len(s) < LOST1_SIGNS or loss < prof["loss_min"] or (_f() and bal > LOST1_OWN_BAL):
+        mem["t0"] = None
+        return None
+    v = fresh_veto(tac, st, "E") if LOST1B_ON else None
+    v = v or (general_veto(tac, st, bal, "E") if _f() else None)
+    if v:
+        mem["t0"] = None
+        return None
+    mem["t0"] = now if mem.get("t0") is None else mem["t0"]
+    if now - mem["t0"] < (LOST1_HOLD_S if _f() else 20):
+        return None
+    return "signs: " + ", ".join(s)

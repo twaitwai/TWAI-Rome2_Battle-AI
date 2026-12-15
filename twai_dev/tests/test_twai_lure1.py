@@ -60,7 +60,7 @@ src = open(LU.__file__, encoding="utf-8").read()
 check("A1 switch LURE1_ON True, prefix and state named, start values at the top of the module",
       LU.LURE1_ON is True and src.startswith('"""twai_lure.py - LURE1:') and "tac._lure1" in src
       and (LU.LURE1_ALONE_M, LU.LURE1_END_M, LU.LURE1_CLASS, LU.LURE1_LEVEL) == (150.0, 100.0, "task", "F")
-      and src.index("LURE1_ON = True") < src.index("def _mod("), (LU.LURE1_ALONE_M, LU.LURE1_END_M))
+      and src.index("LURE1_ON = True") < src.index("from twai_unitq import mod_get as _mod"), (LU.LURE1_ALONE_M, LU.LURE1_END_M))
 check("A2 the CMD4 ratio is reused, not copied: no own ratio constant, twai_cmdcav.value and CMD4_SOLO_R/GEN_R/KEEP_D "
       "are read at run time", not any(k.endswith("_R") for k in dir(LU)) and "C4.value(" in src
       and "C4.CMD4_SOLO_R" in src and "C4.CMD4_GEN_R" in src and "C4.CMD4_KEEP_D" in src, [k for k in dir(LU)])
@@ -158,10 +158,14 @@ with setting([(C4, "value", lambda ctx, team, es: 0.6 * len(team))]):
     c = LU.team_for(Ctx, rid[:2], gen, e2)
 with setting([(C4, "value", lambda ctx, team, es: 0.8 * len(team)), (C4, "CMD4_SOLO_R", 2.4)]):
     d = LU.team_for(Ctx, rid, None, e2)
-check("B4 ratio ladder (CMD4): riders nearest first until 1.5 (two of three at 0.8 each), else with the general at 2.0 "
-      "(2.1 yes, 1.8 no); CMD4_SOLO_R is read live (2.4 needs all three)",
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): the 1.8 team with the general is over the need now (B4b pins 2.0: "1.8 no")
+with setting([(C4, "value", lambda ctx, team, es: 0.6 * len(team)), (C4, "CMD4_GEN_R", 2.0)]):
+    c2 = LU.team_for(Ctx, rid[:2], gen, e2)
+check("B4 ratio ladder (CMD4): riders nearest first until 1.5 (two of three at 0.8 each), else with the general at 1.5 "
+      "(owner 15.12.: 2.1 yes, 1.8 yes); CMD4_SOLO_R is read live (2.4 needs all three)",
       a and [u["id"] for u in a[0]] == ["A1.6", "A1.7"] and a[1] is False and b and b[1] is True
-      and abs(b[3] - C4.CMD4_GEN_R) < 1e-9 and c is None and d and len(d[0]) == 3, (a, b, c, d))
+      and abs(b[3] - C4.CMD4_GEN_R) < 1e-9 and c and c[1] is True and d and len(d[0]) == 3, (a, b, c, d))
+check("B4b CMD4_GEN_R pinned to the old 2.0: 1.8 with the general is no team (CMD4_GEN_R is read live)", c2 is None, c2)
 with setting([(C4, "value", lambda ctx, team, es: 1.4), (C4, "CMD4_KEEP_D", 0.3)]):
     r1 = LU.ratio_now(Ctx, rid[:1], e2, False)
 check("B5 running strike keeps on down to need minus CMD4_KEEP_D (1.4 >= 1.2 solo, 1.7 with the general)",

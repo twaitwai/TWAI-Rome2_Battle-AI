@@ -4,6 +4,8 @@ test_twai_h2.py and test_twai_h2b.py (metres, bearing 0 = facing +z, types from 
 melee as the NR1 rule does. Claims of other modules are written by hand (GE3, GE1, PK1, MS1). The last check runs the
 simulator battle of test_twai_tactics through Tactician.step. Start: python twai_dev\\tests\\test_twai_arb1a.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 __import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: this simulated battle measures ARB1, not the withdraw timing
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): S9 runs test_twai_tactics with its GP q pin; stats power on GP q is a mix the game never runs
 import twai_bracecharge as _BRP  # noqa: E402

@@ -59,16 +59,13 @@ SCOUT_PREF = {"missile_cav": 0, "melee_cav": 1, "shock_cav": 2}
 
 # ---------------------------------------------------------------- helpers
 
-def _pos(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _pos
 
 
-def _dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dist
 
 
-def _contact():
-    return float(getattr(sys.modules.get("twai_tactics"), "CONTACT", 25.0))
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
 def _acl():
@@ -83,10 +80,7 @@ def state(tac):
     return s
 
 
-def _say(tac, s, key, text):
-    if key not in s["said"]:
-        s["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once as _say
 
 
 def kind(tac):
@@ -97,25 +91,14 @@ def ai_side(tac):
     return (getattr(tac, "battle", None) or {}).get("ai")
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role
 
 
-def _is_general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa
-        return bool(u.get("general"))
+from twai_unitq import is_general as _is_general
 
 
-def _is_cav(tac, u):
-    try:
-        return bool(tac.is_cav_unit(u))
-    except Exception:  # noqa
-        return u.get("kind") == "cav"
+from twai_unitq import is_cav as _is_cav
+from twai_unitq import release_old as _release_old_u   # P2b B release
 
 
 def _unseen(st):
@@ -140,14 +123,7 @@ def _claim(tac, s, uid, src, why, now):
 
 def _release_old(tac, s):
     """Claims of last tick that AM1 did not rewrite this tick are released (the unit is free at once)."""
-    for uid in s["mine"] - s["mine_now"]:
-        try:
-            c = _acl().claim_of(tac, uid)
-            if c and c.get("src") in (SRC, SRC_SCOUT):
-                _acl().release(tac, uid)
-        except Exception:  # noqa
-            pass
-    s["mine"] = s["mine_now"]
+    _release_old_u(tac, s, _acl, lambda x: x in (SRC, SRC_SCOUT))
 
 
 def _in_contact(u, foes, cm):

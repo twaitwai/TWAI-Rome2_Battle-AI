@@ -107,6 +107,8 @@ def through(gs, uid):
 __import__("twai_elshock").EL2_SET_ON = False   # re-baseline 09.12. (VIL4a fix worker): the EL2 settlement brace
 #   rule of 470eb9c (owner 09.12.) changes the elephant charges of this proxy and flipped W5 (VIL4A_WP off/on own/his lost
 #   173/756 vs 210/654; with EL2_SET_ON off 218/637 vs 175/748 as measured); W5 measures the waypoint latch, not EL2
+__import__("twai_genhome").GE4_MULTI_ON = False   # GE4 fix 14.12. pin: the general behind his own gap group changes the
+#   chaotic proxy fight (W1 through ticks, W5 losses); W1-W5 measure the waypoint latch (test_twai_ge4fix covers the general)
 V.VIL4A_COL_ON = False   # VIL4a fix 09.12. (own column points): W0-W5 measure the old shared through point
 __import__("twai_vilarrive").VIL4D_SOON_ON = False   # VIL4d fix 09.12. pin: the early go changes the chaotic W5 proxy timing (own lost 206 vs 157)
 V.VIL4G_TEAM_ON = False   # VIL4g fix 09.12. (whole-attack team): W5 compares the latch under ALN1c's gap group team

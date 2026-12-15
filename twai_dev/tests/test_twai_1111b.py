@@ -187,7 +187,7 @@ try:
     sp_old, T.STARTPLAN_ON = T.STARTPLAN_ON, False
     lines = []
     for k in range(45):
-        us = [unit("A1.1", "gen", 0, -60, 35), unit("A1.2", "pike", -20, 0, 90), unit("A1.3", "hop", 30, 0, 70),
+        us = [unit("A1.1", "gen", 0, -60, 35), unit("A1.2", "pike", -20, 0, 90), unit("A1.3", "hast", 30, 0, 70),  # swords: a phalanx stays since 12.12.
               unit("A1.24", "arch", 60, -30, 62), unit("E1.2", "hast", -20, 20, 160), unit("E1.3", "hast", 150, 200, 160),
               unit("E1.4", "hast", -150, 200, 160)]
         st = scene(300 + k, us)

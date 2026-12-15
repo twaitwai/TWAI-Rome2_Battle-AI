@@ -36,16 +36,14 @@ VILP_LOG = "VIL4a: "
 NRP1_VIL_ON = True   # NRP1 fix 09.12.: a relieved phalanx leaves the NR1d hold in a village too (VIL4d hand-over only)
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
 def _v():
     return _m("twai_village")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 # ---------------------------------------------------------------- 1. own column points (VIL4a fix)

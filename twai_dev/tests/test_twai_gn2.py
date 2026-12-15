@@ -4,6 +4,8 @@ hooks in twai_genplus._start and _keep, twai_support.general, wrapper twai_gengu
 Tactician.general_groups and step where possible, the SU1 cases with a patched pick. Synthetic scenes, types from
 twai_units.json, H1 is a stub. Start: python test_twai_gn2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import math
 import os
 

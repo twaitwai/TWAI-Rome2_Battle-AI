@@ -52,15 +52,10 @@ FOOT_ROLES = ("melee_inf", "spear_inf", "pike_inf", "special")
 PHASES = ("form", "advance")
 
 
-def _ang(a, b):
-    """Angle between two unit vectors in degrees."""
-    c = max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))
-    return math.degrees(math.acos(c))
+from twai_unitq import ang_unit as _ang   # P2b T08 M2
 
 
-def _unit(dx, dz):
-    d = math.hypot(dx, dz)
-    return (dx / d, dz / d) if d > 1e-6 else None
+from twai_unitq import unit_dxz as _unit   # P2b T08 M4
 
 
 def fit(pts):

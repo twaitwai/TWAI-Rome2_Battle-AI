@@ -13,11 +13,13 @@ except the enemy general: when he is uncovered, free riders hunt and kill him.
    One hunt at a time; none while F3 already gangs on him. Ends on cover, a blocked lane, a rider at H1 level 4,
    his death or rout, sight loss or after FE1_HUNT_S. Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_front2 as F2
 import twai_gangup as GNG
 import twai_tactics as T
+import twai_wingpic as WPC   # REPLY1 fix 15.12.: no hunt while the wing of the general is "cover"
 
 FE1_NEAR_M = 150.0        # owner: an enemy this close to an own unit is never ignored
 FE1_REACH_S = 60.0        # an enemy that reaches the fight or an own unit this fast (run speed) takes part
@@ -34,8 +36,7 @@ FE1_MAX = 3               # owner: 1 to 3 riders
 FE1_SAY_S = 60
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _say(tac, mem, key, now, text):
@@ -76,7 +77,7 @@ class Filter(object):
         self.tick = now
         own, foes = tac.own(st), tac.foes(st)
         pts = [((a["x"] + e["x"]) / 2.0, (a["z"] + e["z"]) / 2.0) for a in own for e in foes
-               if not e.get("routing") and not a.get("routing") and T.dist(_p(a), _p(e)) < T.CONTACT * 1.4]
+               if not TRIP.rt(e, "T01-176", "twai_farfoes.Filter.update") and not TRIP.rt(a, "T01-177", "twai_farfoes.Filter.update") and T.dist(_p(a), _p(e)) < T.CONTACT * 1.4]
         self.active = bool(pts and own)
         if not self.active:
             self.out, self.far_since, self.centre = set(), {}, None
@@ -96,7 +97,7 @@ class Filter(object):
         return self
 
     def part_now(self, tac, e, own, now):
-        if e.get("routing") or tac.is_general(e):
+        if TRIP.rt(e, "T01-178", "twai_farfoes.Filter.part_now") or tac.is_general(e):
             return True
         d_own = min([T.dist(_p(e), _p(a)) for a in own] or [1e9])
         if d_own < FE1_NEAR_M:
@@ -255,8 +256,12 @@ def _hunt(tac, st, groups, foes):
         return
     c = F2._Ctx(tac, st, groups, foes)
     c.foes_list = list(foes)
-    gen = next((e for e in foes if tac.is_general(e) and not e.get("routing")), None)
+    gen = next((e for e in foes if tac.is_general(e) and not TRIP.rt(e, "T01-182", "twai_farfoes._hunt")), None)
     f3 = (tac.__dict__.get("_f3") or {}).get("gang") or {}
+    if gen is not None and WPC.veto(tac, st, None, gen) and not any(   # REPLY1 fix 15.12.: his wing is "cover"
+            gen in c.touch.get(x, []) for x in (mem["hunt"] or {}).get("units", ())):   # (outnumbered): no hunt
+        mem["hunt"] = None
+        return
     if gen is not None and gen["id"] in f3:
         if mem["hunt"]:
             _end(c, mem, "F3 gangs on him")

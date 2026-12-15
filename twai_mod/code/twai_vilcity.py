@@ -31,8 +31,8 @@ NET_KEYS = ("id", "a", "b", "pt", "line")   # what the street modules read of a 
 VC_GAP_M = 40.0   # a point this near a gap point is at the village (TWAI guess: VIL1_FIGHT_M 30 m + 10 m)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _V():
@@ -57,10 +57,7 @@ class View:
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_vilcity")
-    if m is None:
-        m = tac.__dict__["_vilcity"] = {"view": None, "depth": 0}
-    return m
+    return _mem_get(tac, "_vilcity", lambda: {"view": None, "depth": 0})
 
 
 def model(tac):

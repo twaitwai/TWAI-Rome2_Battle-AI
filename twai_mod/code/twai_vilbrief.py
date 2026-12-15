@@ -37,8 +37,8 @@ def _V():
     return twai_village
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import say_once_m as _say_once_m   # P2b B say
 
 
 def _mem(tac):
@@ -46,10 +46,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text):
-    m = _mem(tac)
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+    _say_once_m(tac, _mem(tac), key, text)
 
 
 def model(tac):

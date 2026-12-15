@@ -20,6 +20,7 @@ gaps) and twai_building_cats.json is merged into --out at every set build. A set
 no scale maps: TWAI then uses the raw values (twai_unitset.add_ref_values).
 """
 
+from twai_unitq import read_json_or   # P2b T17 M6
 import argparse
 import json
 import re
@@ -350,16 +351,7 @@ def rank_pairs(values):
     return out
 
 
-def interp(x, pts):
-    """Piecewise linear through pts [(x, y)] sorted by x; clamped at both ends."""
-    if not pts:
-        return x
-    if x <= pts[0][0]:
-        return pts[0][1]
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-        if x <= x1:
-            return y0 if x1 == x0 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return pts[-1][1]
+from twai_unitq import interp
 
 
 def scale_values(units):
@@ -460,11 +452,7 @@ def main(argv=None):
     if D.REL2_ON:   # REL2: building categories for twai_stadt from the same packs
         print("%d building categories" % D.write_building_cats(db, a.out, write_json))
     man_path = os.path.join(a.out, "twai_unitsets.json")
-    try:
-        with open(man_path, "r", encoding="utf-8") as f:
-            man = json.load(f)
-    except (OSError, ValueError):
-        man = {}
+    man = read_json_or(man_path, {})   # P2b T17 M6
     man.setdefault("_note", "Z18d: TWAI unit data per mod set. twai_general2.py reads used_mods.txt at the start of "
                             "every battle and takes the set whose battle_packs (packs with battle tables, in load "
                             "order) match. maps: value -> reference-set value by rank (for thresholds tuned on ref).")

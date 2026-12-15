@@ -39,6 +39,7 @@ Logs "GH4: ..." (the full reasoning in one line at the commit, "no, <reason> (..
 error: GH3 behaviour). Values chosen by us (owner: decisions left to us); the owner may change them. No import of
 twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -57,16 +58,13 @@ BACK = "GH2 back %s"   # OWNERS row "GH2 " (class task)
 COVER = "GH2 cover %s"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _names(ids):
@@ -115,7 +113,7 @@ def trap(tac, g, his, own, grp, t_end):
 def _line(tac, own, team_ids):
     DS = _mod("twai_detailstrike")
     roles = getattr(tac, "roles", None) or {}
-    foot = [u for u in own if u["id"] not in team_ids and not DS._rider(tac, u) and not u.get("routing")]
+    foot = [u for u in own if u["id"] not in team_ids and not DS._rider(tac, u) and not TRIP.rt(u, "T01-206", "twai_gencav._line")]
     l1 = [u for u in foot if roles.get(u["id"]) == "line1"]
     return l1 or foot, foot
 

@@ -63,13 +63,7 @@ When the terrain map arrives later in the battle, use it from then on.
 Keep the intent short. Do not explain beyond the intent."""
 
 
-def rule_lines(path):
-    """Only lines starting with '- ' go to Claude."""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return [l.rstrip() for l in f if l.startswith("- ")]
-    except OSError:
-        return []
+from twai_unitq import rule_lines
 
 
 def build_system_prompt(level, rules_path, strategy_path):

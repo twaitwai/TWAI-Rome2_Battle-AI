@@ -65,16 +65,7 @@ def _int(v):
         return None
 
 
-def read_kv(path):
-    """(dict of the key=value lines, mtime) of the prebattle file, or (None, None) without a file. A key that comes
-    more than once (attacker.trait) keeps its last value."""
-    try:
-        mt = os.path.getmtime(path)
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            kv = dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
-        return kv, mt
-    except OSError:
-        return None, None
+from twai_battlemap import read_kv   # P2b T17 M4
 
 
 def player_role(kv):

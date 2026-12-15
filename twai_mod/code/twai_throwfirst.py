@@ -24,8 +24,7 @@ THROW_KINDS = ("inf", "cav")
 STALL_S = 8          # Fix 17.11. (coordinator review): ammo unchanged this many seconds in throwing range -> charge
 
 
-def _dist(a, b):
-    return ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
+from twai_unitq import dist_xz_pow as _dist
 
 
 def _ammo(u):

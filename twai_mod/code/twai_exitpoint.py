@@ -26,6 +26,7 @@ Modes: "off" = exactly today; "shadow" = compute and log only ("ARB7c shadow:"),
 Field battles only (twai_arbclaim.field); sieges and st None keep today's code. Never raises (one "ARB7c error" line
 per battle, the caller's point). Memory tac._arb7c. Executor side (PIKE1 hold_exit, DG1 repeats) unchanged (ZR2).
 """
+from twai_unitq import away_axis   # P2b T16 M6
 import math
 import sys
 
@@ -40,21 +41,19 @@ EP_SAY_S = 10             # the same line for the same unit and caller at most t
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _norm(v):
-    n = math.hypot(v[0], v[1])
-    return (v[0] / n, v[1] / n) if n > 1e-6 else None
+from twai_unitq import unit_vec as _norm
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import say_window as _say_window   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def mode():
@@ -78,29 +77,15 @@ def live(tac, st):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_arb7c")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_arb7c"] = {"tick": None, "keep": {}, "said": {}, "n": {}, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_arb7c", now, lambda: {"tick": None, "keep": {}, "said": {}, "n": {}, "err": False})
 
 
 def _err(tac, e):
-    m = tac.__dict__.get("_arb7c") or {}
-    if not m.get("err"):
-        m["err"] = True
-        try:
-            tac.log("ARB7c error: %s: %s" % (type(e).__name__, e))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, tac.__dict__.get("_arb7c") or {}, "ARB7c error: %s: %s", e)
 
 
 def _say(tac, m, key, now, text):
-    t = m["said"].get(key)
-    if t is not None and 0 <= now - t < EP_SAY_S:
-        return
-    m["said"][key] = now
-    tac.log(text)
+    _say_window(tac, m, key, now, text, EP_SAY_S)
 
 
 def _count(m, src):
@@ -208,11 +193,7 @@ def rider(tac, st, u, foes, default, now, src, bl=None):
         if ref is None:
             ref = CX._away(tac, st, u, foes, NR.touching(u, foes))
             if ref is None:
-                try:
-                    f = tac.axes()[0]
-                    ref = (-f[0], -f[1])
-                except Exception:  # noqa: BLE001
-                    ref = (0.0, -1.0)
+                ref = away_axis(tac)   # P2b T16 M6
         if default is not None:
             to, why = _resolve(tac, c, u, here, (float(default[0]), float(default[1])), (), length, ref, None, skip)
             hit = why

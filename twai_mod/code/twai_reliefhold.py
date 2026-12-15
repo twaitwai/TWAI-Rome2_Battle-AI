@@ -40,23 +40,16 @@ H4C_TAKERS = ("Claude", "PT1")   # board owners whose attack on the relief's ene
 INF = float("inf")
 
 
-def _mod(name):
-    try:
-        return sys.modules.get(name) or __import__(name)
-    except ImportError:
-        return None
+from twai_unitq import mod_or_none as _mod
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
 def _mem(tac, now):

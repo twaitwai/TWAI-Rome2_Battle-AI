@@ -23,6 +23,7 @@ Who reacts to the label: LR1 (parse_why "Battle state critical", no rule acts on
 critical both), GE1 (twai_genfight: critical only), RW1 rule 2 (critical only, gated by A).
 Switch WD3_ON False: everything as before. No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -39,8 +40,7 @@ def _mod(name):
     return m
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def local_set_plan(tac, plan, st, src):
@@ -58,12 +58,13 @@ def really_lost(tac):
     try:
         return bool(_mod("twai_genstay").lost(tac))
     except Exception:  # noqa
+        TRIP.note("T03-R4", "really_lost raised, hopeless fallback used", tac)
         return bool(getattr(tac, "hopeless", False))
 
 
 def breaking(tac, u):
     """A: the unit is about to break: routing, or H1 level or break score at LOST1's wavering marks."""
-    if u.get("routing"):
+    if TRIP.rt(u, "T01-604", "twai_whiteflag.breaking"):
         return True
     h1 = getattr(tac, "h1", None)
     if h1 is None:
@@ -79,7 +80,7 @@ def behind_line(tac, u, to, own):
     """A: the target lies within GW1's near distance of an own fighting unit (not the unit itself, not withdrawn)."""
     wd = getattr(tac, "withdrawn", None) or ()
     mates = [a for a in own if a["id"] != u["id"] and a["id"] not in wd and (a.get("men") or 0) > 0
-             and not a.get("routing")]
+             and not TRIP.rt(a, "T01-605", "twai_whiteflag.behind_line")]
     if not mates:
         return None
     m = min(mates, key=lambda a: _d((a["x"], a["z"]), to))

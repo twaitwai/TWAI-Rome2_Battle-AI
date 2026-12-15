@@ -35,12 +35,10 @@ SN_VIL_OUT_M = 40.0       # a gap's "outside" point lies this far out along its 
 SN_VIL_HOLD_M = 60.0      # chosen: mass attack gap ranking: a gap his whole foot holds costs this much way more (stats share)
 
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 def edges(c):
@@ -514,10 +512,12 @@ class Spread:
         allf = {i for fr in F.values() for i in front_edges(c, fr)}
         foot = [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing")]
         pinned = [fr for fr in F.values() if any(dist(pos(u), pos(f)) <= SN_CONTACT_M for u in foot for f in fr["foes"])]
+        pinned = self.SCV.rh_pinned(sa, st, F, pinned)               # SCV1 fix 12.12.: rider army, no fit foot: every front
         pinned = self.CA.fit(self, tac, st, pinned, bool(cand))     # SN4b: spears pinned 5 s and still
         scv, pk = self.SCV.SCV1_ON, {fr["key"] for fr in pinned}    # SCV1: blockades closed, class 1 only when pinned
         closed |= self.SCV.blockade(tac, st, F) if scv else set()
-        from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general")
+        rh = self.SCV.bypass(sa, st)    # SCV1 fix 12.12.: a rider army (no fit foot) may ride at any front without spears
+        from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general") or rh
         for uid, u in sorted(cand.items()):
             if self.CA.lurk(self, tac, st, u, by, add):    # SN4b: lurks after a dropped way
                 continue

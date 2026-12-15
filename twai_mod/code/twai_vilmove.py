@@ -53,14 +53,7 @@ def info(models, defenders, attackers, fam=None, region=None, mem=None):
         if fam:
             rows = V.family_rows(rows, fam)[0]     # VIL2e: a layout it excluded is never a candidate
         best = rows[0][0][0]
-        cands, seen = [], set()
-        for f, m in rows:
-            lay = V.layout(m)
-            if lay in seen or best - f[0] >= V.VIL1B_SURE_MARGIN:
-                continue
-            seen.add(lay)
-            if V.rules_ok(f):
-                cands.append({"model": m, "lay": lay, "points": f[0]})
+        cands = V.layouts(rows, best)   # P2b T16 M4
         return {"cands": cands, "region": region, "mem": mem}
     except Exception:  # noqa
         return None
@@ -94,14 +87,7 @@ def forget(path, region, m):
     if not isinstance(old, dict) or (old.get("tile"), old.get("size")) != (m.tile, m.size):
         return False
     del d[region]
-    try:
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=1, sort_keys=True)
-        os.replace(tmp, path)
-        return True
-    except OSError:
-        return False
+    return _V()._save_json(path, d)
 
 
 def _wrong(g, lay):

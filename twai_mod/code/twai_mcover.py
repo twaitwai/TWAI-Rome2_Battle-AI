@@ -47,12 +47,10 @@ FORT1F_MS1_ON = True       # FORT1f (game test 20261207_114542 battle A): MS1 / 
 #                            (ML1 took fort missiles out of the palisade to stand behind units outside)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def firing_place(tac, u, g, st):
@@ -76,6 +74,19 @@ def firing_place(tac, u, g, st):
         if g.get("to") and len(g["units"]) == 1:
             return (g["to"][0], g["to"][1])
     return _p(u)
+
+
+def _spear_unit(tac, a):
+    """Json spear flag; W0.2 (UNK1_SPEAR_ON): a type without unit data counts by its guessed role (spear / pike)."""
+    d = tac.db.get(a["type"]) or {}
+    if d.get("spear"):
+        return True
+    try:
+        T = sys.modules.get("twai_tactics")
+        return bool(T is not None and not d and getattr(T, "UNK1_SPEAR_ON", False)
+                    and tac.db.role_of(a) in ("spear_inf", "pike_inf"))
+    except Exception:  # noqa
+        return False
 
 
 def _acl():
@@ -239,7 +250,7 @@ def _cover_groups(tac, st, groups, foes, contact):
                      and _arb_ok(tac, a["id"], now)]   # ARB2: not held by another module
             if cands:
                 spear_first = bool(cav)
-                esc = min(cands, key=lambda a: (0 if (spear_first and (tac.db.get(a["type"]) or {}).get("spear")) else 1,
+                esc = min(cands, key=lambda a: (0 if (spear_first and _spear_unit(tac, a)) else 1,
                                                 _d(_p(a), _p(u))))
                 escorts[uid] = esc["id"]
                 say(uid, "esc" + esc["id"], "Missiles %s: no own melee unit within %d m of its firing place (%s %s %.0f m "

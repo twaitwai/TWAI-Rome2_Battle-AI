@@ -77,31 +77,22 @@ WAIT = "waits to strike"
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
-def _ammo(u):
-    return not (u.get("ammo") is not None and u["ammo"] <= 0)
+from twai_unitq import has_ammo as _ammo
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing") and u.get("visible") is not False
+from twai_unitq import alive_visible as _alive
 
 
 def _r(v):
@@ -294,6 +285,23 @@ def _get(tac, now):
     return _mem(tac, now) if isinstance(m, dict) else None
 
 
+def _ku1(tac, st, baits, r0, go, need):
+    """W2.1 KU1 shadow: the first bait rider against the nearest enemy rider with the rider superiority and the
+    answer of the CMD4f gate (no bait target is chosen yet at this gate). Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE != "shadow" or not baits:
+            return
+        CH = _mod("twai_cavhold")
+        u = baits[0]
+        es = [f for f in tac.foes(st) if CH.rider(tac, f)]
+        if es:
+            e = min(es, key=lambda f: _d(_p(f), _p(u)))
+            KU.shadow(tac, st, "CMD4F", u, e, KU.kind_of(tac, st, u, e, False, baits), r0, go, need)
+    except Exception as ex:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
+
+
 def _task(tac, st, board, F, goal, t):
     if not st or not isinstance(st.get("by_id"), dict):   # no field state: the task as it is
         return t
@@ -310,6 +318,7 @@ def _task(tac, st, board, F, goal, t):
     if why is None:
         r0 = CH.army_ratio_without_general(tac, st)
         need = CMD4F_SUP_R * (_mod("twai_cavsweep").CS1_OFF_F if m["on"] else 1.0)
+        _ku1(tac, st, baits, r0, r0 >= need, need)   # W2.1: KU1 shadow, log only
         if r0 < need:
             why = "rider superiority %s without the general under %.2f" % (_r(r0), need)
     if why is None:

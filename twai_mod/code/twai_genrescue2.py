@@ -19,6 +19,7 @@ counter-charges E1.5 (alone)"), switch GE5_ON. Field only (GE2 gate). Never rais
   spear unit of line 1 or 2 stands 20 m behind the end of line 1 on that side ("Spear guard SP3 <uid>", claim class
   safety), while the cavalry is within SP3_SIDE_M of that end; at most one unit per side.
 No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_genescape as GE
@@ -35,8 +36,8 @@ MEET_G = "General GE2 rescue meets %s"
 RIDER_G = "Guard general GE2 rescue %s"
 
 
-def _d(a, b):
-    return math.hypot(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"]))
+from twai_unitq import dist_xz_float as _d
+from twai_unitq import err_msg as _err_msg   # P2b B err
 
 
 def _GG():
@@ -45,14 +46,7 @@ def _GG():
 
 
 def _err(tac, ex):
-    msg = "%s: %s" % (type(ex).__name__, ex)
-    try:
-        seen = tac.__dict__.setdefault("_ge5_err", set())
-        if msg not in seen:
-            seen.add(msg)
-            tac.log("GE5 error: %s" % msg)
-    except Exception:  # noqa
-        pass
+    _err_msg(tac, tac.__dict__.setdefault("_ge5_err", set()), "GE5 error: %s", ex)
 
 
 # ---------------------------------------------------------------- 2. spears, not pikes
@@ -73,7 +67,7 @@ def label(tac, a):
 def is_hoplite(tac, a):
     try:
         import twai_pikes as PK
-        return PK.label(tac.db, tac.db.get(a["type"]) or {}) == "spear phalanx"
+        return PK.label(tac.db, tac.db.get(a["type"]) or {}) == "spear phalanx" or PK.unk_kind(tac.db, a["type"]) == "hoplite"   # W0.2
     except Exception:  # noqa
         return False
 
@@ -184,7 +178,7 @@ def wing_guards(tac, st, groups, foes, used):
         fwd, lat = tac.axes()
         ln = [u for u in tac.with_role(st, "line1") if tac.alive(u)]
         own = tac.own(st)
-        cav = [e for e in foes if not e.get("routing") and tac.is_free_cav(e, own)] if ln else []
+        cav = [e for e in foes if not TRIP.rt(e, "T01-244", "twai_genrescue2.wing_guards") and tac.is_free_cav(e, own)] if ln else []
         if not cav:
             for s_, uid in list(m["side"].items()):
                 tac.log("SP3: %s released from the %s end of the line (no free cavalry)" % (uid, _side(s_)))

@@ -41,17 +41,13 @@ RM_ABLE_FRAC = 0.3      # the crew is able while it has this share of its men at
 RM_STALL_LOG_S = 60     # a never commanded crew at the gate with no damage this long is logged (no order)
 
 
-def _sg(sa):
-    """The twai_siege module of this SiegeAttack (constants), without an import cycle."""
-    return sys.modules[type(sa).__module__]
+from twai_unitq import module_of as _sg
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _mem(sa):

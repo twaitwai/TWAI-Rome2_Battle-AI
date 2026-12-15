@@ -11,6 +11,9 @@ import sys
 sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_landing as LND  # noqa: E402
+import twai_beachside as _BSD  # noqa: E402
+_BSD.LND1_SIDE_ON = False   # pinned off (LND1 fix 14.12.): the scenes expect the old beach pick, which sails over the land side of a village beach line; test_twai_portdef_1412.py covers the new rule
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
 LND.LND1_TURN_ON = False   # fix 09.12. (15): these checks pin the old 70/80 m water point; the turn point: test_twai_lnd1n.py
 import twai_tactics as T  # noqa: E402
 T.LND.LND1_OWN_ON = False   # pin LND1 fix 08.12. (3): this test measures the game AI hand-over (release / planner); the own landing is test_twai_lnd1f.py
@@ -18,6 +21,8 @@ import twai_landing as _L9  # noqa: E402
 _L9.LND1_TIME_ON = _L9.LND1_SEA_SAFE_ON = False   # pin 09.12.: the old beach score (shortest walk, land reach only)
 _L9.LND1_OFF_CITY_ON = False   # pin 09.12.: these checks measure the 70 m water point of 07.12. (owner 09.12.: now 80 m, see test_twai_lnd1e.py)
 import twai_village as V  # noqa: E402
+import twai_mapgate as _MG  # noqa: E402
+_MG.VIL1_MAP_SHIPS_ON = False  # synthetic ship spots lie inside houses of the real map (inland of the real beach), not a real scene; the ship check is tested in test_twai_mapgate_1415.py
 
 fails = []
 

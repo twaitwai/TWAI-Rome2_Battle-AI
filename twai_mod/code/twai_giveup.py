@@ -38,6 +38,14 @@ PROFILES = {
 }
 FALLBACK = ("field", "defend")   # battle type or side unknown: the field profile (both field sides are equal)
 
+# GU2 (owner 13.12.2026, player reports "retreats at 40 %", "withdrew before the attack"): later withdraw and never
+# before the armies really fought. Both switches off = the rules before 13.12.
+GU2_LOSS_ON = True       # loss_min of the profiles in GU2_LOSS_MIN (field both sides, village attack) ...
+GU2_LOSS_MIN = {("field", "attack"): 60.0, ("field", "defend"): 60.0, ("settlement", "attack"): 60.0}   # ... (owner: 60)
+GU2_CONTACT_ON = True    # no hopeless before the first contact + GU2_CONTACT_S (owner 13.12.: every battle type)
+GU2_CONTACT_S = 120      # owner 13.12.: seconds after the first contact
+GU2_CONTACT_PCT = 1.0    # chosen: dead or gone + routing of either side at or above this percent counts as contact
+
 
 def battle_profile(battle):
     """(kind, side, profile) from twai_tactics.battle_kind() (dict with kind, ai, battle_type) or None.
@@ -65,6 +73,8 @@ def battle_profile(battle):
     bal, loss, after = PROFILES[(kind, side)]
     if not LOST1F_ON and kind == "field":
         loss = 30.0   # LOST1 fix off: the field loss_min before owner 08.12.
+    elif GU2_LOSS_ON and (kind, side) in GU2_LOSS_MIN:
+        loss = GU2_LOSS_MIN[(kind, side)]   # GU2 (owner 13.12.): later withdraw
     return kind, side, {"kind": kind, "side": side, "bal_max": bal, "loss_min": loss, "after": after, "known": known,
                         "battle_type": bt or "-"}
 
@@ -124,9 +134,49 @@ def tac_allows(tac, st):
     try:
         v = tac.verdict
         ind = v.ind or v.measure(tac, st)
-        return allows(profile(tac), ind)
+        return allows(profile(tac), ind) and contact_ok(tac, st)   # GU2: not before the first contact + 120 s
     except Exception:
         return False
+
+
+def track_contact(tac, st, ind=None):
+    """GU2: remembers the tick of the first contact in tac._gu2_contact (melee of an own unit, or dead or gone +
+    routing of either side at or above GU2_CONTACT_PCT). Called by twai_verdict every tick and by contact_ok. A new
+    battle (the tick went back) starts again. Never raises."""
+    try:
+        now = st.get("tick") or 0
+        c = getattr(tac, "_gu2_contact", None)
+        if c is not None and now < c:
+            c = tac._gu2_contact = None
+        if c is not None:
+            return c
+        hit = False
+        if ind and ind.get("own") and ind.get("foe"):
+            o, f = ind["own"], ind["foe"]
+            hit = (o.get("dead", 0) + o.get("rout", 0) >= GU2_CONTACT_PCT
+                   or f.get("dead", 0) + f.get("rout", 0) >= GU2_CONTACT_PCT)
+        if not hit:
+            foes = [e for e in tac.foes(st) if (e.get("men") or 0) > 0]
+            hit = any(tac.contacts(u, foes) for u in tac.own(st)) if foes else False
+        if hit:
+            tac._gu2_contact = now
+            tac.log("GU2: first contact at t=%d: no withdraw before t=%d (owner 13.12.)" % (now, now + GU2_CONTACT_S))
+        return tac._gu2_contact if hit else None
+    except Exception as e:  # noqa: BLE001
+        return __import__("twai_diag").swallow(getattr(tac, "log", None), "GU2", e, None)   # W0
+
+
+def contact_ok(tac, st):
+    """GU2: True when hopeless may be set: the first contact lies GU2_CONTACT_S or more back. Switch off: True. One
+    gate for every place that sets tac.hopeless (Tactician.hopeless_groups, twai_cmdbig._lost, twai_vilattr.withdraw)
+    and for the verdict level "lost" (twai_verdict). On an error: True (the old rules)."""
+    if not (GIVEUP_ON and GU2_CONTACT_ON):
+        return True
+    try:
+        c = track_contact(tac, st, getattr(getattr(tac, "verdict", None), "ind", None))
+        return c is not None and (st.get("tick") or 0) - c >= GU2_CONTACT_S
+    except Exception as e:  # noqa: BLE001
+        return __import__("twai_diag").swallow(getattr(tac, "log", None), "GU2", e, True)   # W0
 
 
 def hold_now(tac):
@@ -149,6 +199,51 @@ def melee_may_go(tac):
     return not (GIVEUP_ON and profile(tac)["kind"] == "naval")
 
 
+def last_stand_group(tac, u, c, key, note):
+    """P2b M1: the last-stand group: attack the nearest enemy (smallest key); note has one %s for his id."""
+    e = min(c, key=key)
+    tac.notes[u["id"]] = note % e["id"]
+    return {"name": "Last stand %s" % u["id"], "units": [u["id"]], "task": "attack", "target": e["id"],
+            "on_target_lost": "nearest"}
+
+
+GIVEUP_PHALANX_STAY_ON = True   # owner 12.12.: when the army gives up, encircled units (last stand, always) and phalanx
+                                # units do not flee: a phalanx in contact makes the last stand, without contact it stays
+                                # with the normal tactics; off = a phalanx withdraws like any other unit
+
+
+def phalanx_stays(tac, u):
+    """True for a unit with a phalanx ability (twai_noretreat.phalanx, NR1d) that is not the general. Never raises."""
+    try:
+        if tac.is_general(u):
+            return False
+        return bool(__import__("twai_noretreat").phalanx(tac, u))   # the NR1d test (twai_phalanx.phal_keys)
+    except Exception:  # noqa
+        return False
+
+
+def unit_group(tac, st, u, foes, used, c, why, wd_log, key, note, sticky=True):
+    """P2b M1: one unit of the hopeless army (c = its contacts): withdraw (log wd_log once) when it has no contact, or
+    with sticky when withdrawn, the general flees, or in melee not surrounded and allowed to go; else last stand.
+    Owner 12.12.: a phalanx does not flee: last stand in contact, None (normal tactics) without contact."""
+    uid = u["id"]
+    wd = uid in tac.withdrawn
+    if GIVEUP_PHALANX_STAY_ON and not wd and phalanx_stays(tac, u):   # owner 12.12.: a phalanx does not flee
+        if not c:
+            return None   # no contact: it stays with the normal tactics (not used), as the hold profile leaves it
+        used.add(uid)
+        return last_stand_group(tac, u, c, key, note)
+    if not c or (sticky and (wd or general_flees(tac, u) or (not tac.surrounded(u, c) and melee_may_go(tac)))):
+        if not wd:
+            tac.withdrawn.add(uid)
+            tac.log(wd_log(uid, u, c))
+        g = tac.wd_group(st, u, foes, why)
+    else:
+        g = last_stand_group(tac, u, c, key, note)
+    used.add(uid)
+    return g
+
+
 def hold_groups(tac, st, foes, used):
     """B hold: no withdraw, no rout. Surrounded units in contact make the usual last stand; all others stay with the
     normal tactics (not marked used)."""
@@ -164,10 +259,8 @@ def hold_groups(tac, st, foes, used):
             continue
         c = tac.contacts(u, foes)
         if c and tac.surrounded(u, c):
-            e = min(c, key=lambda f: (f["x"] - u["x"]) ** 2 + (f["z"] - u["z"]) ** 2)
-            out.append({"name": "Last stand %s" % uid, "units": [uid], "task": "attack", "target": e["id"],
-                        "on_target_lost": "nearest"})
-            tac.notes[uid] = "last stand against %s (cannot get away)" % e["id"]
+            out.append(last_stand_group(tac, u, c, lambda f: (f["x"] - u["x"]) ** 2 + (f["z"] - u["z"]) ** 2,
+                                        "last stand against %s (cannot get away)"))
             used.add(uid)
     return out
 

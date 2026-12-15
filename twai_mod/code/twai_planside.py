@@ -58,8 +58,7 @@ def _mem(tac, st):
     return m
 
 
-def _lat_of(q, base, lat):
-    return (q[0] - base[0]) * lat[0] + (q[1] - base[1]) * lat[1]
+from twai_unitq import lat_of as _lat_of   # P2b T15 M6
 
 
 # ---------------------------------------------------------------- (a) TR1 sideways cap

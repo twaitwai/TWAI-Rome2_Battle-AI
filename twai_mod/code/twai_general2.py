@@ -18,6 +18,7 @@ Options: --level easy|normal|hard (easy: without Claude, default plan only), --m
           --backend rules (without Claude).
 """
 
+import twai_slotprobe as SLP   # LND1 fix 13.12.: beach slot probe (test only)
 import argparse
 import json
 import os
@@ -65,6 +66,7 @@ import twai_quickask as QA     # RQ1: quick answer first, full plan right after 
 import twai_turnchaser as TC   # TP1: a unit caught from behind turns on the pursuer (switch TC.TP1_ON)
 import twai_meleerepeat as MR  # RP1: attack orders in melee repeated, target that left the contact (switch MR.RP1_ON)
 import twai_arbiter as ARB     # ARB0b: sent-order churn meter after the order gates (switch ARB.ARB0B_ON)
+import twai_pursuit2 as PU2E   # PU2 fix 15.12.: chase_ok every tick, riders that run after routers on their own get an order again
 import twai_ladder as LAD      # LAD1: the gate chain ALN1 to RP1 as one gate-major ladder (switch LAD.LAD1_ON)
 import twai_z15row as ZR       # ZR1: the executor's Z15b row to the ladder, B5/B7/B8 logged (switch ZR.ZR1_ON); ZR2
 import twai_propose as PRO     # ARB5: proposal registry and shadow job resolver, log only (PRO.ARB5_MODE)
@@ -75,6 +77,7 @@ import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shoote
 import twai_advtell as AV      # ADV3: engine refusals told to Claude once (switch AV.ADV3_ON)
 import twai_framer as FRM      # CLT1: engine frame changes told to Claude (switch FRM.FRAME_MODE)
 import twai_planwarn as PW      # MX3: E501 only for notes on Claude's groups (switch PW.MX3_ON)
+import twai_diag as DGN      # W0: strict mode helpers, error line counter and end-of-battle error summary
 import twai_vilreplan as VRP     # VIL2h: a village map found late: the start plan again (VRP.VIL2H_ON)
 
 try:
@@ -190,12 +193,7 @@ uses terrain and ambushes, a commander keeps a tight line and reserves.
 Answer every message in the required JSON format. Keep the intent short."""
 
 
-def rule_lines(path):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return [l.rstrip() for l in f if l.startswith("- ")]
-    except OSError:
-        return []
+from twai_unitq import rule_lines
 
 
 OBJECTIVES_NOTE = """
@@ -317,6 +315,7 @@ class Commander:
         if FRM.FRAME_MODE != "off":   # CLT1: frame writer wrappers, once per process (pass through without a plan)
             FRM.attach(log)
         self.diag = diag
+        self.tac.diag = diag   # UNK1 (13.12.): the tactician reports unit types without data (E208)
         self.terrain = terrain
         self.terrain_sent = False
         self.plan_log = plan_log
@@ -429,7 +428,7 @@ class Commander:
         return lines
 
     def so1(self, st):
-        """SO1: sally out on a field map = field battle, AI attacks (twai_battlefield): field prompt, review if asked."""
+        """SO1: sally out on a field map = field battle, the campaign role stays, SO1R_ON (twai_battlefield): field prompt, review if asked."""
         if not BF.check(self.tac, st=st, game_dir=self.dir, log=self.log, t0=self.sp_t0):
             return
         if SF.SALLYFIX_ON:
@@ -496,11 +495,15 @@ class Commander:
             self.setup(st)
             self.backend.start()
             self.started = True
-        if NV.SEA_ON and NV.active(self, st):   # SEA: sea battle, the own ships get TWAI's naval orders only
-            return NV.tick(self, st)            # (owner rules naval.2 to naval.7; land modules have no unit there)
+        sea = NV.SEA_ON and NV.active(self, st)
+        if sea and not NV.port(self, st):   # SEA: sea battle, the own ships get TWAI's naval orders only
+            return NV.tick(self, st)        # (owner rules naval.2 to naval.7; land modules have no unit there)
+        if sea:                             # SEA fix 12.12.: port battle (city or settlement with ships of both sides):
+            NV.port_prepare(self, st)       # the ships fight (NV, below), the land units and landings go on (twai_seaport)
         MZ.see(self.terrain, st, True)   # MZ1: positions at the battle start, frozen once
         try:
             for unit, key, ok, text in self.gtail.poll():
+                LND.row_seen(self.tac, unit, key, ok)   # LND1 fix 13.12.: the game's answer to a landing ship's Row Hard
                 if key.startswith("com_"):
                     self.tac.gabil.report(unit, key, ok, text)
                 elif not ok:
@@ -582,6 +585,8 @@ class Commander:
         PRO.post(self.tac, self.ex, st, orders)   # ARB5: shadow diff after the gates (net fired), samples, log only
         ARB.sent(self.tac, st, orders)   # ARB0b: final order per unit, "ARB0b:" churn lines (changes nothing)
         tw.append(time.perf_counter())   # ARB0c: gate chain
+        # PU2 fix 15.12.: chase_ok once per tick; a rider the game engine sends after routers gets its order again
+        orders = PU2E.engine_step(self.tac, self.ex, st, orders)   # its switches are inside, never raises
         # idle units: resend the order (game test 3: attack orders that expired in the game)
         for uid in list(self.tac.kick):
             if uid in orders:
@@ -623,6 +628,10 @@ class Commander:
             out = [l for l in out if l[2:].split(",", 1)[0] not in ho or l in fresh or l in passed or l in lp]
         if getattr(self.tac, "wd_pass", None) is not None:
             self.tac.wd_pass = set()
+        if sea:   # SEA fix 12.12.: no tactician line for a ship NV leads, plus NV's lines for it (twai_seaport)
+            out = NV.port_lines(self, st, out)
+        out = LND.rb_wd_lines(self.tac, st, out)   # LND1 fix 13.12. rule B case 5: the army gave up, own ships withdraw
+        out = SLP.apply(self, st, out)   # LND1 fix 13.12. (owner test only, twai_slotprobe_on.txt): beach slot probe
         self.trace(st)
         ARB.clock(self.tac, st, tw + [time.perf_counter()], wire, out)   # ARB0c: stage ms, wire, slow tick line
         return out
@@ -914,7 +923,9 @@ class Commander:
         ARB.sent_summary(self.tac)   # ARB0b: end-of-battle line, units with the most sent-order changes
         ARB.clock_summary(self.tac)   # ARB0c: p95/max ms per stage and wire counts of the field ticks
         PRO.summary(self.tac)   # ARB5: shadow summary and go-live line (field battles, log only)
+        __import__("twai_judge").end_summary(self.tac)   # W2.1: KU1 shadow totals per caller (log only)
         T.AC.summary(self.tac)   # MULTI1a: end-of-battle army census line (arrival events per army key)
+        DGN.error_summary(self.log, self.diag)   # W0: one line with the module error lines of this battle (E209)
         self.backend.stop()
 
 
@@ -940,6 +951,7 @@ def main():
     log_path = os.path.join(args.dir, "twai_general_log.txt")
 
     def log(s):
+        DGN.count_line(s)   # W0: counts '<ID> error' lines for the end-of-battle summary
         line = time.strftime("%H:%M:%S ") + s
         print(line)
         try:

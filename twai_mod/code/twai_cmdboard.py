@@ -43,16 +43,13 @@ CMD3_THROTTLE_S = 30       # one line per message key and event per this many se
 ESCORT_ROLES = ("shock_cav", "melee_cav", "chariot")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _contact():
-    return getattr(sys.modules.get("twai_tactics"), "CONTACT", 25.0)
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
 def _role_owners():

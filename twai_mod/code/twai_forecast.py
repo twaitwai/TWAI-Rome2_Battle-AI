@@ -130,8 +130,7 @@ def _free_own(tac, st, u, foes, own, x=None):
     return out
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
 def _gone(tac, m, now, come=True):
@@ -158,7 +157,7 @@ def _gen_hold(tac, st, g, x, foes, now):
     GR = _m("twai_genradius")
     if not (GR.GN2_ON and GR._field(tac)):
         return None
-    h, p = GR.home(tac, st), _p(x)
+    h, p = GR.home(tac, st, g), _p(x)
     if math.hypot(h[0] - p[0], h[1] - p[1]) > GR.GN2_RADIUS_M + GR.GN2_MARGIN_M \
             or GR._cutter(tac, st, g, p, h, foes, x["id"], True) is not None:
         grp = next((gr for gr in (getattr(tac, "last_groups", None) or []) if g["id"] in (gr.get("units") or ())), None)
@@ -260,6 +259,10 @@ def _decide(tac, st, u, x, foes, own, mates, urgent, who, span=None):
     alone = len(here) == 1 and not join
     esc =all(t > t_out for _, t in come) or all(vu > (NR.speed(tac, f) or 0.0) for f in [x] + [f for f, _ in come])
     go = urgent or (esc and r >= (FC_ALONE_R if alone else FC_GO_R))
+    KU = _m("twai_judge")   # KU1 (13.12.): shadow only, the go above stays the decision
+    if KU.KU1_MODE == "shadow":
+        KU.shadow(tac, st, who, u, x, KU.kind_of(tac, st, u, x, alone, own), r, go,
+                  FC_ALONE_R if alone else FC_GO_R, extra=lambda ok: urgent or (esc and ok))
     tac.__dict__["_fc_esc"] = esc   # PT1: escape_ok reads the escape part
     said = tac.__dict__.setdefault("_fc_said", {})
     last = said.get((u["id"], x["id"]))

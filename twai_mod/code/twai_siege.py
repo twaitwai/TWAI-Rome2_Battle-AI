@@ -23,6 +23,7 @@
 5. Z13y: shot types. The bridge's change_shot_type takes the shot type key of the projectile (projectile table column
    shot_type: small_arm_flaming, small_arm_default, ...), not the projectile key (G13u: bowf1 refused).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import json
 import math
 import os
@@ -266,12 +267,10 @@ ATT_WALL_DOOR = True                # WDR1 (owner 01.12.2026, session 20261201_1
 
 
 # ---------------------------------------------------------------- Small geometry
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 def norm(dx, dz):
@@ -1219,6 +1218,8 @@ class SiegeAttack:
             inside = [u for u in foot if c.is_inside(u["x"], u["z"]) is True]
             if foot and len(inside) >= 0.5 * len(foot):
                 self.set_phase("city", now, "half of the foot is inside")
+            elif SCV.rh_city(self, st):    # SCV1 fix 12.12.: a rider army has no foot to wait for
+                self.set_phase("city", now, "rider army: no fit foot, the gate is open")
         groups = []
 
         def add(g, why):
@@ -1232,7 +1233,7 @@ class SiegeAttack:
         locked = self.locked(st) if ATT_LOCK_ON else set()
         for e in outside_foes:
             near = [u for u in foot + cav if u["id"] not in busy and u["id"] not in self.jobs
-                    and u["id"] not in locked and dist(pos(u), pos(e)) <= ATT_SALLY_M]
+                    and u["id"] not in locked and dist(pos(u), pos(e)) <= ATT_SALLY_M and not SCV.burner(self, u["id"])]
             near = SCV.sally(self, st, near, e, foes, cav)     # SCV1: a rider only when the force check allows it
             for u in sorted(near, key=lambda u: dist(pos(u), pos(e)))[:2]:
                 busy.add(u["id"])
@@ -1297,6 +1298,7 @@ class SiegeAttack:
         rest = [u for u in rest if u["id"] not in used]
         # Z13z4 (owner G13w3: with a clear superiority, or while most defenders are busy at one wall section, burn
         # another gate with shielded melee units of little value or missile units, in melee mode)
+        SCV.rh_burn(self, st, foot, cav)    # SCV1 fix 12.12.: a rider army with no foot gate taker burns the gate (burn_step carries it on)
         self.burn_step(st, rest, foes, gate, add)
         rest = [u for u in rest if u["id"] not in used]
         # Z13v: foot goes up through the docked towers while no gate is open (G13r: the game AI fed three units over
@@ -2514,7 +2516,7 @@ class SiegeAttack:
         b = self.burn
         if b is not None:
             g = next((g for g in c.gates if g.get("k") == b["k"]), None)
-            units = [x for x in b["units"] if x in own and not own[x].get("routing")]
+            units = [x for x in b["units"] if x in own and not TRIP.rt(own[x], "T01-470", "twai_siege.SiegeAttack.burn_step")]
             if g is None or self.gate_open(st, g) or self.open_gates or not units or now - b["since"] > ATT_BURN_MAX_S:
                 hb = ((st.get("buildings") or {}).get(b["k"]) or {}).get("health")
                 tac.log("Siege attack: burning %s ends (%s), gate health %s, burners at %s" % (
@@ -2544,7 +2546,7 @@ class SiegeAttack:
             n = sum(1 for e in fl if dist(pos(e), p) <= ATT_BURN_BUSY_M)
             if n > nb:
                 busy, nb = p, n
-        men_own = sum(STR1M.ratio_power(tac, u) for u in own.values() if u.get("kind") != "ship" and not u.get("routing"))
+        men_own = sum(STR1M.ratio_power(tac, u) for u in own.values() if u.get("kind") != "ship" and not TRIP.rt(u, "T01-472", "twai_siege.SiegeAttack.burn_step"))
         men_foe = sum(STR1M.ratio_power(tac, e) for e in fl)
         strong = men_foe > 0 and men_own >= ATT_BURN_RATIO * men_foe
         tied = nb >= 3 and nb >= ATT_BURN_BUSY_K * len(fl)

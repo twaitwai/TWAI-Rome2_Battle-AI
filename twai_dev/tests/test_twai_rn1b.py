@@ -238,5 +238,35 @@ check("F3 full step: the block members near their slots keep walking (no stop-an
 check("F4 full step, switch off: A1.15 walks as before, no RN1b log",
       o_off["A1.15"][3] == "walk" and not any(l.startswith("RN1b") for l in l_off), o_off.get("A1.15"))
 
+print("--- G. RN1 forming run: half rule (owner 12.12., as calm_groups)")
+
+
+def rn1(tired_n, n=4, phase="form"):
+    """RN1 (_apply) on a move group of n foot units at the start line, enemy far; tired_n of them at level 4.5."""
+    ids = ["A1.%d" % (10 + i) for i in range(n)]
+    us = [unit(i, HOP, 10.0 * k, -300) for k, i in enumerate(ids)] + [unit("E1.2", SWORD, 0, 900)]
+    st = scene(200, us)
+    t = tactician([], st, phase)
+    for i in ids[:tired_n]:
+        t.fatigue.mem[i] = F._Rec(90.0, 0.0, -300.0, 200)
+    g = grp("Line 1", ids)
+    RN._apply(t, st, g)
+    return g[0]
+
+
+check("G1 one tired unit in four: the group runs (before: one tired unit stopped the whole group)", rn1(1).get("run") is True)
+check("G2 two tired units in four (half): the group walks", not rn1(2).get("run"))
+check("G3 no tired unit: the group runs", rn1(0).get("run") is True)
+check("G4 one tired unit alone in its group: walks (half of one is one)", not rn1(1, n=1).get("run"))
+check("G5 same share rule as calm_groups (twai_fatigue.group_tired is the one test)",
+      F.WALK_SHARE == 0.5 and F.group_tired(types.SimpleNamespace(level=lambda i, d=0.0: 4.5 if i == "a" else 0.0), ["a", "b"])
+      and not F.group_tired(types.SimpleNamespace(level=lambda i, d=0.0: 4.5 if i == "a" else 0.0), ["a", "b", "c"]))
+
+import twai_attackpos as AP   # TERR2c hill run and line lead: same half rule (owner 12.12.)
+_fat1 = types.SimpleNamespace(fatigue=types.SimpleNamespace(level=lambda i, d=0.0: 4.5 if i == "a" else 0.0))
+_us = lambda *ids: [{"id": i} for i in ids]
+check("G6 TERR2c: one tired unit in three does not stop the hill run, one in two does",
+      AP._tired(_fat1, _us("a", "b", "c")) is None and AP._tired(_fat1, _us("a", "b")) is True)
+
 print("%d checks, %d failed" % (N[0], len(fails)))
 raise SystemExit(len(fails))

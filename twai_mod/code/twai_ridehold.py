@@ -43,8 +43,7 @@ CS1_JOBS = ("hunt", "ahead", "cover")   # CS1's own one-unit jobs "CS1 <job> <id
 KEY_OLD, KEY_GEN3 = "cpp1 old", "cpp1 gen3"   # CS1 keys outside twai_cmdroute.CS1_KEYS: CMD8 no longer holds
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _mem(tac, now):

@@ -3,6 +3,8 @@ range): twai_genfire.py leaves the range of missile units that hit him, unless t
 Synthetic scenes (metres, types from twai_units.json). Hooks: Tactician.step (field, village, fort), siege_finish,
 siege_attack_finish. Start: python twai_dev\\tests\\test_twai_ge1_fix.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_genfire as _GE1_PIN   # noqa: E402  GE1 v2 (13.12.2026) pinned off: this file checks the 09.12. GE1-fire values;
+_GE1_PIN.GE1_FIRE_V2_ON = False   # GE1 v2 itself: test_twai_w1_1312.py
 __import__("twai_strength").STR1_ON = False
 import math
 import os

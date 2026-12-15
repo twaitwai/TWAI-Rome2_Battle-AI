@@ -2,6 +2,8 @@
 defended a village at 25:75 with 3 % losses, the verdict said lost from the balance alone and the whole army was forced
 off the field. Synthetic situations (positions in metres, types from twai_units.json). Start: python test_twai_gu1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import os
 
 import twai_giveup as GU
@@ -191,7 +193,7 @@ for on in (True, False):
     GU.GIVEUP_ON = on
     t = tactician([], FIELD_DEF)
     t.verdict.lost = True
-    us = [unit("A1.1", "gen", 0, 0), unit("A1.2", "hop", 200, 0), unit("A1.3", "hop", 400, 0),
+    us = [unit("A1.1", "gen", 0, 0), unit("A1.2", "hast", 200, 0), unit("A1.3", "hast", 400, 0),   # swords: a phalanx stays since 12.12.
           unit("E1.2", "hast", 0, 20, 160), unit("E1.3", "hast", 0, -20, 160), unit("E1.4", "hast", 400, 20, 160)]
     gs = t.hopeless_groups(scene(700, us), [x for x in us if x["side"] == "E"], set())
     out[on] = {g["units"][0]: g["task"] for g in gs}
@@ -199,6 +201,17 @@ GU.GIVEUP_ON = True
 check("switch on: surrounded general last stand like a surrounded foot unit, free unit withdraws (%s)" % out[True],
       out[True].get("A1.1") == "attack" and out[True].get("A1.2") == "withdraw", out)
 check("switch off: the old special flight of the general (%s)" % out[False], out[False].get("A1.1") == "withdraw", out)
+
+# 12.12. (owner: a phalanx does not flee): the same scene with hoplites, through hopeless_groups (None group handled)
+GU.GIVEUP_ON = True
+t = tactician([], FIELD_DEF)
+t.verdict.lost = True
+us = [unit("A1.1", "gen", 0, 0), unit("A1.2", "hop", 200, 0), unit("A1.3", "hop", 400, 0),
+      unit("E1.2", "hast", 0, 20, 160), unit("E1.3", "hast", 0, -20, 160), unit("E1.4", "hast", 400, 20, 160)]
+gs = t.hopeless_groups(scene(700, us), [x for x in us if x["side"] == "E"], set())
+out_ph = {g["units"][0]: g["task"] for g in gs}
+check("phalanx: the free hoplites get no group, the one in melee makes the last stand, the general as before (%s)" % out_ph,
+      "A1.2" not in out_ph and out_ph.get("A1.3") == "attack" and out_ph.get("A1.1") == "attack", out_ph)
 
 print("%d checks, %d FAIL" % (N[0], len(fails)))
 raise SystemExit(len(fails))

@@ -12,6 +12,20 @@ import twai_vilsquare as VS
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
+# owner 12.12.: the database missile range counts first (unitq.db_range); these scenes put his missiles in range, so the
+# test database gives the two enemy missile types 400 m (test data only, as the unit range 400 before)
+_db_get = DB.get
+FAR = [False]   # True: the real database range (85 m for Rom_Leves) for the out-of-range check
+
+
+def _get400(key, *a, **k):
+    d = _db_get(key, *a, **k)
+    if key in ("Rom_Leves", "Rom_Velites") and d and not FAR[0]:
+        d = dict(d, missile=dict(d.get("missile") or {}, range=400.0))
+    return d
+
+
+DB.get = _get400
 KARTEN = P.data_path(P.game_dir(), "twai_karten")
 fails = []
 
@@ -132,6 +146,7 @@ check("wait_face never raises on a broken foe (old face back)",
 # 6. owner 08.12.: his missiles only within their range; contact and a charge come first
 fm = unit("E1.8", *at(eE["face"], 250), "Rom_Leves")
 fm["range"] = 80.0
+FAR[0] = True   # his real database range 85 m: 250 m away is out of range
 LG.clear()
 r6 = VS.wait_face(t, {}, VM, FREE[1], PZ, [fm, MELN], ents, [1.0, 2.0], 0)
 check("his missile unit out of its range is not faced", r6 != list(V._pos(fm)), r6)

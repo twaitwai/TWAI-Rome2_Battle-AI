@@ -228,9 +228,7 @@ def box_free(tac, a, threats):
 
 
 # ---------------------------------------------------------------- GE3 FX1 fix 09.12.: settlements
-def settle(tac):
-    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
-    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+from twai_unitq import settle_battle as settle
 
 
 def _elephant(tac, u):

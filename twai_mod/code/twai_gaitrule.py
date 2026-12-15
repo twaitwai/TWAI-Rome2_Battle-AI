@@ -22,6 +22,7 @@ Modes ARB7E_MODE: "off" (exactly today), "shadow" (the pass logs "ARB7e shadow: 
 its list), "live". Logs "ARB7e: ..." once per group name and phase, "ARB7e error" once. State tac._arb7e. Never
 raises. No import of twai_tactics.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import sys
 
 ARB7E_MODE = "live"        # owner 04.12.: everything on and live ("off" | "shadow" | "live")
@@ -31,8 +32,7 @@ LINE_CLASSES = ("role",)   # chosen: only role groups are "the line" (S level ro
 ARB7E_KEEP = 400           # said keys kept before the oldest are dropped
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def mode():
@@ -78,10 +78,7 @@ def _say(tac, s, key, text):
     if len(s["said"]) >= ARB7E_KEEP:
         s["said"].pop(next(iter(s["said"])))
     s["said"][key] = True
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _line_group(g, by):

@@ -297,8 +297,8 @@ CAPS = {"withdraw", "skirmish", "rout", "fire"}
 
 def lost_step(t, k, ha):
     st = scene(k, {"A1.1": GEN + (75,), "A1.4": (300, -300, 120), "A1.7": ha, "E1.6": (60, -105, 120),
-                   "E1.4": (-300, 55, 200), "E1.3": (400, 500, 214)},
-               {"A1.7": {"ammo": 300.0, "range": 130.0}})
+                   "E1.4": (-300, 15, 200), "E1.3": (400, 500, 214)},
+               {"A1.7": {"ammo": 300.0, "range": 85.0}})
     st["caps"] = set(CAPS)
     plan, ab = t.step(st)
     return st, (plan or {}).get("groups") or t.last_groups, ab
@@ -321,12 +321,12 @@ ex = X.Executor()
 ex.set_plan({"intent": "t", "groups": gs}, st)
 lines = []
 for k in range(10, 14):
-    s = scene(k, {"A1.1": GEN + (75,), "A1.4": (300, -300, 120), "A1.7": (-300, -60, 60), "E1.4": (-300, 55, 200)},
-              {"A1.7": {"ammo": 300.0, "range": 130.0}})
+    s = scene(k, {"A1.1": GEN + (75,), "A1.4": (300, -300, 120), "A1.7": (-300, -60, 60), "E1.4": (-300, 15, 200)},
+              {"A1.7": {"ammo": 300.0, "range": 85.0}})
     s["caps"], s["pa1_field"] = set(CAPS), True
     lines += ex.order_lines(s, ex.step(s))
 mine = [x for x in lines if x.startswith("o=A1.7,")]
-check("executor (SK1, HC1, PA1): E1.4 115 m off (beyond its keep range): the hopeless cavalry gets its attack, never "
+check("executor (SK1, HC1, PA1): E1.4 75 m off (beyond its keep range, database range 85 m, owner 12.12.): the hopeless cavalry gets its attack, never "
       "a skirmish off line, no rewrite to a move",
       any(",attack," in x or ",fire" in x for x in mine) and not any("skirmish,0" in x for x in lines)
       and not any(",move," in x for x in mine), mine)

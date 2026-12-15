@@ -33,16 +33,11 @@ WALL = "Line 1 pike wall"   # name prefix of the PKW1 wall groups (twai_pikewall
 BO2 = "Line 1 BO2"          # name prefix of the BO2 swap groups (twai_blockswap)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _num(v):
-    try:
-        v = float(v)
-    except (TypeError, ValueError):
-        return None
-    return v if v > 0 else None
+from twai_unitq import pos_float as _num
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def width(u, st=None):
@@ -119,11 +114,7 @@ def resend(m, prev, o):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_ws1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_ws1"] = {"tick": None, "slots": {}, "last": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_ws1", now, lambda: {"tick": None, "slots": {}, "last": None})
 
 
 def block_slots(st, groups):

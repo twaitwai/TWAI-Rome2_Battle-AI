@@ -38,12 +38,12 @@ ENGAGED = ("engage", "pursuit")
 GROUPS = ("Line 1", "Line 2", "Reserve")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _unit(dx, dz):
@@ -64,21 +64,11 @@ def _rot(v, deg):
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_fc1")
-    if m is None:
-        m = tac.__dict__["_fc1"] = {}
-    return m
+    return _mem_get(tac, "_fc1", lambda: {})
 
 
 def _err(tac, e):
-    m = _mem(tac)
-    if m.get("err"):
-        return
-    m["err"] = True
-    try:
-        tac.log("FC1 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "FC1 error: %s: %s", e)
 
 
 def _say(tac, m, key, now, text):
@@ -89,25 +79,13 @@ def _say(tac, m, key, now, text):
     tac.log(text)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
-def _power(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _power
 
 
-def _alive(tac, u):
-    try:
-        return bool(tac.alive(u))
-    except Exception:  # noqa: BLE001
-        return (u.get("men") or 0) > 0
+from twai_unitq import alive_tac as _alive
 
 
 def _rider(tac, u, role):

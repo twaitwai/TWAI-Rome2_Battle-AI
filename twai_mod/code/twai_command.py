@@ -68,12 +68,10 @@ EXTENSIONS = ("twai_cmdgoal", "twai_cmdboard", "twai_bindfirst",   # BF1: board[
 _EXT = {}                 # module name -> module or None (missing), imported once
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _T(tac):
@@ -122,8 +120,7 @@ def centre_band(tac, st, anchor, lat):
     return mid - half, mid + half
 
 
-def _lat(p, anchor, lat):
-    return (p[0] - anchor[0]) * lat[0] + (p[1] - anchor[1]) * lat[1]
+from twai_unitq import lat_of as _lat   # P2b T15 M6
 
 
 def sector_of(p, anchor, lat, band):

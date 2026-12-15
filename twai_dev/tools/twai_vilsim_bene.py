@@ -64,6 +64,10 @@ DEF = [   # plausible DeI Roman garrison, 11 units, 1593 men (the log: 1596)
     ("E1.10", "GAR_Ita_Citizen_Javelinmen", -86.8, -200.6, 131),
     ("E1.11", "GAR_Gre_Local_Archers_Roman", -88.8, -178.6, 131),
 ]
+# VIL4d fix 14.12. (owner test 20261214_005304): the player holds the NORTH gap with spears and the EAST gap only with missile
+# units. TWAI_VILSIM_DEF=gaps moves the garrison so (positions guessed from the gap points of the model, types as DEF).
+DEF_GAPS = {"E1.1": (-50.0, 0.0), "E1.2": (-30.0, -10.0), "E1.3": (-70.0, 10.0), "E1.4": (-45.0, -25.0),
+            "E1.9": (160.0, -140.0), "E1.10": (175.0, -150.0), "E1.11": (150.0, -125.0)}
 OLD = [("twai_village", "VIL4D_UNITS_ON"), ("twai_village", "VIL4A_COL_ON"), ("twai_village", "VIL4G_TEAM_ON"),
        ("twai_village", "VIL1_EARLY_ON"), ("twai_village", "VIL4D_KNOT_ON"), ("twai_vil5", "VIL5_WAY_ALL_ON"),
        ("twai_vilpush", "NRP1_VIL_ON"), ("twai_siegecav", "SCV1_GEN_ON"), ("twai_cavapproach", "CA_SET_ON"),
@@ -100,7 +104,10 @@ def run_one(name, ticks, out):
         setattr(importlib.import_module(item.split(".")[0]), item.split(".")[1], False)
     ai = AI + (AI_MASS if name == "mass" else [])
     units = []
+    gaps_def = os.environ.get("TWAI_VILSIM_DEF") == "gaps"
     for uid, typ, x, z, men in ai + DEF:
+        if gaps_def and uid in DEF_GAPS:
+            x, z = DEF_GAPS[uid]
         u = S.unit(uid, typ, x, z, men=men)
         u.bearing = 270.0 if uid.startswith("A") else 90.0
         u.hidden = uid.startswith("E") and HIDE_GARRISON

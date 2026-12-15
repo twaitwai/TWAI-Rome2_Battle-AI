@@ -31,11 +31,13 @@ a side or rear hitter no longer sends the unit back in, it waits at the hold spo
 while bound: it attacks their open flank. PK5 off: everything as above.
 State tac._pk4. Log lines "PK4: ...". Never raises. No import of twai_tactics at load time.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
 import twai_pikes as PK
 import twai_pikewait as PW   # PK5: bound pikes: wait at the stand-off plus 3 m, flank them when they turn
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 PK4_ON = True             # PK4 (owner 01.12.: new switches on): no foot grind into a pike front
 PK4_GRACE_S = 2           # chosen by us: front contact this long before the pull (a brief touch passes)
@@ -51,11 +53,7 @@ def _T():
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_pk4")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_pk4"] = {"tick": None, "pull": {}, "c0": {}, "due": {}, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_pk4", now, lambda: {"tick": None, "pull": {}, "c0": {}, "due": {}, "said": {}})
 
 
 def _say(tac, m, key, now, text, every=10):
@@ -129,7 +127,7 @@ def _due(tac, m, own, u, P, gof, now):
 def _flanked(tac, u, P, foes, T):
     """An enemy other than P in melee (CONTACT) outside u's own front, or an enemy rider within PK4_CAV_M."""
     for e in foes:
-        if e["id"] == P["id"] or e.get("routing"):
+        if e["id"] == P["id"] or TRIP.rt(e, "T01-370", "twai_pikeback._flanked"):
             continue
         d = PK._d(PK._p(u), PK._p(e))
         if (e.get("kind") == "cav" or T.is_cav(tac.db.role_of(e))) and d < PK4_CAV_M:
@@ -173,7 +171,7 @@ def _apply(tac, st, groups, foes):
         return
     if not isinstance(getattr(tac, "pk1_free", None), set):
         tac.pk1_free = set()
-    pikes = [e for e in foes if tac.alive(e) and not e.get("routing") and e.get("bearing") is not None
+    pikes = [e for e in foes if tac.alive(e) and not TRIP.rt(e, "T01-371", "twai_pikeback._apply") and e.get("bearing") is not None
              and PK.pike(tac.db, e.get("type"))]
     by = {e["id"]: e for e in pikes}
     own = tac.own(st)

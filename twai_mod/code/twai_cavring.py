@@ -46,15 +46,12 @@ MODES = (None, "convex", "ring")
 SIDES = ("right", "rear", "left")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_hed1")
-    if m is None:
-        m = tac.__dict__["_hed1"] = {"mode": None}
-    return m
+    return _mem_get(tac, "_hed1", lambda: {"mode": None})
 
 
 def _err(tac, e):

@@ -38,6 +38,7 @@ range 85 m; ML1 E1.5 free)"; one line per key per CMD7C_SAY_S; one "CMD7c error"
 tac._cmd1["cmd7c"] (nested in the CMD1 memory as CMD7a and CMD7b). Switch CMD7C_ON (False: the board task "support"
 and the groups exactly as before). Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -61,24 +62,20 @@ KIND_ORDER = {"here": 0, "step back": 0, "behind": 1, "left end": 2, "right end"
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(p, v):
-    return p[0] * v[0] + p[1] * v[1]
+from twai_unitq import dot2 as _dot   # P2b T07 s8
 
 
-def _alive(e):
-    return (e.get("men") or 0) > 0 and not e.get("routing")
+from twai_unitq import alive_e as _alive
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 # ---------------------------------------------------------------- board (CMD2)
@@ -102,9 +99,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD7C_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD7c: " + text)
+    _say_every(tac, m, key, now, "CMD7c: " + text, CMD7C_SAY_S)
 
 
 def _err(tac, e):
@@ -180,11 +175,7 @@ def shoot(tac, st, u, groups, foes, rng, fwd, lat):
         _err(tac, e)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _rider(tac, e):
@@ -202,7 +193,7 @@ def _ctx(tac, st, u, foes, rng, fwd, lat, now, m):
     if ref is None:
         return None
     wd = getattr(tac, "withdrawn", None) or ()
-    l1 = [a for a in tac.with_role(st, "line1") if LK.foot(tac, a) and not a.get("routing") and a["id"] != u["id"]
+    l1 = [a for a in tac.with_role(st, "line1") if LK.foot(tac, a) and not TRIP.rt(a, "T01-112", "twai_cmdshoot._ctx") and a["id"] != u["id"]
           and not AP._missile(tac, a) and a["id"] not in wd]
     if not l1:
         return None

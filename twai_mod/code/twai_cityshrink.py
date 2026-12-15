@@ -26,6 +26,7 @@ Part of SG1 city.7 (twai_citywall2), not a parallel rule:
 Hooks in twai_citywall2: choke_falls (trigger), to_square, groups (mouth holders through twai_arbclaim.take, group
 names "SG1 mouth A1.x", the SG1 claim row). Switch SHR1_ON. Log prefix "SHR1:". Memory tac._shr1. Never raises (old
 SG1 on any error). No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 SHR1_ON = True            # switch SHR1 (owner 17.11.: new switches default ON; only better: see test_twai_shr1)
@@ -39,12 +40,10 @@ SHR1_AT_M = 8.0           # a holder this near its slot halts there
 LBL = "SHR1: "
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def mem(tac):
@@ -164,7 +163,7 @@ def mouths(tac, st, foes, c=None):
             pt = (sc[0] + (oc[0] - sc[0]) * k, sc[1] + (oc[1] - sc[1]) * k)
         out[e["id"]] = {"e": e["id"], "n": n, "pt": pt, "face": oc, "w": float(e.get("width") or 30.0), "pow": 0.0}
     for f in foes:
-        if f.get("routing") or not tac.foe_in(f):
+        if TRIP.rt(f, "T01-068", "twai_cityshrink.mouths") or not tac.foe_in(f):
             continue
         src = SC._src(c, _p(f))[1]
         r = STR.path(c, src, n0) if src else None
@@ -211,11 +210,11 @@ def groups(tac, st, foes, groups, used):
         import twai_arbclaim as ARB
         import twai_citywall2 as CW
         now, rear = st["tick"], fb.get("rear")
-        units = [u for u in tac.own(st) if CW.fighter(tac, u) and not u.get("routing") and u["id"] != rear
+        units = [u for u in tac.own(st) if CW.fighter(tac, u) and not TRIP.rt(u, "T01-069", "twai_cityshrink.groups") and u["id"] != rear
                  and not CW._directed(tac, u["id"], now)
                  and not (tac.elevated(u) is True and foes and tac.contacts(u, foes))]
         hold, by_e = _plan(tac, st, foes, units)
-        ground = [e for e in foes if not e.get("routing") and tac.foe_in(e) and not tac.foe_on_wall(e)]
+        ground = [e for e in foes if not TRIP.rt(e, "T01-070", "twai_cityshrink.groups") and tac.foe_in(e) and not tac.foe_on_wall(e)]
         for e_id in by_e:
             x = by_e[e_id]
             hs = sorted(uid for uid, e in hold.items() if e == e_id)

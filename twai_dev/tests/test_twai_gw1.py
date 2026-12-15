@@ -5,6 +5,8 @@ his line; RW1 made that a withdraw and he left the field. Also: switch off (old)
 withdraw, siege and hold profile unchanged, other units unchanged, a far march, Z13z7 alone (GW1_ALONE off and on).
 Synthetic scenes, types from twai_units.json. Start: python test_twai_gw1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import os
 
 import twai_exec as X

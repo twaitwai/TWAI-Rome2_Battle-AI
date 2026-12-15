@@ -30,6 +30,7 @@ ML1b (fix 23.11., session 20261123_014110): rule 3 and the missile_groups flank 
     a flank shot and broke, GL1548): "ML1: enemy cavalry E1.1 free: A1.10 stands behind the own foot".
 Switch ML1B_ON (off: the old rule 3 test, exactly as before).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import twai_anchorpace as AP
 import twai_linekeep as LK
 
@@ -122,7 +123,7 @@ def _hold3(m, uid, now, want):
 def _flank(tac, st, u, sp, cav):
     """ML1b: the firing place or the unit stands beyond the end of line 1 with free enemy cavalry near."""
     lat = LK.axes(tac)[1]
-    ln = [a for a in tac.with_role(st, "line1") if LK.foot(tac, a) and a["id"] != u["id"] and not a.get("routing")
+    ln = [a for a in tac.with_role(st, "line1") if LK.foot(tac, a) and a["id"] != u["id"] and not TRIP.rt(a, "T01-162", "twai_escortleash._flank")
           and not AP._missile(tac, a)]
     if not ln or not cav:
         return False

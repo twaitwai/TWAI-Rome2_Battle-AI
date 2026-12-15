@@ -30,16 +30,13 @@ CMD7D_SAY_S = 30         # one line per (unit, target) per this many game second
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def corridor_block(u, sp, e, own):

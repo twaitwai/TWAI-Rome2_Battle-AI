@@ -74,20 +74,16 @@ SURVEY_STEP_M = 25.0
 SURVEY_MAX_CELLS = 6000
 
 
-def _T(tac):
-    return sys.modules[type(tac).__module__]
+from twai_unitq import module_of_tac as _T
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _add(p, v, k):
-    return (p[0] + v[0] * k, p[1] + v[1] * k)
+from twai_unitq import add_scaled as _add
 
 
 def _cent(pts):

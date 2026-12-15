@@ -11,12 +11,10 @@ def _T():
     return sys.modules.get("twai_tactics") or __import__("twai_tactics")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _c(units):
@@ -46,8 +44,7 @@ def _armies(ids):
     return "/".join(sorted({i.split(".")[0] for i in ids}))
 
 
-def _names(units):
-    return ", ".join(sorted((u["id"] for u in units), key=lambda i: (len(i), i)))
+from twai_unitq import ids_sorted as _names   # P2b T07 s8
 
 
 def claude_targets(tac):

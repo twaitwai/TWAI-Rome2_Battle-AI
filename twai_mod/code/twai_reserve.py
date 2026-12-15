@@ -34,8 +34,7 @@ SKIP_ROLES = ("missile_inf", "javelin_inf", "artillery", "missile_cav", "shock_c
               "elephant")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def slot_center(tac, st, center, fwd, back):

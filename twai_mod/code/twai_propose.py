@@ -3,8 +3,8 @@
 Why: ARCHITECTURE_TARGET sections 2, 8, 11 (R1, R5, R6, R7) and 13, CRITIC_2 N2 and N6. Today the last module that
 touches a group decides. The target lets writers propose and one resolver decide per unit and dimension. ARB5 builds
 the registry, the native proposals of two families and a resolver that decides in parallel and only logs where it
-would differ from today. It changes no order and no state ("shadow"); ARB3 later moves the ARB1 claims (tac.arb) in,
-ARB7b to e register their rules here.
+would differ from today. Since GOLIVE1 ARB5_MODE is "live": the job winner of the families in ARB5_LIVE_FAM is
+executed; "shadow" only logs. ARB3 (melee claims), ARB5b and ARB7b to e register their records or rules here.
 
 Registry tac._prop = {uid: {dim: {key: record}}}, record = dict(uid, dim, value, src, level, cls, prio, urgency, why,
 hold_s, pre, t, kind, effects, group, label) (TARGET 2.1). dim: job, target, move, face, gait, form, halt.
@@ -50,6 +50,8 @@ ARB5_MODE = "live"        # owner 04.12. (GOLIVE1): "off" | "shadow" | "live" (l
 MODES = ("off", "shadow", "live")
 ARB5_LIVE_FAM = ("may_leave", "ARB3", "ridertable", "lure")   # GOLIVE1: families executed in "live" (drop one: log
 #                                                                only); LURE1 05.12.: "lure" = twai_lure's strike jobs
+ARB5_RIDER_LIVE_ON = True  # ARB5 fix 14.12. (owner): family "rider" (twai_arb5rider: CH1's hold against the charge it
+#                            vetoes, KU1 and commitment) is live; False = no rider record, the last writer as before
 ARB5_SAME_M = 12.0        # GOLIVE1: two move jobs this close (m) are the same in effect (twai_noretreat NR_LEAVE_M)
 ARB5_SAY_S = 10           # TARGET 8: a disagreement line at most once per unit per this many seconds
 ARB5_SAMPLES = 12         # sample lines kept for the summary (the owner reads them in the Nachtrag)
@@ -102,8 +104,7 @@ CHANNELS = ("ex.status", "tac.notes", "_arb7a.kept", "_arb7a.said", "_f5t1.said"
 _RULES = []   # registered family rules: (name, fn(tac, uid, dim, cands, now) -> cands), run after scope
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def mode():
@@ -126,11 +127,7 @@ def unregister(name):
     _RULES[:] = [r for r in _RULES if r[0] != name]
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _new_meta(now):
@@ -309,15 +306,25 @@ def fam(c):
     """The proposing family of a candidate (ARB5_LIVE_FAM names), None for today's group and ARB1 claims."""
     if c is None:
         return None
+    if c.get("cau") is not None:   # CAU1 (W2.3): a caution offer (only exists with CAU1_ON)
+        return "caution"
     if c.get("src") == "ARB7a":
         return "may_leave"
     if c.get("src") == "ARB3":
         return "ARB3"
     if c.get("src") == "LURE1" and c.get("kind") == "native":   # LURE1: twai_lure's strike job
         return "lure"
+    if c.get("rdr") is not None and ARB5_RIDER_LIVE_ON:   # ARB5 fix 14.12.: a twai_arb5rider record
+        return "rider"
     if c.get("kind") == "native" and (c.get("src") in ("F5", "CX1") or (c.get("value") or ("",))[0] == "keep"):
         return "ridertable"
     return None
+
+
+def _live_fam():
+    """ARB5_LIVE_FAM, plus the caution family while CAU1 is on (W2.3), plus "rider" while ARB5_RIDER_LIVE_ON."""
+    fams = ARB5_LIVE_FAM + (("rider",) if ARB5_RIDER_LIVE_ON else ())
+    return fams + ("caution",) if _mod("twai_caution").CAU1_ON else fams
 
 
 def _claim3(tac, st, uid, now):
@@ -428,8 +435,7 @@ def _purge(tac, m, reg, uid, losers, groups, win):
                 m["fx"][ch] = m["fx"].get(ch, 0) + 1
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
 def _same(st, uid, win, fin, near_ids):
@@ -508,7 +514,7 @@ def _verdict(tac, st, m, uid, win, fin, groups, foes):
     if v and _same(st, uid, win, fin, near):
         return "same in effect"
     b5 = _mod("twai_arb5b").live(win)   # ARB5b (own switch): special task and rescue claims are a live family
-    if fam(win) not in ARB5_LIVE_FAM and not b5:
+    if fam(win) not in _live_fam() and not b5:
         return "family %s not live" % (fam(win) or win.get("kind"))
     if not win.get("group"):
         return "no job group (%s)" % win.get("label")

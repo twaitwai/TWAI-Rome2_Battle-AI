@@ -75,20 +75,18 @@ FOOT_SHOT = ("missile_inf", "javelin_inf")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(p, v):
-    return p[0] * v[0] + p[1] * v[1]
+from twai_unitq import dot2 as _dot   # P2b T07 s8
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _r(x, f="%.1f"):
@@ -96,12 +94,7 @@ def _r(x, f="%.1f"):
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd7berr"):
-            tac.__dict__["_cmd7berr"] = True
-            tac.log("CMD7b error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd7berr", "CMD7b error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -117,20 +110,14 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD7B_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD7b: " + text)
+    _say_every(tac, m, key, now, "CMD7b: " + text, CMD7B_SAY_S)
 
 
 def _speed(tac, u, default=3.0):
     return max(0.5, float((tac.db.get(u.get("type")) or {}).get("speed_run") or default))
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _cav(tac, e):
@@ -145,16 +132,14 @@ def _missile(tac, e):
     return r in FOOT_SHOT or r == "missile_cav" or r == "artillery" or (T is not None and T.is_missile(r))
 
 
-def _alive(e):
-    return (e.get("men") or 0) > 0 and not e.get("routing")
+from twai_unitq import alive_e as _alive
 
 
 def _foes(st):
     return [e for e in VI.units(None, st) if e.get("side") == "E" and _alive(e)]
 
 
-def _has_ammo(u):
-    return not (u.get("ammo") is not None and u["ammo"] <= 0)
+from twai_unitq import has_ammo as _has_ammo
 
 
 # ---------------------------------------------------------------- decision (once per tick, CMD1 extension)

@@ -20,6 +20,7 @@ Changes nothing: reads st, writes only tac._multi1a and the log. Never raises. S
 """
 import os
 import time
+from twai_unitq import err_always as _err_always   # P2b B err
 
 MULTI1A_ON = True          # owner 17.11.: new switches on (log only)
 MULTI1_WING = "auto"       # design section 3: "auto" = a new army key A2+ is a wing, "merge" = today's behaviour
@@ -124,10 +125,7 @@ def update(tac, st):
 
 
 def _err(tac, e):
-    try:
-        tac.log("MULTI1 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_always(tac, "MULTI1 error: %s: %s", e)
 
 
 def _update(tac, st):

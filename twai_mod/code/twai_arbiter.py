@@ -17,6 +17,7 @@ ARB0b (sent-order churn) and ARB0c (step timer per stage and wire meter, "ARB0c:
 ARB7b live (twai_commit): the meter's own Tactician.step call steps aside and twai_commit counts after the commitment.
 """
 import sys
+from twai_unitq import err_always as _err_always   # P2b B err
 
 ARB0_ON = True
 ARB0_WINDOW_S = 10       # owner limit window (Plan_IV.md I1, owner 20.11.: Claude's proposal)
@@ -54,6 +55,7 @@ OWNERS = [
     ("JG1 ", "JG1", "skirmish", "F"),
     # GH2: all free riders mass on his far general (twai_genmass), over JG1, CMD4 and roles
     ("GH2 ", "GH2", "task", "F"),
+    ("CAU1 ", "CAU1", "safety", "F"),   # CAU1 (twai_caution): the caution offers weighed against the attack
     ("SG1 ", "SG1", "task", "S"),   # SG1: walled city defence, wall door blocks, wall fire, last stand (twai_citywall2)
     ("Relief MX1", "MX1", "shape", "F"),   # MX1: idle line 2 behind the hardest fighting line 1 unit (twai_line2help)
     ("Relief", "H4", "safety", "F"), ("Escort of", "MS1", "safety", "R"), ("Missiles covered", "MS1", "safety", "R"),
@@ -339,16 +341,110 @@ def sent(tac, st, orders):
     if not ARB0B_ON:
         return
     try:
+        _rider(tac, st, orders)   # ARB0b rider: before _sent clears the gate marks (log only)
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+    try:
         _sent(tac, st, orders)
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
 
 
-def _err(tac, e):
+# ARB0b fix 11.12.: rider charge meter. Cavalry often breaks a charge off a few metres before contact and the 5-tick trace
+# shows no enemy, order or distance. Every tick, for each own rider (cavalry, the general on a horse) whose standing or
+# new sent order is an attack on a live enemy T within ARB0B_RIDER_M (centre distance), one line:
+#   "ARB0b rider: A1.3 -> E1.4 d=42.3 m v=9.1 m/s order=move (190, -53) writer=CS1"
+# order = what was sent this tick (label(): attack T, move, halt, ..., "none" = unchanged), writer = the gate that changed
+# the order after the executor (mark()), else the package that owns the unit's group this tick. v comes from the position
+# change since the last tick (the state has no speed field). One more line when the attack on T ends while d is still
+# under ARB0B_RIDER_M and above ARB0B_RIDER_CONTACT_M (closer counts as contact):
+#   "ARB0b rider: A1.3 charge on E1.4 ended at 18.2 m by NR1 (halt)"
+# Reads only, changes no order, never raises. State tac._arb0b_rider. Switch ARB0B_RIDER_ON.
+ARB0B_RIDER_ON = True      # owner rule: new switches default ON
+ARB0B_RIDER_M = 60.0       # owner brief 11.12.: log riders this close to the target of their attack
+ARB0B_RIDER_CONTACT_M = 8.0   # chosen: centre distance under this is contact (no "ended" line), cavalry bodies touch
+
+
+def _is_rider(tac, u):
+    if u.get("kind") == "cav":
+        return True
     try:
-        tac.log("ARB0b error: %s: %s" % (type(e).__name__, e))
+        import twai_unitq as UQ
+        return bool(UQ.is_cav(tac, u))
     except Exception:  # noqa: BLE001
-        pass
+        return False
+
+
+def _rider_writer(tac, uid, gates):
+    own = "?"
+    for g in getattr(tac, "last_groups", None) or []:
+        if uid in (g.get("units") or []):
+            own = group_owner(g)[0]
+            break
+    gs = gates.get(uid)
+    if gs:
+        return "%s (gate, group %s)" % (gs[-1], own)
+    return own
+
+
+def _rider(tac, st, orders):
+    if not ARB0B_RIDER_ON or not ARB0B_ON:
+        return
+    rs = tac.__dict__.get("_arb0b_rider")
+    if rs is None:
+        rs = tac.__dict__["_arb0b_rider"] = {"cur": {}, "pos": {}, "near": {}, "tick": None}
+    now = st.get("tick") or 0
+    by_id = st.get("by_id") or {u.get("id"): u for u in st.get("units") or []}
+    gates = _sent_state(tac)["gates"]
+    dt = (now - rs["tick"]) if rs["tick"] is not None and now > rs["tick"] else None
+    rs["tick"] = now
+    for u in st.get("units") or []:
+        uid = u.get("id")
+        if not uid or uid[:1] != "A" or not _is_rider(tac, u):
+            continue
+        x, z = u.get("x"), u.get("z")
+        if x is None or z is None:
+            continue
+        old = rs["pos"].get(uid)
+        rs["pos"][uid] = (x, z)
+        o = (orders or {}).get(uid)
+        new = o if o and o[0] != "keep" else None
+        prev = rs["cur"].get(uid)
+        if new is not None:
+            rs["cur"][uid] = new
+        t_new = new[1] if new and new[0] == "attack" and len(new) > 1 else None
+        t_prev = prev[1] if prev and prev[0] == "attack" and len(prev) > 1 else None
+        tid = t_new or t_prev
+        if (t_prev is not None and new is not None and t_new != t_prev and rs["near"].get(uid) == t_prev):
+            p_e = by_id.get(t_prev)   # the charge on t_prev ended: distance to the OLD target, also on a retarget
+            if p_e and (p_e.get("men") or 0) > 0 and p_e.get("x") is not None and p_e.get("z") is not None:
+                d_prev = ((p_e["x"] - x) ** 2 + (p_e["z"] - z) ** 2) ** 0.5
+                if ARB0B_RIDER_CONTACT_M < d_prev < ARB0B_RIDER_M:
+                    tac.log("ARB0b rider: %s charge on %s ended at %.1f m by %s (%s)" % (
+                        uid, t_prev, d_prev, _rider_writer(tac, uid, gates), label(new)))
+            rs["near"].pop(uid, None)
+        if tid is None:
+            rs["near"].pop(uid, None)
+            continue
+        e = by_id.get(tid)
+        if not e or (e.get("men") or 0) <= 0 or e.get("x") is None or e.get("z") is None:
+            rs["near"].pop(uid, None)
+            continue
+        d = ((e["x"] - x) ** 2 + (e["z"] - z) ** 2) ** 0.5
+        if d >= ARB0B_RIDER_M:
+            rs["near"].pop(uid, None)
+            continue
+        v = ""
+        if old is not None and dt:
+            v = " v=%.1f m/s" % ((((x - old[0]) ** 2 + (z - old[1]) ** 2) ** 0.5) / dt)
+        writer = _rider_writer(tac, uid, gates)
+        tac.log("ARB0b rider: %s -> %s d=%.1f m%s order=%s writer=%s" % (
+            uid, tid, d, v, label(new) if new else "none", writer))
+        rs["near"][uid] = tid if t_new == tid or (new is None and t_prev == tid) else None
+
+
+def _err(tac, e):
+    _err_always(tac, "ARB0b error: %s: %s", e)
 
 
 def _sent(tac, st, orders):

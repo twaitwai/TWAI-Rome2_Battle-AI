@@ -31,8 +31,7 @@ GAL2B_AWAY_M = 10.0      # moved more than this since the cancel: still withdraw
 GAL2B_RECANCEL = 3       # cancel orders again at most
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(sa):

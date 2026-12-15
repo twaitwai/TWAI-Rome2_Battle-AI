@@ -31,6 +31,7 @@ Logs: "CX1: A1.4 exit to (x, z) for SR1 (SR1 way blocked by E1.9, clear way)", "
 men in 10 s, they lost 2): out to (x, z)", "CX1: A1.4 loses against E1.5 but stays: E1.5 is faster (7.5 vs 7.0 m/s)",
 "CX1: ride-ahead point of A1.4 held back to (x, z) (enemy rider E1.1 within 100 m)".
 """
+from twai_unitq import away_axis   # P2b T16 M6
 import math
 import sys
 
@@ -47,6 +48,8 @@ CX1_MAX_S = 30            # as twai_disengage.CAP_S: an episode ends after this 
 CX1_CHARGE_M = 100.0      # guessed (owner to confirm): his cavalry's charge distance for the CS1 ahead point
 CX1_BACK_MAX_M = 200.0    # chosen by us: the ahead point goes at most this far behind the line front
 CX1_STEP_M = 20.0         # as twai_cavsweep.ahead_point: pull back step
+CX1_ESC_RATIO_ON = True   # owner 14.12.: a losing rider rides out of a rider melee only when ESC1's much faster rule holds
+#                         (NR_FASTER, 1.4 x the fastest enemy rider in contact); False = the plain faster test as before
 CX1_HELP_ON = True        # owner 01.12.2026: a losing rider stays while help is there or comes (own units in contact
 #                           with its enemies, units sent to them, free units that reach them in time) and together
 #                           they win; out only without such help
@@ -57,40 +60,26 @@ CX1_FREE_ON = True        # owner 01.12.2026: the CS1 ahead point keeps off his 
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_cx1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_cx1"] = {"tick": None, "ep": {}, "said": set(), "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_cx1", now, lambda: {"tick": None, "ep": {}, "said": set(), "err": False})
 
 
 def _err(tac, e):
-    m = tac.__dict__.get("_cx1") or {}
-    if not m.get("err"):
-        m["err"] = True
-        try:
-            tac.log("CX1 error: %s: %s" % (type(e).__name__, e))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, tac.__dict__.get("_cx1") or {}, "CX1 error: %s: %s", e)
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def _half(u):
@@ -101,11 +90,7 @@ def _half(u):
     return w / 2.0 if w > 0 else CX1_UNIT_R
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _blockers(st, u):
@@ -177,11 +162,7 @@ def sample(tac, st, u, foes, blockers=None):
     blockers = _blockers(st, u) if blockers is None else blockers
     a = _away(tac, st, u, foes, NR.touching(u, foes))
     if a is None:
-        try:
-            f = tac.axes()[0]
-            a = (-f[0], -f[1])
-        except Exception:  # noqa: BLE001
-            a = (0.0, -1.0)
+        a = away_axis(tac)   # P2b T16 M6
     best = None
     for k in range(CX1_DIRS):
         ang = 2.0 * math.pi * k / CX1_DIRS
@@ -292,6 +273,22 @@ def helped(tac, st, u, near, foes, own, now):
     return (r, [m["id"] for m in help_]) if r >= CX1_HELP_R else None
 
 
+def slow_exit(tac, u, near, su):
+    """Owner 14.12. (test 20261214_005304, A1.10 7.5 vs 6.5 m/s caught on its way out): the enemy riders in contact
+    that a ride out cannot escape, [] when it may leave. ESC1 says a rider in contact escapes only when much faster
+    (twai_noretreat.much_faster, NR_FASTER); CX1 uses the same test. Unknown speed or switch off: []. Never raises."""
+    try:
+        if not CX1_ESC_RATIO_ON or not su:
+            return []
+        NR, T = _mod("twai_noretreat"), _mod("twai_tactics")
+        cav = [e for e in near if T.is_cav(_role(tac, e))]
+        if not cav or any(NR.speed(tac, e) is None for e in cav):
+            return []
+        return [] if NR.much_faster(tac, u, cav)[0] else cav
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def is_losing_out(o):
     """twai_cavcycle hook: True for F5's out record of a losing exit (src CX1, no counter-charge)."""
     return bool(CX1_ON and o and o.get("why") == "losing")
@@ -317,6 +314,8 @@ def f5_out(tac, st, u, near, foes, own, now):
                 uid, rr[2], rr[1]))
             return None
         fast = [e for e in near if rr[0] == "old" and T.is_cav(_role(tac, e)) and (NR.speed(tac, e) or 0.0) > su]
+        if not fast and rr[0] == "old":
+            fast = slow_exit(tac, u, near, su)   # owner 14.12.: below ESC1's 1.4 rule it cannot outrun, no ride out
         if fast:   # SPG1's rule (ESC1): no back turned to a faster rider in contact
             _say(tac, m, (uid, "stay", fast[0]["id"], now // 30), "CX1: %s loses against %s but stays: %s is faster "
                  "(%.1f vs %.1f m/s)" % (uid, fast[0]["id"], fast[0]["id"], NR.speed(tac, fast[0]) or 0.0, su))

@@ -103,6 +103,9 @@ def leaves(lg):
 
 OLD = (C4.CMD4_ON, C4.CMD4B_ON)
 C4.CMD4_ON = True
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0). This test checks the hold mechanics at the need and its keep value 1.7 with
+# the ratio bands of the game scene, so it runs with the old need of 2.0; checks 8b and 20 cover the new default.
+GEN_DEFAULT, C4.CMD4_GEN_R = C4.CMD4_GEN_R, 2.0
 
 print("--- 1. the scene of the game test")
 st0 = scene(100, S)
@@ -154,6 +157,15 @@ check("8 A1.5 down to 55 men (ratio 1.7 to 2.0): the group keeps him that tick, 
 check("9 ... GE1 rides him out and he leaves the group (General escapes GE1)",
       any(x.startswith("GE1: general A1.1 rides from E1.1") for x in lg_w)
       and any("leaves the cavalry group (General escapes GE1)" in x for x in lg_w), leaves(lg_w))
+
+C4.CMD4_GEN_R = GEN_DEFAULT   # owner 15.12.: the same scene with the new need 1.5: 1.7 to 2.0 is over it
+t_w2, lg_w2, o_w2 = ride(True, at={3: {"A1.5": {"men": 55}}})
+C4.CMD4_GEN_R = 2.0
+check("8b owner 15.12.: with CMD4_GEN_R %.1f the 55-men group (ratio 1.7 to 2.0) keeps him: holds_general every tick, "
+      "no GE1 ride, no leave line" % GEN_DEFAULT,
+      all(o[3] for o in o_w2) and all(o[0].startswith("Cav group A1.1") for o in o_w2)
+      and not any(x.startswith("GE1: general A1.1 rides") for x in lg_w2) and not leaves(lg_w2),
+      [(o[0], o[2], o[3]) for o in o_w2])
 
 print("--- 5. his own wavering or a worn general: the safety rules decide")
 
@@ -239,6 +251,15 @@ f_keep = C4.holds_general(t_on, st8, g8, f8)
 mm.update(keep)
 check("18 no hold in a fall back, in mode solo, or at a ratio between the keep value 1.7 and 2.0",
       not f_fall and not f_solo and not f_keep and C4.holds_general(t_on, st8, g8, f8), (f_fall, f_solo, f_keep))
+C4.CMD4_GEN_R = GEN_DEFAULT   # owner 15.12.: with CMD4_GEN_R 1.5 the keep value is 1.2, a stored ratio of 1.8 holds him
+mm.update(keep, r=1.8)
+f_keep15 = C4.holds_general(t_on, st8, g8, f8)
+mm.update(keep, r=1.1)
+f_low15 = C4.holds_general(t_on, st8, g8, f8)
+mm.update(keep)
+C4.CMD4_GEN_R = 2.0
+check("18b owner 15.12.: with CMD4_GEN_R 1.5 a ratio of 1.8 holds him (over the keep value 1.2), 1.1 does not",
+      f_keep15 is True and not f_low15, (f_keep15, f_low15))
 
 print("--- 9. the 00:15:00 fall back: the core went to Claude")
 lg9 = []
@@ -257,9 +278,9 @@ check("19 Claude takes the core A1.5: the group falls back, the log names the ca
       any(x.startswith("CMD4: cavalry group falls back (core A1.5 under Claude: A1.5): ") for x in lg9)
       and t9._cmd4["state"] == "fall" and any("general A1.1 rides back on his own orders" in x for x in lg9),
       [x for x in lg9 if x.startswith("CMD4")])
-check("20 defaults: CMD4B_ON on, CMD4_ON on, thresholds unchanged (2.0 with the general)",
-      OLD == (True, True) and C4.CMD4_GEN_R == 2.0 and C4.CMD4_KEEP_D == 0.3, (OLD, C4.CMD4_GEN_R))
+check("20 defaults: CMD4B_ON on, CMD4_ON on, thresholds unchanged (1.5 with the general, owner 15.12., was 2.0)",
+      OLD == (True, True) and GEN_DEFAULT == 1.5 and C4.CMD4_KEEP_D == 0.3, (OLD, GEN_DEFAULT))
 
-C4.CMD4_ON, C4.CMD4B_ON = OLD
+C4.CMD4_ON, C4.CMD4B_ON, C4.CMD4_GEN_R = OLD + (GEN_DEFAULT,)
 print("CMD4b: %d checks, %d fails" % (count[0], len(fails)))
 raise SystemExit(len(fails))

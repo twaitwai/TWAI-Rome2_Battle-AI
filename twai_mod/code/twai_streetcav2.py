@@ -41,12 +41,10 @@ def _sc():
     return SC
 
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 # ---------------------------------------------------------------- A: no cap

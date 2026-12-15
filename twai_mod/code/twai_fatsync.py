@@ -20,6 +20,8 @@ import math
 import os
 import time
 
+from twai_unitq import log_safe   # P2b T17 M2
+
 FM1C_ON = True              # FM1c: use the measured fatigue from twai_fatigue_mem.json (owner rule 17.11.: default on)
 
 FILE_NAME = "twai_fatigue_mem.json"
@@ -185,12 +187,7 @@ class Sync:
         self.ftime = None
 
     def _log(self, tac, text):
-        lg = getattr(tac, "log", None)
-        if callable(lg):
-            try:
-                lg(text)
-            except Exception:
-                pass
+        log_safe(tac, text)   # P2b T17 M2: the same statements
 
     def _reject(self, tac, reason):
         if reason != self.reason:

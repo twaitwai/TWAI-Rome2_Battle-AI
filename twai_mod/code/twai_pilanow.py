@@ -40,40 +40,24 @@ NO_THROW = ("Retreat", "Withdraw", "Escape", "Fall back", "F5 out", "Elephant ou
 KINDS = ("inf", "cav")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _half(u, e):
-    """Half the two unit widths in metres (0 for a missing or bad width), as twai_disengage._half."""
-    s = 0.0
-    for v in (u.get("width"), e.get("width")):
-        try:
-            s += max(0.0, float(v or 0.0))
-        except (TypeError, ValueError):
-            pass
-    return s / 2.0
+from twai_unitq import half_widths as _half
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 
 def rng(u, st):
-    """Throwing range in metres: state field "range", else the unit database (st["pj2_db"]); None = unknown."""
+    """Throwing range in metres: the unit database (st["pj2_db"]) first (owner 12.12.), else state field "range"; None = unknown."""
+    r = db_range((st or {}).get("pj2_db"), u) or 0.0
+    if r > 0:
+        return r
     try:
         r = float(u.get("range") or 0)
     except (TypeError, ValueError):
-        r = 0.0
-    if r > 0:
-        return r
-    db = (st or {}).get("pj2_db")
-    try:
-        r = float(((db.get(u.get("type")) or {}).get("missile") or {}).get("range") or 0) if db is not None else 0.0
-    except (TypeError, ValueError, AttributeError):
         r = 0.0
     return r if r > 0 else None
 

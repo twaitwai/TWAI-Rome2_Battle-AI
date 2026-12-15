@@ -22,6 +22,7 @@ The unit is then one of the waiting foot ("rest"): it goes to the staging line, 
 tower, and it goes in through an open gate with the others. Gate jobs (rams, twai_ramkeep) are never touched.
 
 Switch SE1_ON. Hook: SiegeAttack.step, right before update_jobs. Never raises. Logs start with "SE1:"."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -34,17 +35,13 @@ SE1_GAIN_M = 10.0       # ... only after it gained this much since its job (re)s
                         # the refuse rule of update_jobs (10 m in ATT_REFUSE_S, towers ATT_REFUSE_SURE_S)
 
 
-def _sg(sa):
-    """The twai_siege module of this SiegeAttack (constants), without an import cycle."""
-    return sys.modules[type(sa).__module__]
+from twai_unitq import module_of as _sg
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _mem(sa):
@@ -90,7 +87,7 @@ def _near_vehicle(veh, p, r):
 def _in_melee(sa, st, u):
     """A living, not routing enemy within the tactician's contact radius (tac.contacts)."""
     tac = sa.tac
-    foes = [e for e in tac.foes(st) if not e.get("routing")]
+    foes = [e for e in tac.foes(st) if not TRIP.rt(e, "T01-157", "twai_enginelost._in_melee")]
     return bool(tac.contacts(u, foes))
 
 

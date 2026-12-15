@@ -14,6 +14,8 @@ import sys
 sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
+LND.LND1_RULEB_ON = False   # LND1 fix 13.12.: these checks pin the old pull guard (rule B has its own test, test_twai_lnd1rb.py)
 LND.LND1_PROBE_SKIP_ON = False   # fix 09.12. (15): these checks pin the probe path; way C at once: test_twai_lnd1n.py
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402

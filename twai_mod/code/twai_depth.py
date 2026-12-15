@@ -23,6 +23,7 @@ import math
 
 import twai_linekeep as LK
 import twai_pikewall as PKW
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 DP1_ON = True                # DP1 (owner 22.11.: new switches on)
 DP1_PIKE_RANKS = 5           # owner 22.11.: pikes 5 ranks deep
@@ -34,19 +35,10 @@ DP1_MEAS_MAX_M = 3.0         # ... and is not used
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_dp1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_dp1"] = {"w": {}, "meas": {}, "seen": set(), "nosp": set(), "tick": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_dp1", now, lambda: {"w": {}, "meas": {}, "seen": set(), "nosp": set(), "tick": None})
 
 
-def _num(v):
-    try:
-        v = float(v)
-    except (TypeError, ValueError):
-        return None
-    return v if v > 0 else None
+from twai_unitq import pos_float as _num
 
 
 def kind(tac, u):
@@ -60,11 +52,7 @@ def kind(tac, u):
     return None
 
 
-def _data(tac, u):
-    try:
-        return tac.db.get(u["type"]) or {}
-    except Exception:  # noqa
-        return {}
+from twai_unitq import unit_data as _data
 
 
 def _measure(tac, m, u):

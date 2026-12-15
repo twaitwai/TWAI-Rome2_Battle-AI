@@ -27,6 +27,7 @@ import math
 import twai_engineposture as PS
 import twai_posture as PO
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+from twai_unitq import say_every as _say_every   # P2b B say
 
 DA1_ON = True             # DA1 switch (owner: new switches on); False = the engine exactly as before
 DA1_CLOSE_MS = 0.3        # owner: keep waiting while his foot closes at this speed or more (m/s)
@@ -53,17 +54,13 @@ def state(tac, now):
 
 
 def _say(tac, s, key, now, text):
-    if s["said"].get(key) is None or now - s["said"][key] >= DA1_SAY_S:
-        s["said"][key] = now
-        tac.log(text)
+    _say_every(tac, s, key, now, text, DA1_SAY_S)
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _arm(tac, u):

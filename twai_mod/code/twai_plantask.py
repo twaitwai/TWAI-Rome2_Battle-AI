@@ -17,6 +17,7 @@ picker guards (H4, SU1, PK1) read them, the line pairs and escort_groups still p
 while free enemy cavalry is within PT1_ESCORT_M of the own general (owner 18.11.).
 A rider's task runs from the battle start, a foot task from phase engage on. PT2 (twai_plancheck.py) reports broken
 tasks to Claude, writes the briefing lines and the schema. Switch PT1_ON (both modules). Never raises."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -30,6 +31,7 @@ PT1_PIKE_SIDE_M = 15.0   # a dogleg passes a pike block this far beyond PT1_PIKE
 PT1_ESCORT_M = 150.0     # owner 18.11.: escort free when his cavalry is bound, routed or farther than this from the general
 PT1_ESCORT_GEN = True    # fix 19.11. (field): a rider in contact only with the general is not bound (binders)
 PT1_HOLD_OFF_M = 22.0    # hold_off: this far beyond contact, facing the target (18.11.: = PK2_OFF_M, so the holder pins)
+PT1_YIELD_SO1_ON = True  # PT1 fix 15.12. (owner): a plan task of a line 1 unit yields to CMD6b's stand-off advance (off = it holds)
 PT1_MAX_S = 600          # each part of a task ends after this at the latest
 PT1_BREAK_LEVEL = 4      # E1: H1 level of a unit about to break
 PT1_SPARE_COST = 1000.0  # owner 18.11.: a tasked unit rescues for SU1 only when no other helper is in time
@@ -47,12 +49,10 @@ def _mod5b():
     return sys.modules.get("twai_arb5b") or __import__("twai_arb5b")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def state(tac):
@@ -94,7 +94,7 @@ def _escort_bound(tac, st):
     if not gens:
         return False
     by = binders(tac, own)
-    return any(not e.get("routing") and tac.is_free_cav(e, by) and _d(_p(e), _p(gens[0])) <= PT1_ESCORT_M
+    return any(not TRIP.rt(e, "T01-398", "twai_plantask._escort_bound") and tac.is_free_cav(e, by) and _d(_p(e), _p(gens[0])) <= PT1_ESCORT_M
                for e in tac.foes(st))
 
 
@@ -202,7 +202,7 @@ def emergency(tac, st, u):
     if tac.is_general(u):
         T = _T()
         t = state(tac)["tasks"].get(uid) or {}
-        if any(not e.get("routing") and e["id"] != current(t) and _d(_p(e), _p(u)) < T.GENERAL_ESC_CONTACT_M
+        if any(not TRIP.rt(e, "T01-399", "twai_plantask.emergency") and e["id"] != current(t) and _d(_p(e), _p(u)) < T.GENERAL_ESC_CONTACT_M
                for e in tac.foes(st)):
             return "E3 general in danger"
     return None
@@ -247,7 +247,7 @@ def pk1_out(tac, st, gof, P, kind, ctx):
         g = gof.get(u["id"]) or {}
         plan = str(g.get("name") or "").startswith("Plan:")
         if u["id"] in out or (not plan and (g.get("task") == "attack" or str(g.get("name") or "").startswith(
-                PK.NO_RECRUIT))) or u.get("routing") or tac.contacts(u, tac.foes(st)):
+                PK.NO_RECRUIT))) or TRIP.rt(u, "T01-400", "twai_plantask.pk1_out") or tac.contacts(u, tac.foes(st)):
             continue
         if kind == "cav" and u.get("kind") == "cav" and not tac.is_general(u) and (
                 tac.db.role_of(u) != "missile_cav" or tac.roles.get(u["id"]) in PK.HAM):
@@ -309,7 +309,7 @@ def _unreachable(tac, st, uid, t, u, x, now):
     asked = PTC.ask(tac, st, uid, "%s unreachable: %s" % (x["id"], why))
     nxt = st["by_id"].get(t["then"]) if t["part"] == 1 and t["then"] else None
     tail = "Claude asked" if asked else "Claude is told in the next briefing"
-    if nxt is not None and tac.alive(nxt) and not nxt.get("routing"):
+    if nxt is not None and tac.alive(nxt) and not TRIP.rt(nxt, "T01-404", "twai_plantask._unreachable"):
         tac.log("PT1: %s task %s unreachable (%s), then %s, %s" % (uid, x["id"], why, nxt["id"], tail))
         t["part"], t["t1"] = 2, now
         return nxt
@@ -368,6 +368,24 @@ def groups(tac, st, foes, used, have=()):
         return []
 
 
+def _yields(tac, uid, t):
+    """PT1 fix 15.12. (owner): True while CMD6b advances this line 1 unit (twai_cmdlead.advancing, the same question SP3b,
+    BF1 and CO1 ask). Once yielded the answer stays True in melee too, so the task does not pull it out of the fight.
+    The task, its clock and its lock stay; only the group is not written. Switch PT1_YIELD_SO1_ON. Never raises."""
+    if not PT1_YIELD_SO1_ON:
+        return False
+    try:
+        LDm = sys.modules.get("twai_cmdlead") or __import__("twai_cmdlead")
+        now = bool(LDm.advancing(tac, uid, in_melee=bool(t.get("so1_yield"))))
+        if now and not t.get("so1_yield"):
+            tac.log("PT1: %s yields to the stand-off advance (%s)" % (uid, _text(uid, t)))
+        t["so1_yield"] = now
+        return now
+    except Exception as ex:  # noqa
+        tac.log("PT1: yield check failed (%s: %s)" % (type(ex).__name__, ex))
+        return False
+
+
 def _groups(tac, st, foes, used, s):
     T, now, by, out = _T(), st["tick"], st["by_id"], []
     alive, fid = _alive_foes(tac, st), {e["id"]: e for e in foes}
@@ -402,6 +420,9 @@ def _groups(tac, st, foes, used, s):
         why = emergency(tac, st, u)
         if why:
             t["status"] = "suspended (%s)" % why
+            continue
+        if _yields(tac, uid, t):   # PT1 fix 15.12.: the stand-off advance takes the unit, the task resumes afterwards
+            t["status"] = "suspended (stand-off advance)"
             continue
         cav = u.get("kind") == "cav" or T.is_cav(tac.db.role_of(u))
         if not cav and tac.phase not in ("engage", "pursuit"):

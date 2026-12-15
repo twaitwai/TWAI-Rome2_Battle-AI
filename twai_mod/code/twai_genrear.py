@@ -34,6 +34,7 @@ general's escape and guard threats (drop: the target is no reason to run), after
 Logs: "GEN3: A1.1 strikes the rear of E1.2 (bound by A1.2, his riders E1.1 34 s away, back in 32 s)" (back in = time
 until he is back: ride in, strike, run back); "GEN3: no rear strike on E1.2 (E1.1 free 14 s away, way back 18 s)".
 Memory tac.gen3. Never raises: on an error PASS (old rules), one error line per battle."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -67,12 +68,10 @@ def _T(tac):
     return sys.modules.get(type(tac).__module__) or __import__("twai_tactics")
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing") and u.get("visible") is not False
+from twai_unitq import alive_visible as _alive
 
 
 def _val(mod, name, default):
@@ -136,7 +135,7 @@ def timing(tac, st, g, x, foes, own, t_left, ev=None):
         t_go = (min(lens) if lens else _d(g, x)) / vg
     turn = _val("twai_genguard", "GE3_TURN_S", 1.5) + _val("twai_genguard", "GE3_START_S", 1.0)
     t0 = t_go + max(0.0, t_left) + turn
-    h = GR.home(tac, st)
+    h = GR.home(tac, st, g)
     need = t0 + _dp(x, h) / vg
     safe = [(q, sid) for q, sid in ESC.safety(tac, st, g, foes, own)   # on the way back only, not beside the target
             if math.hypot(q[0] - x["x"], q[1] - x["z"]) > ESC.ESC1_SAFE_M]
@@ -207,7 +206,8 @@ def _easy(tac, st, g, foes, own, now):
     sk, nsp = getattr(T, "GENERAL_SKIRM_STRIKE", False), getattr(T, "GENERAL_NO_SPEAR_STRIKE", False)
     pool = ([e for e in VI.vis_units(tac, st) if e["side"] == "E" and e["kind"] != "ship"] if only else foes)
     for e in pool:
-        prey = ((e.get("routing") or (sk and tac.skirm_prey(e) and tac.skirm_alone(e, foes))) if only
+        prey = (((e.get("routing") and _m("twai_pursuit2").chase_ok(tac, st))   # PU2 fix 14.12.: no router before the player is hopeless
+                 or (sk and tac.skirm_prey(e) and tac.skirm_alone(e, foes))) if only
                 else tac.soft_for_general(e, own))
         if (prey and (e.get("men") or 0) > 0 and e.get("visible") is not False and _d(e, g) < radius and not _cav(tac, e)
                 and tac.target_safe(e, own, foes)
@@ -238,7 +238,7 @@ def relief(tac, st, g, foes, own):
     F2B, NR = _m("twai_front2b"), _m("twai_noretreat")
     out = {}
     for a in own:
-        if a["id"] == g["id"] or not _alive(a) or a.get("routing") or a.get("bearing") is None:
+        if a["id"] == g["id"] or not _alive(a) or TRIP.rt(a, "T01-243", "twai_genrear.relief") or a.get("bearing") is None:
             continue
         c = tac.contacts(a, foes)
         if not c or (len(c) < 2 and not NR.phalanx(tac, a)):
@@ -351,7 +351,7 @@ def _keep_why(tac, st, g, x, j, foes, own, now):
     u = _rally(tac, st, g, foes, now) if j["hit"] is None else None
     if u is not None:
         return "he steps up to rally %s first" % u["id"]
-    if not touch and _dp(g, GR.home(tac, st)) > GEN3_RADIUS_M + GR.GN2_SLACK_M:
+    if not touch and _dp(g, GR.home(tac, st, g)) > GEN3_RADIUS_M + GR.GN2_SLACK_M:
         return "too far from his place"
     ev = None
     if not touch:
@@ -453,7 +453,7 @@ def _target(tac, st, g, foes, own, now, m):
                 m["back"], m["rest"] = None, now
             else:
                 return None
-        elif _dp(g, GR.home(tac, st)) <= GEN3_BACK_M or now - m["back"] >= GEN3_BACK_MAX_S:
+        elif _dp(g, GR.home(tac, st, g)) <= GEN3_BACK_M or now - m["back"] >= GEN3_BACK_MAX_S:
             m["back"] = None
         else:
             return None
@@ -466,7 +466,7 @@ def _target(tac, st, g, foes, own, now, m):
         if why:
             _say(tac, m, ("gen", why[:12]), "%s rides no rear strike: %s" % (g["id"], why), now)
         return PASS
-    home = GR.home(tac, st)
+    home = GR.home(tac, st, g)
     best = None
     for x in foes:
         w = _worth(tac, x, own, g)

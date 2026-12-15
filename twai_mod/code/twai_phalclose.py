@@ -21,6 +21,7 @@ Rules (switch PHC1_ON):
    whose new target is a kept one holds its slot.
 Logs "PHC1:". State tac._phc1. Never raises. No import of twai_tactics at module level.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 
 PHC1_ON = True            # owner 17.11.: new switches on
@@ -32,12 +33,10 @@ PHC1_BA2_KEEP_S = 20      # brief: a BA2 slot target is kept at least this long
 LINE = "Line 1"
 
 
-def _mod(name):
-    return __import__(name)
+from twai_unitq import mod_import as _mod
 
 
-def _now(st):
-    return (st or {}).get("tick") or 0
+from twai_unitq import tick_of as _now
 
 
 def _mem(tac, now):
@@ -48,31 +47,22 @@ def _mem(tac, now):
     return m
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_flag as _err_flag   # P2b B err
 
 
 def _log(tac, m, key, text):
     if m["said"].get(key[0]) == key:
         return
     m["said"][key[0]] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _err(tac, where, e):
-    try:
-        if not tac.__dict__.get("_phc1_err"):
-            tac.__dict__["_phc1_err"] = True
-            tac.log("PHC1 error (%s): %s" % (where, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_phc1_err", "PHC1 error (%s): %s", e, args=(where, e))
 
 
 def _lost(tac, uid, now):

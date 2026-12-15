@@ -26,6 +26,7 @@ What the tactician does on its own:
     while Claude answers 'plan stays'); otherwise at most every REVIEW_S seconds.
 """
 
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import json
 import math
 import os
@@ -103,6 +104,7 @@ import twai_command as CMD  # CMD1: sectors and formations board tac.board, meas
 import twai_genguard as GG  # GE3: sticky guards on the rider at the general, keep-away from faster riders (GG.GE3_ON)
 import twai_genfire as GFR  # GE1 fix: the general leaves the range of missile units that hit him (GFR.GE1_FIRE_ON)
 import twai_genpos as GP  # GE4: the general behind the centre, the escort only when a threat goes for him (GP.GE4_ON)
+import twai_genhome as GH  # GE4 fix 14.12.: every general behind his own line or gap group (GH.GE4_MULTI_ON)
 import twai_linekeep as LK  # LC1: a side job takes a line 1 unit only where it is effective (LK.LC1_ON)
 import twai_pikewall as PKW  # PKW1: own pikes as one unbroken wall in line 1 (PKW.PKW1_ON)
 import twai_formation as CO  # CO1: line 1 and 2 advance closed, at most 10 s of march ahead (CO.CO1_ON)
@@ -163,6 +165,7 @@ import twai_riderexit as RX  # RX1: rider exit after a hammer, the general's esc
 import twai_meleecav as MCV  # MCAV1: melee cavalry stays in the melee, st["mcav1"] for the executor (MCV.MCAV1_ON)
 import twai_onefront as OF  # LF2: one front for line 1, flank and rear threats to line 2 and the reserve (OF.LF2_ON)
 import twai_genrear as GR3  # GEN3: the general strikes the flank or rear of bound foot (GR3.GEN3_ON)
+import twai_pursuit2 as P2  # PU2 fix 14.12.: no chase of routers before the player is hopeless (P2.chase_ok)
 import twai_javgeneral as JG  # JG1: javelin riders hunt the enemy general when reachable and safe (JG.JG1_ON)
 import twai_bindfirst as BF  # BF1: one unit binds a spear or pike front, the next walks round (BF.BF1_ON)
 import twai_pikefront as PF  # PIKE1: against a pike front other units first, no way through the pikes (PF.PIKE1_ON)
@@ -190,6 +193,7 @@ import twai_framer as FRM  # ARB6: one army frame write per tick after GATHER1 (
 import twai_late as LT  # LATE1: late own or allied units get their role at once, Claude asked (LT.LATE1_ON)
 import twai_reararrive as RA  # REAR1: own arrivals behind his lines attack his rear at once (RA.REAR1_ON)
 import twai_landing as LND  # LND1: own ships in a village defence land on a safe beach (LND.LND1_ON)
+import twai_seaport as SPT  # SEA fix 12.12.: port mode (ships fight, the landing waits; switch SPT.SEA_PORT_ON)
 import twai_armycensus as AC  # MULTI1a: army census log, arrivals per army key (AC.MULTI1A_ON), no behaviour
 import twai_giveupall as GUA  # GUA1: give up once over all TWAI armies, hopeless veto (GUA.GUA1_ON)
 import twai_abillate as ABLL  # ABL1: the ability block after the last group writers, field only (ABLL.ABL1_ON)
@@ -238,7 +242,8 @@ CLAUDE_OBJECTIVES = True   # Z13z7 (owner 09.11.: "the tactician alone played we
 #                            to save credits and interfere less: only long-term objectives that are remembered and carried
 #                            out, unless an emergency needs a reflex or something fundamental changes, then ask Claude
 #                            again"): Claude is asked only for OBJ_REASONS (and a review every OBJ_REVIEW_S); each directive
-#                            is an objective that lasts until done or replaced (OBJ_MIN_S .. OBJ_MAX_S)
+#                            is an objective that lasts until done or replaced (OBJ_MIN_S .. OBJ_MAX_S; with STARTPLAN_ON
+#                            the life is SP.directive_secs instead)
 OBJ_REVIEW_S = 240
 OBJ_MIN_S = 180
 OBJ_MAX_S = 600
@@ -821,8 +826,8 @@ BATTLEPLAN_SCHEMA = {
 
 # ---------------------------------------------------------------- Geometry
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
+from twai_unitq import alive_strict   # P2b T16 M3
 
 
 def norm(dx, dz):
@@ -830,8 +835,7 @@ def norm(dx, dz):
     return (dx / d, dz / d) if d > 1e-6 else (0.0, 0.0)
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 def centroid(pts):
@@ -841,20 +845,15 @@ def centroid(pts):
     return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
 
-def add(a, v, k=1.0):
-    return (a[0] + v[0] * k, a[1] + v[1] * k)
+from twai_unitq import add_scaled1 as add   # P2b T07 s8
+from twai_unitq import ang_diff as adiff   # P2b T08 M3
 
 
-def dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as dot
 
 
-def facing_vec(bearing):
-    """Facing from bearing (degrees, clockwise from +z, calibrated 2026-11-05)."""
-    if bearing is None:
-        return None
-    r = math.radians(bearing)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import facing_vec
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 
 def bearing_to(a, b):
@@ -933,7 +932,59 @@ class UnitDB:
         if d.get("role"):
             return d["role"]
         k = u.get("kind")
+        if UNK1_ON and not d and k != "ship":   # UNK1 (13.12.): a type without unit data (mods): role from its key;
+            # never a ship (ship keys have no unit data: "Afr_Archers_Five" stays a ship, LND1/SEA read role "ship")
+            g = guess_role(u.get("type"), k)
+            if g:
+                return g
         return {"cav": "shock_cav", "ranged": "missile_inf", "ship": "ship"}.get(k, "melee_inf")
+
+
+# UNK1 (owner 13.12.2026, player tests with Pantheon and other unit mods): a unit type without unit data got its role
+# from the bridge kind alone (cav -> shock_cav, ranged -> missile_inf, else melee_inf): spears and pikes unseen, javelin
+# riders as shock cavalry. Now the type key is read first (guess_role), and each battle logs the types without data
+# once ("UNK1:", Tactician.observe -> unk1_check) and reports them to twai_errors.txt (E208) when a diag is attached.
+UNK1_ON = True
+UNK1_WARN_SHARE = 0.2      # owner 13.12.: this share of one side's units without data: a loud warning
+UNK1_KEYS = (              # (role, substrings of the lower case type key), first match wins; kind decides foot / rider
+    ("elephant", ("eleph",)), ("chariot", ("chariot",)),
+    ("artillery", ("ballist", "onager", "catapult", "bolt_thrower", "scorpio")),   # "scorpion" (ships) is skipped below
+    ("missile_cav", ("horse_arch", "h_arch", "hippotox", "horse_jav", "cav_jav", "jav_cav", "skirm_cav", "hippakont")),
+    ("pike_inf", ("pike", "sarissa", "phalang", "phalanx", "pezhet", "pezet", "hypasp")),
+    ("javelin_inf", ("jav", "peltast", "velit", "akont")),                 # a spear thrower skirmisher is no spear unit
+    ("missile_inf", ("arch", "bow", "toxot", "sagitt", "sling", "fundit", "sphendon", "skirm", "missile")),
+    ("melee_inf", ("sword", "legionar", "axemen")),                      # explicit, so "Thureos_Sword" is no spear
+    ("spear_inf", ("spear", "hoplit", "hoplo", "thureo", "doru", "lonch", "_hop", "levies", "militia")),
+)
+UNK1_RIDER = ("cav", "horse", "equit", "hipp", "rider", "camel")
+UNK1_SPEAR_ON = True       # W0.2: the spear / pike modules ask role_of for a type without unit data (default True)
+
+
+def guess_role(typ, kind=None):
+    """UNK1: a role from the type key, or None. Rider roles only for riders (kind cav or a rider word in the key),
+    foot roles only for foot (a "spear" in a cavalry key stays a rider). Measured on the unit data
+    (twai_dev/tools/twai_unk1_eval.py). Hoplites stay spear_inf here (is_spear holds for both; in DeI most are role
+    pike_inf, which twai_pikes.unk_kind answers as "hoplite")."""
+    k = str(typ or "").lower()
+    if not k:
+        return None
+    rider_unit = kind == "cav" or any(w in k for w in UNK1_RIDER)
+    for role, keys in UNK1_KEYS:
+        if not any(x in k for x in keys):
+            continue
+        if role == "artillery" and not any(x in k for x in ("ballist", "onager", "catapult", "bolt_thrower")) and (
+                "scorpion" in k or any(x in k for x in ("arch", "sling", "bow", "skirm", "jav"))):
+            continue       # a Scorpion ship or ship marines ("Archers_Three_Scorpio"), not a Scorpio engine
+        if role in ("elephant", "chariot", "artillery"):
+            return role
+        if role == "missile_cav":
+            if rider_unit:
+                return role
+            continue
+        if rider_unit:
+            return "missile_cav" if role in ("javelin_inf", "missile_inf") else None
+        return role
+    return None
 
 
 def is_cav(role):
@@ -945,7 +996,12 @@ def is_missile(role):
 
 
 def is_spear(d, role):
-    return bool(d.get("spear")) or role in ("spear_inf", "pike_inf")
+    """Spear or pike: the json flag or the role. W0.2: a type WITHOUT unit data (d empty, its role guessed by UNK1)
+    counts only while UNK1_SPEAR_ON. Fix 14.12.: the gate holds only while UNK1_ON (no guessed role without it),
+    so UNK1_ON and UNK1_SPEAR_ON off is the state before (test_twai_sp1 any_side)."""
+    if d.get("spear"):
+        return True
+    return role in ("spear_inf", "pike_inf") and (bool(d) or UNK1_SPEAR_ON or not UNK1_ON)
 
 
 def matchup(db, a, ra, e, re_):
@@ -1591,9 +1647,7 @@ class Tactician:
         self.step_since = st["tick"]
 
     # ----------------------------------------------------------- Situation
-    @staticmethod
-    def alive(u):
-        return u["men"] > 0 and not u["routing"]
+    alive = staticmethod(alive_strict)   # P2b T16 M3: the same test, keys read directly
 
     def own(self, st):
         return [u for u in st["units"] if u["side"] == "A" and u["kind"] != "ship" and self.alive(u)]
@@ -1620,11 +1674,7 @@ class Tactician:
         return fwd, lat
 
     def losses(self, uid, now, span=10):
-        h = self.hist.get(uid) or []
-        old = [m for t, m in h if now - t >= span]
-        if not old or not h:
-            return 0
-        return max(0, old[-1] - h[-1][1])
+        return CS._hloss(self.hist.get(uid) or [], now, span)   # P2b T16 M2: the same three statements
 
     def eff_role(self, u):
         """Role by situation: javelin cavalry without ammunition are melee cavalry (game test 3: they kept 70 m
@@ -1718,6 +1768,8 @@ class Tactician:
         return e, dist(pos(e), pos(u))
 
     def observe(self, st):
+        if UNK1_ON and not self.__dict__.get("_unk1_done"):   # UNK1 (13.12.): types without unit data
+            self.unk1_check(st)
         now = st["tick"]
         if self.start_center is None:
             mine = [u for u in st["units"] if u["side"] == "A" and u["kind"] != "ship" and u["men"] > 0]
@@ -1780,6 +1832,49 @@ class Tactician:
             return None
         o, c = old[-1], ph[-1]
         return math.hypot(c[1] - o[1], c[2] - o[2])
+
+    def unk1_check(self, st):
+        """UNK1: once per battle (the first tick with units of both sides): the unit types without unit data, per
+        side, logged once ("UNK1: ...") and reported to twai_errors.txt (E208) when the commander attached a diag.
+        Enemy types first seen later are logged once each. Never raises."""
+        try:
+            seen = self.__dict__.setdefault("_unk1_seen", set())
+            sides = {"A": [], "E": []}
+            for u in st.get("units") or ():
+                if u.get("kind") == "ship" or u.get("side") not in sides:
+                    continue
+                sides[u["side"]].append(u)
+            if not sides["A"] or not sides["E"]:
+                return
+            first = not self.__dict__.get("_unk1_first")
+            self._unk1_first = True
+            for side, us in sides.items():
+                miss = [u for u in us if not self.db.get(u.get("type"))]
+                new = sorted({u.get("type") for u in miss} - seen)
+                if not new:
+                    continue
+                seen.update(new)
+                share = len(miss) / float(len(us))
+                text = "UNK1: %s side %s: %d of %d units without unit data (%s); roles from the type key: %s" % (
+                    "own" if side == "A" else "enemy", side, len(miss), len(us), ", ".join(new[:12]) + (
+                        " ..." if len(new) > 12 else ""),
+                    ", ".join("%s=%s" % (t, guess_role(t, next((u.get("kind") for u in miss if u.get("type") == t),
+                                                              None)) or "fallback") for t in new[:12]))
+                if first and share >= UNK1_WARN_SHARE:
+                    text += " -- WARNING: %.0f %% of this side unknown, TWAI's strength estimates are unreliable " \
+                            "(unit data built for another mod set?)" % (100.0 * share)
+                self.log(text)
+                dg = getattr(self, "diag", None)
+                if dg is not None:
+                    try:
+                        dg.warn("E208", text[6:300])
+                    except Exception:  # noqa: BLE001
+                        pass
+            if first:
+                self._unk1_done = False   # keep watching for new enemy types (reinforcements)
+        except Exception as e:  # noqa: BLE001
+            self._unk1_done = True
+            __import__("twai_diag").swallow(self.log, "UNK1", e)   # W0: logged as before, TWAI_STRICT=1 re-raises
 
     def observe_idle(self, st):
         """Detect idle units (game test 3: Hastati stood 4 minutes with 150 men 32 m beside the fight,
@@ -1937,6 +2032,8 @@ class Tactician:
     def step(self, st, ex_status=None):
         """Returns (executor_plan or None if unchanged, ability_commands)."""
         self.tick = st["tick"]
+        if TRIP.P2B_TRIP_ON:   # P2b: the tripwires log through this tactician
+            TRIP.bind(self)
         if VI.VIS1_ON:   # VIS1: memory of the enemies seen (ghosts, hidden shooters) before any module reads them
             VI.update(self, st)
         if SPD.SPD1_ON:   # SPD1: remember the tick of this step (fast-forward: several ticks per step)
@@ -2194,7 +2291,7 @@ class Tactician:
         MSH.apply(self, st, groups, foes)   # MSH1 (switch MSH.MSH1_ON): half range for missile foot, before MS1
         if MCOVER_ON:
             MC.cover_groups(self, st, groups, foes, CONTACT)   # MS1: missile foot never ahead alone
-        if SV.SV1_ON:   # SV1: missile riders with ammunition skirmish, evade move in time (last field group writer)
+        if SV.SV1_ON:   # SV1: missile riders with ammunition skirmish, evade move in time (later writers: SW1, MX2, CMD1, ARB5)
             SV.apply(self, st, groups, foes)
         if SKF.SK2_ON:   # SK2: missile foot skirmishes while no enemy rider hits it unanswered (st["sk2_skirm"])
             SKF.apply(self, st, groups, foes)
@@ -2211,7 +2308,7 @@ class Tactician:
             RN.apply(self, st, groups, foes)
         if AQ.TERR2B_ON:   # TERR2c: the army runs to the hill when only running keeps the 10 s lead
             AQ.run_groups(self, st, groups, foes)
-        if SWT.SW1_ON:   # SW1: plain spears take the charge standing, strike back 5 s after the impact (last field writer)
+        if SWT.SW1_ON:   # SW1: plain spears take the charge standing, strike back 5 s after the impact (later writers: MX2, CMD1, ARB5)
             SWT.apply(self, st, groups, foes)
         if BRC.BR1_ON and not ABLL.on(st):   # BR1: the Reform the Line lines of the bracing units go out this step
             abil += BRC.lines(self)
@@ -3158,15 +3255,6 @@ class Tactician:
             b = add(b, lat, s * 45.0)
         return b
 
-    def clear_point(self, p, foes, lat, s):
-        """Pushes a waypoint outwards until it is FLANK_CLEAR away from all enemies."""
-        for _ in range(6):
-            near = [e for e in foes if dist(pos(e), p) < FLANK_CLEAR]
-            if not near:
-                break
-            p = add(p, lat, s * 40.0)
-        return p
-
     def missile_groups(self, st, foes, line1, center, fwd, lat, used):
         groups = []
         mis = [u for u in self.with_role(st, "missile") if u["id"] not in used]
@@ -3182,6 +3270,10 @@ class Tactician:
                     and FXC.dry_free(self, u, st["tick"]):   # FX1: a hold after a flank job ended
                 # Z13z6 (owner 09.11.): light foot without ammunition falls into the side of an enemy in melee
                 groups += self.free_flank_groups(st, foes, [u], used, "missile")
+                if u["id"] in used:
+                    continue
+            if ammo is not None and ammo <= 0 and u["id"] not in used and not is_cav(self.db.role_of(u)):
+                groups += FXC.dry_hammer(self, st, foes, u, used)   # FX1 fix 14.12.: a back or side attack before the spot
                 if u["id"] in used:
                     continue
             if ammo is not None and ammo <= 0:
@@ -3309,6 +3401,8 @@ class Tactician:
     def routing_prey(self, st, u, foes, radius):
         """Fleeing enemy in range that u can pursue without danger (no combat-capable enemy cavalry within 250 m
         of the prey, prey not farther than 350 m in front of the own line)."""
+        if not P2.chase_ok(self, st):   # PU2 fix 14.12. (owner): no rider chases routers before the player is hopeless
+            return None
         fwd, _ = self.axes()
         prey = [e for e in st["units"] if e["side"] == "E" and e["kind"] != "ship" and e["routing"] and e["men"] > 0
                 and e.get("visible") is not False and dist(pos(e), pos(u)) < radius
@@ -3368,15 +3462,18 @@ class Tactician:
                 continue
             ln = [u for u in line1 if self.alive(u)]
             spot = add(centroid(pos(u) for u in ln) if ln else center, fwd, -GENERAL_BACK)
-            if FRONT_FOLLOW and self.front_ref is not None:
+            ge4_slot = GP.owns_slot(self, st)   # GE4 (owner 21.11., B-T04-1 fix 12.12.): behind the centre, no front or escort slot
+            if FRONT_FOLLOW and self.front_ref is not None and not ge4_slot:
                 # Z13z10 (owner G13w8: "nearer, but without being drawn into melee"): behind the real front, if no
                 # enemy (not routing, not in melee with the front) stands within GENERAL_FRONT_SAFE_M of that spot
                 fs = add(self.front_ref, fwd, -GENERAL_ENGAGE_BACK)
-                if all(dist(pos(e), fs) >= GENERAL_FRONT_SAFE_M for e in foes if not e.get("routing")
+                if all(dist(pos(e), fs) >= GENERAL_FRONT_SAFE_M for e in foes if not TRIP.rt(e, "T01-526", "twai_tactics.Tactician.general_groups")
                        and dist(pos(e), self.front_ref) > 2 * CONTACT):
                     spot = fs
-            if STARTPLAN_ON:
+            if STARTPLAN_ON and not ge4_slot:
                 spot = SP.general_spot(self, st, g, foes, spot)   # Package S: behind the escort
+            if GH.GE4_MULTI_ON:   # GE4 fix 14.12.: every general behind his own line or gap group, one point each
+                spot = GH.point(self, st, g) or spot
             spot = self.esc_keep(spot, foes, now)    # Z13z11: not back next to the enemy he just ran from
             # Z15b (owner 14:20): closer to the line (70 m); if an enemy comes near that spot he gives way a few metres
             close = min((dist(pos(e), spot) for e in foes), default=1e9)
@@ -3542,6 +3639,8 @@ class Tactician:
         back). Without the cap: nothing changes (the endgame mode of the general stays)."""
         if not HOPELESS_ON or self.phase not in ("engage", "pursuit") or not foes:
             return []
+        if not getattr(self, "hopeless", False) and not GU.contact_ok(self, st):
+            return []   # GU2 (owner 13.12.): no hopeless before the first contact + 120 s (GUA1, verdict and ratio rule)
         own = [u for u in self.own(st)]
         if GUA.GUA1_ON and not getattr(self, "hopeless", False):   # GUA1: give up over all armies (field only)
             gua = GUA.gate(self, st, foes, HOPELESS_RATIO)   # None = today's rule, one army passes through
@@ -3585,27 +3684,14 @@ class Tactician:
                     out.append(g)
                     used.add(uid)
                     continue
-            if HOPELESS_STICKY and (uid in self.withdrawn or GU.general_flees(self, u)   # GU1: general like the others
-                                    or (c and not self.surrounded(u, c) and GU.melee_may_go(self))):   # GU1: naval
-                if uid not in self.withdrawn:
-                    self.withdrawn.add(uid)
-                    self.log("Withdraw: %s leaves the battlefield (battle hopeless%s)" % (
-                        uid, ", the general flees also out of melee" if self.is_general(u) and c else
-                        (", in melee but not surrounded" if c else "")))
-                out.append(self.wd_group(st, u, foes, "battle hopeless"))
-                used.add(uid)
-                continue
-            if c:
-                e = min(c, key=lambda f: dist(pos(f), pos(u)))
-                out.append({"name": "Last stand %s" % uid, "units": [uid], "task": "attack", "target": e["id"],
-                            "on_target_lost": "nearest"})
-                self.notes[uid] = "last stand against %s (cannot get away)" % e["id"]
-            else:
-                if uid not in self.withdrawn:
-                    self.withdrawn.add(uid)
-                    self.log("Withdraw: %s leaves the battlefield (battle hopeless)" % uid)
-                out.append(self.wd_group(st, u, foes, "battle hopeless"))
-            used.add(uid)
+            g = (GU.unit_group(   # P2b M1: GU1 general like the others, GU1 naval; last stand when it cannot get away
+                self, st, u, foes, used, c, "battle hopeless",
+                lambda uid, u, c: "Withdraw: %s leaves the battlefield (battle hopeless%s)" % (
+                    uid, (", the general flees also out of melee" if self.is_general(u) else ", in melee but not surrounded")
+                    if c else ""),
+                lambda f: dist(pos(f), pos(u)), "last stand against %s (cannot get away)", HOPELESS_STICKY))
+            if g is not None:   # None: a phalanx without contact stays with the normal tactics (owner 12.12.)
+                out.append(g)
         return out
 
     def wd_group(self, st, u, foes, why):
@@ -3745,7 +3831,7 @@ class Tactician:
         q = EP.escape(self, st, u, length) if EP.ARB7C_MODE != "off" else None   # ARB7c live: the shared exit point
         if q is not None:
             return q
-        own = [a for a in (self.own(st) if st else []) if a["id"] != u["id"] and not a.get("routing")]
+        own = [a for a in (self.own(st) if st else []) if a["id"] != u["id"] and not TRIP.rt(a, "T01-532", "twai_tactics.Tactician.escape_point")]
         near_own = sorted(own, key=lambda a: dist(pos(a), pos(u)))[:3]
         tgt_own = centroid(pos(a) for a in near_own) if near_own else (self.start_center or None)
         home = self.start_center or tgt_own
@@ -3800,7 +3886,7 @@ class Tactician:
         if not GENERAL_ESCAPE:
             return None
         now = st["tick"]
-        on = [e for e in foes if not e.get("routing") and dist(pos(e), pos(g)) < GENERAL_ESC_CONTACT_M]
+        on = [e for e in foes if not TRIP.rt(e, "T01-535", "twai_tactics.Tactician.general_escape") and dist(pos(e), pos(g)) < GENERAL_ESC_CONTACT_M]
         on = GS.drop(self, on) if H5_ON else on    # H5: he stays in the melee with his rear strike target
         on = GR3.drop(self, on)   # GEN3: he stays in the melee with his rear strike target
         cs = self.strike_commit(st, g)
@@ -3836,15 +3922,13 @@ class Tactician:
 
     def update_front(self, line1, foes):
         """Z13z10 (FRONT_FOLLOW): centre of the own first-line units in contact, else None."""
-        f = [u for u in line1 if self.alive(u) and not u.get("routing") and self.contacts(u, foes)]
+        f = [u for u in line1 if self.alive(u) and not TRIP.rt(u, "T01-536", "twai_tactics.Tactician.update_front") and self.contacts(u, foes)]
         self.front_ref = centroid(pos(u) for u in f) if (FRONT_FOLLOW and f) else None
         return self.front_ref
 
     def surrounded(self, u, contacts):
         """Z13z8: True when the enemies in contact come from two directions at least HOPELESS_SURROUND_DEG apart, or one of
         them stands in the unit's back (HOPELESS_REAR_DEG from its bearing): it cannot get away."""
-        def adiff(a, b):
-            return abs((a - b + 180.0) % 360.0 - 180.0)
         dirs = [bearing_to(pos(u), pos(e)) for e in contacts]
         dirs = [d for d in dirs if d is not None]
         for i in range(len(dirs)):
@@ -3876,7 +3960,7 @@ class Tactician:
             return None
         tc = centroid(pos(e) for e in cav)
         cands = [a for a in own if a["id"] != g["id"] and not is_cav(self.db.role_of(a)) and not self.is_general(a)
-                 and not a.get("routing") and dist(pos(a), pos(g)) < GENERAL_SHADOW_M and dist(pos(a), tc) > 40
+                 and not TRIP.rt(a, "T01-537", "twai_tactics.Tactician.general_shadow") and dist(pos(a), pos(g)) < GENERAL_SHADOW_M and dist(pos(a), tc) > 40
                  and not self.contacts(a, foes)]
         best = None
         for h in sorted(cands, key=lambda a: dist(pos(a), pos(g)) - (
@@ -3900,9 +3984,10 @@ class Tactician:
             return None
         if g["id"] in self.withdrawn:
             return self.wd_group(st, g, foes, "general alone")
+        TRIP.check("T02-R4", "hold_now true while no_leave false", lambda: GU.hold_now(self) and not RW.no_leave(self), self)
         if GU.hold_now(self) or RW.no_leave(self):
             return None   # GU1 / RW1: hold profile: no withdraw for anyone, the general included, hopeless or not
-        mates =[a for a in own if a["id"] != g["id"] and not a.get("routing") and dist(pos(a), pos(g)) < GENERAL_ALONE_M]
+        mates =[a for a in own if a["id"] != g["id"] and not TRIP.rt(a, "T01-538", "twai_tactics.Tactician.general_withdraw") and dist(pos(a), pos(g)) < GENERAL_ALONE_M]
         if mates:
             return None
         sg = self.db.get(g["type"]).get("speed_run") or 0
@@ -3954,6 +4039,7 @@ class Tactician:
         """Short strike of the general on easy prey (game test 3: the general stood 4 minutes 100 m beside
         skirmishers without ammunition). Range grows with fighting spirit."""
         now = st["tick"]
+        rok = P2.chase_ok(self, st)   # PU2 fix 14.12. (owner): a router is no prey before the player is hopeless
         h5 = GS.target(self, st, g, foes, own) if H5_ON else GS.PASS     # H5: rear strike first, PASS = old rules
         if h5 is not GS.PASS:
             return h5
@@ -3968,7 +4054,7 @@ class Tactician:
                 self.gen_strike, self.gen_hold, self.gen_cool = None, None, now + 8
                 return None
             t = st["by_id"].get(self.gen_strike[0])
-            ok_t = ((t is not None and t["men"] > 0 and (t["routing"] or (GENERAL_SKIRM_STRIKE and self.skirm_prey(t)
+            ok_t = ((t is not None and t["men"] > 0 and ((t["routing"] and rok) or (GENERAL_SKIRM_STRIKE and self.skirm_prey(t)
                                                                             and self.skirm_alone(t, foes))))
                     if (GENERAL_ONLY_ROUTING and not self.endgame) else (t and self.alive(t)))
             if (ok_t and now - self.gen_strike[1] < STRIKE_S and self.target_safe(t, own, foes)):
@@ -3983,7 +4069,7 @@ class Tactician:
         if GENERAL_ONLY_ROUTING and not self.endgame:
             # Z13z6: only fleeing units; a spear or pike unit only when it routes (never into the front of spears)
             cands = [e for e in st["units"] if e["side"] == "E" and e["kind"] != "ship" and e["men"] > 0
-                     and (e["routing"] or (GENERAL_SKIRM_STRIKE and self.skirm_prey(e) and self.skirm_alone(e, foes)))
+                     and ((e["routing"] and rok) or (GENERAL_SKIRM_STRIKE and self.skirm_prey(e) and self.skirm_alone(e, foes)))
                      and e.get("visible") is not False and dist(pos(e), pos(g)) < radius
                      and self.target_safe(e, own, foes) and not is_cav(self.db.role_of(e))
                      and not (GENERAL_NO_SPEAR_STRIKE and is_spear(self.db.get(e["type"]), self.db.role_of(e)))]
@@ -4045,7 +4131,7 @@ class Tactician:
 
     def skirm_alone(self, e, foes):
         """Z13z11: no other enemy (not routing) within GENERAL_SKIRM_CLEAR_M of the skirmisher e."""
-        return not any(x["id"] != e["id"] and not x.get("routing") and dist(pos(x), pos(e)) < GENERAL_SKIRM_CLEAR_M
+        return not any(x["id"] != e["id"] and not TRIP.rt(x, "T01-542", "twai_tactics.Tactician.skirm_alone") and dist(pos(x), pos(e)) < GENERAL_SKIRM_CLEAR_M
                        for x in foes)
 
     def clamp_to_map(self, p, margin=40.0):
@@ -4620,16 +4706,7 @@ class Tactician:
         wp = SG.walk_point(self.city, x, z) if self.city is not None else None
         if wp is not None:
             return wp
-        best, bd = None, 1e18
-        for a, b in getattr(self.city, "wall_segs", None) or []:
-            dx, dz = b[0] - a[0], b[1] - a[1]
-            L2 = dx * dx + dz * dz
-            k = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / L2))
-            p = (a[0] + k * dx, a[1] + k * dz)
-            d = math.hypot(x - p[0], z - p[1])
-            if d < bd:
-                best, bd = p, d
-        return best
+        return SG.nearest_wall_point(self.city, (x, z))   # P2b T12 M2: the same loop, seg_point and dist
 
     def wall_face(self, p):
         """Point in front of the wall at p (outside), so that units on the wall stand with a fixed facing.
@@ -6526,7 +6603,7 @@ class Tactician:
         # wall (a target outside made them climb back to see it)
         if SIEGE_DOWN_LOCK and uid in self.siege_down:
             lk = self.down_lock.get(uid)
-            pinned = any(dist(pos(e), pos(u)) < contact_r for e in foes if not e.get("routing"))
+            pinned = any(dist(pos(e), pos(u)) < contact_r for e in foes if not TRIP.rt(e, "T01-545", "twai_tactics.Tactician._siege_inner_missile"))
             if (up_now or still_up) and pinned:
                 pass          # in melee on the wall: it fights where it stands (Z1b), the lock waits
             elif up_now or still_up:
@@ -6534,7 +6611,7 @@ class Tactician:
                                   and lk[3] < 1):
                     s0 = self.main_sector(sectors)
                     spot = ((self.behind_block(self.bb[1], SIEGE_BB_MISSILE_M, [
-                        e for e in inside_foes if not e.get("routing") and not self.foe_on_wall(e)], SIEGE_FOE_MIN_M)
+                        e for e in inside_foes if not TRIP.rt(e, "T01-546", "twai_tactics.Tactician._siege_inner_missile") and not self.foe_on_wall(e)], SIEGE_FOE_MIN_M)
                              if SIEGE_BEHIND_BLOCK and self.bb else None)      # Z13z11f: down behind the blockade
                             or (self.near_fight_spot(u, s0["pt"], rng, SIEGE_DOWN_WALL_M) if s0 else None)
                             or (self.near_fight_spot(u, s0["pt"], rng) if s0 else None)
@@ -6778,7 +6855,7 @@ class Tactician:
         it is still valid; the square at last."""
         c = self.city
         sq = tuple(c.plaza)
-        ground = [e for e in inside_foes if not e.get("routing") and not self.foe_on_wall(e)]
+        ground = [e for e in inside_foes if not TRIP.rt(e, "T01-547", "twai_tactics.Tactician.street_blockade") and not self.foe_on_wall(e)]
         if self.fb is not None:
             line = self.fb.get("line")
             if line:
@@ -6840,7 +6917,7 @@ class Tactician:
             self.log("Siege: the next street blockade is %s at (%.0f, %.0f): missiles on the ground right behind it, the "
                      "general behind them (owner rule)" % (what, bpt[0], bpt[1]))
         self.bb = (key, bpt, what)
-        ground = [e for e in inside_foes if not e.get("routing") and not self.foe_on_wall(e)]
+        ground = [e for e in inside_foes if not TRIP.rt(e, "T01-549", "twai_tactics.Tactician.bb_plan") and not self.foe_on_wall(e)]
         miss = []
         gen = None
         for uid, (r, _g) in sorted(self.siege_roles.items()):
@@ -6884,8 +6961,8 @@ class Tactician:
         from the real fight (own ground units in contact with ground enemies inside, else the enemy inside nearest to the
         square, else the main sector), at least SIEGE_GEN_CLEAR_M from every enemy inside on the ground; else the square."""
         c = self.city
-        ground = [e for e in inside_foes if not e.get("routing") and not self.foe_on_wall(e)]
-        own = [a for a in self.own(st) if a["id"] != g["id"] and not a.get("routing") and a.get("kind") != "ship"
+        ground = [e for e in inside_foes if not TRIP.rt(e, "T01-551", "twai_tactics.Tactician.siege_general_spot") and not self.foe_on_wall(e)]
+        own = [a for a in self.own(st) if a["id"] != g["id"] and not TRIP.rt(a, "T01-552", "twai_tactics.Tactician.siege_general_spot") and a.get("kind") != "ship"
                and not self.own_on_wall(a)]
         fight = [a for a in own if any(dist(pos(a), pos(e)) < CONTACT for e in ground)]
         if fight:
@@ -6942,7 +7019,7 @@ class Tactician:
         ladders, tortoises), ladder enemies, enemies on the wall, in the city, a ram's crew, the rest outside; a testudo
         only when nothing else is in range. Within one class the one nearest to the main fight (focus fire)."""
         r = SIEGE_IN_RANGE_K * rng
-        cand = [e for e in foes if dist(pos(e), pos(u)) <= r and not e.get("routing")]
+        cand = [e for e in foes if dist(pos(e), pos(u)) <= r and not TRIP.rt(e, "T01-553", "twai_tactics.Tactician.below_targets")]
         if not cand:
             return []
         s0 = self.main_sector(sectors) if sectors else None
@@ -7068,7 +7145,7 @@ class Tactician:
         now = st["tick"]
         for u in self.own(st):
             uid = u["id"]
-            if u["routing"] or not is_missile(self.eff_role(u)):
+            if TRIP.rt_item(u, "T01-554", "twai_tactics.Tactician.skirmish_step") or not is_missile(self.eff_role(u)):
                 continue
             if self.siege_roles.get(uid, ("",))[0] not in ("wall", "inner_missile"):
                 continue
@@ -7216,7 +7293,7 @@ class Tactician:
         return {u["id"] for u in st["units"] if u["side"] == "A" and u["kind"] == "ship"}
 
     def ship_range(self, u):
-        return u.get("range") or (self.db.get(u["type"]).get("missile") or {}).get("range") or 100
+        return db_range(self.db, u) or u.get("range") or 100
 
     def outside_step(self, st, foes, used):
         """Z13z5 (G13w4: occupy_zone sent A1.11 to a wall place 100 m from the next door; the game walked it through the West
@@ -7228,7 +7305,7 @@ class Tactician:
         groups = []
         for u in self.own(st):
             uid = u["id"]
-            if uid in used or u["routing"] or u.get("kind") == "ship":
+            if uid in used or TRIP.rt_item(u, "T01-556", "twai_tactics.Tactician.outside_step") or u.get("kind") == "ship":
                 self.out_t.pop(uid, None)
                 continue
             r = self.siege_roles.get(uid, ("",))[0]
@@ -7444,7 +7521,7 @@ class Tactician:
     def army_point(self, st, skip=()):
         """Z13z11d: where the rest of the army stands: the centre of the own land units (not the ones in skip), moved inside
         the walls in a siege (fb_inside); without land units the square."""
-        own = [x for x in self.own(st) if x["id"] not in skip and not x.get("routing")]
+        own = [x for x in self.own(st) if x["id"] not in skip and not TRIP.rt(x, "T01-558", "twai_tactics.Tactician.army_point")]
         c = self.city
         if not own:
             return tuple(c.plaza) if c is not None else (self.start_center or (0.0, 0.0))
@@ -7463,7 +7540,10 @@ class Tactician:
             if u is None or not self.alive(u) or u.get("kind") == "ship":
                 jn.pop(uid)
                 continue
-            if dist(pos(u), r["to"]) <= SHIP_JOIN_M or now - r["t"] >= SHIP_JOIN_MAX_S:
+            if r.get("gather") and LND.gather_step(self, st, uid, r):   # LND1 fix 11.12. (LND1_GATHER_ON): the gather is open
+                jn.pop(uid)
+                continue
+            if not r.get("gather") and (dist(pos(u), r["to"]) <= SHIP_JOIN_M or now - r["t"] >= SHIP_JOIN_MAX_S):
                 jn.pop(uid)
                 self.log("Siege: the landed troops %s are with the army (%.0f m from it): a role like any land unit" % (
                     uid, dist(pos(u), r["to"])))
@@ -7477,8 +7557,9 @@ class Tactician:
     def start_join(self, st, uid, why):
         if not SHIP_JOIN or uid in self.ship_join:
             return
-        to = self.army_point(st, skip=set(self.ship_join) | {uid})
-        self.ship_join[uid] = {"t": st["tick"], "to": to}
+        gp = LND.gather_point(self, st, uid)   # LND1 fix 11.12. (LND1_GATHER_ON): the landed troops of an attack gather first
+        to = gp or self.army_point(st, skip=set(self.ship_join) | {uid})
+        self.ship_join[uid] = {"t": st["tick"], "to": to, "gather": True} if gp else {"t": st["tick"], "to": to}
         self.hands_off.discard(uid)
         self.log("Siege: %s: TWAI takes the landed troops over at once and sends them at a run to the army at (%.0f, %.0f) "
                  "(owner rule)" % (why, to[0], to[1]))
@@ -7523,7 +7604,7 @@ class Tactician:
             uid = u["id"]
             j = self.ship_hand.get(uid)
             if j is None:
-                if u["kind"] != "ship":
+                if u["kind"] != "ship" or SPT.fight_on(self, st):   # SEA port: while the ships fight no landing job starts
                     continue
                 bt = (LND.city_target(self, st, u) if LND.LND1_CITY_ON else None) or self.beach_target(u)   # owner 09.12.
                 if bt is None:
@@ -7543,6 +7624,7 @@ class Tactician:
                     j.update(stage="land", t=now)
                     self.log("Siege: the troops of %s are unloaded at (%.0f, %.0f) (no ship any more, a %s unit)" % (
                         uid, u["x"], u["z"], u["kind"]))
+                    LND.LM.landed(self, st, uid)   # LND1 fix 13.12. (last metre): seconds from the planner hand-over to the landing
                     st_ = "land"
             if st_ == "sail":
                 self.notes[uid] = "ship sails in front of the town's beach at (%.0f, %.0f)" % j["off"]
@@ -7833,12 +7915,11 @@ class Tactician:
 
     def unit_line(self, u, full=True):
         """Z15b: every line in every briefing carries the values (G15: a short line without name and stats made
-        Claude guess; Owner: a few more characters, much better decisions). full is kept for callers."""
-        full = True
+        Claude guess; Owner: a few more characters, much better decisions). full is kept for callers (always the long line)."""
         d = self.db.get(u["type"])
         w = d.get("weapon") or {}
         m = d.get("missile") or {}
-        parts = ["%s %s" % (u["id"], d.get("name") or u["type"]) if full else u["id"],
+        parts = ["%s %s" % (u["id"], d.get("name") or u["type"]),
                  PK.label(self.db, d) or d.get("role") or u.get("kind"),   # PK1: pike phalanx or spear phalanx
                  "%d men" % u["men"], "(%.0f,%.0f)" % (u["x"], u["z"])]
         if STARTPLAN_ON and u["side"] == "E" and self.is_general(u):
@@ -7848,25 +7929,22 @@ class Tactician:
                 parts.append(self.place_word(u))
             except Exception:  # noqa
                 pass
-        if full:
-            parts.append("Att%s Def%s Chg%s Arm%s Mor%s" % (d.get("melee_attack", "?"), d.get("melee_defence", "?"),
-                                                           d.get("charge", "?"), d.get("armour", "?"), d.get("morale", "?")))
-            if w.get("v_cav"):
-                parts.append("+%s vs cav" % w["v_cav"])
-            parts.append(self.stat_text(d))
+        parts.append("Att%s Def%s Chg%s Arm%s Mor%s" % (d.get("melee_attack", "?"), d.get("melee_defence", "?"),
+                                                       d.get("charge", "?"), d.get("armour", "?"), d.get("morale", "?")))
+        if w.get("v_cav"):
+            parts.append("+%s vs cav" % w["v_cav"])
+        parts.append(self.stat_text(d))
         if m:
             ammo = u.get("ammo") if u.get("ammo") is not None else m.get("ammo")
-            parts.append(("%s %sm ammo %s%s" % (m.get("type"), m.get("range"), ammo,
-                                                 (" acc %s" % d["accuracy"]) if d.get("accuracy") is not None else ""))
-                         if full else "ammo %s" % ammo)
-        if full:
-            attrs = [a for a in d.get("attributes", []) if a in ("hide_forest", "hide_scrub_and_forest", "hide_grass", "disciplined", "encourages", "guerrilla_deploy", "impetuous", "stalk")]
-            if attrs:
-                parts.append("Attr " + "/".join(attrs))
-            if d.get("active_abilities"):
-                on = self.ability_on.get(u["id"]) if u["side"] == "A" else None
-                parts.append("Abil " + "/".join(self.db.ability_name(k) + (" ON" if k == on else "")
-                                                for k in d["active_abilities"]))
+            parts.append("%s %sm ammo %s%s" % (m.get("type"), m.get("range"), ammo,
+                                               (" acc %s" % d["accuracy"]) if d.get("accuracy") is not None else ""))
+        attrs = [a for a in d.get("attributes", []) if a in ("hide_forest", "hide_scrub_and_forest", "hide_grass", "disciplined", "encourages", "guerrilla_deploy", "impetuous", "stalk")]
+        if attrs:
+            parts.append("Attr " + "/".join(attrs))
+        if d.get("active_abilities"):
+            on = self.ability_on.get(u["id"]) if u["side"] == "A" else None
+            parts.append("Abil " + "/".join(self.db.ability_name(k) + (" ON" if k == on else "")
+                                            for k in d["active_abilities"]))
         if u["side"] == "E":
             mv = self.motion(u["id"])
             if mv is not None:
@@ -8082,8 +8160,10 @@ def battle_kind(game_dir=None, kv=None, max_age=1800):
         except OSError:
             return None
     bt = kv.get("pb.battle_type", "") or ""
-    if kv.get("pb.naval_battle") == "true" or bt.startswith("naval"):
-        kind = "naval"
+    sea_flag = kv.get("pb.naval_battle") == "true"
+    port = kv.get("pb.seige_battle") == "true" or kv.get("pb.siege_battle") == "true" or bt.startswith("settlement")
+    if bt.startswith("naval") or (sea_flag and not (port and SPT.SEA_PORT_ON)):   # SEA fix 12.12. (owner): a port battle is a
+        kind = "naval"          # city or settlement battle; its ship fight is twai_seaport / twai_naval2 port mode (switch off: as before)
     elif kv.get("pb.seige_battle") == "true" or kv.get("pb.siege_battle") == "true" or bt == "settlement_standard":
         kind = "siege"
     elif bt.startswith("settlement"):
@@ -8118,13 +8198,13 @@ def battle_kind(game_dir=None, kv=None, max_age=1800):
     return {"kind": kind, "ai": ai, "battle_type": bt, "text": "BATTLE TYPE " + txt}
 
 
-def load_general_info(game_dir, effects_path=None):
-    """Short text about skills and traits of both commanders from twai_prebattle.txt."""
+def _read_prebattle(game_dir, effects_path):
+    """The lines of twai_prebattle.txt and the commander effects json ({} when missing); (None, None) without the file."""
     try:
         with open(os.path.join(game_dir, "twai_prebattle.txt"), "r", encoding="utf-8", errors="replace") as f:
             pb = f.read().splitlines()
     except OSError:
-        return None
+        return None, None
     eff = {}
     if effects_path:
         try:
@@ -8132,6 +8212,14 @@ def load_general_info(game_dir, effects_path=None):
                 eff = json.load(f)
         except (OSError, ValueError):
             eff = {}
+    return pb, eff
+
+
+def load_general_info(game_dir, effects_path=None):
+    """Short text about skills and traits of both commanders from twai_prebattle.txt."""
+    pb, eff = _read_prebattle(game_dir, effects_path)   # P2b T17 M5
+    if pb is None:
+        return None
     skills_db, traits_db = eff.get("skills", {}), eff.get("traits", {})
     out = []
     player = next((l.split("=", 1)[1] for l in pb if l.startswith("player_faction=")), "")
@@ -8160,18 +8248,9 @@ def general_personality(game_dir, effects_path=None):
     """Fighting spirit of the AI commander for the endgame mode. Zeal cannot be read in the game (twai_prebattle.txt: zeal=-),
     so it is estimated: base value 2 plus zeal from skills (level 1, the game does not report the level) and
     traits, plus the DeI level of brawler. Result {"zeal", "brawler", "scholar", "aggression", "text"}."""
-    try:
-        with open(os.path.join(game_dir, "twai_prebattle.txt"), "r", encoding="utf-8", errors="replace") as f:
-            pb = f.read().splitlines()
-    except OSError:
+    pb, eff = _read_prebattle(game_dir, effects_path)   # P2b T17 M5
+    if pb is None:
         return None
-    eff = {}
-    if effects_path:
-        try:
-            with open(effects_path, "r", encoding="utf-8") as f:
-                eff = json.load(f)
-        except (OSError, ValueError):
-            eff = {}
     skills_db, traits_db = eff.get("skills", {}), eff.get("traits", {})
     player = next((l.split("=", 1)[1] for l in pb if l.startswith("player_faction=")), "")
     side = None

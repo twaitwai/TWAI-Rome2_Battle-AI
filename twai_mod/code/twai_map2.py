@@ -202,11 +202,7 @@ def _ground(game_dir, plan, tile, frame, T):
         tile.terr2c, tile.terr2c_why = None, "%s: %s" % (type(e).__name__, e)
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _fit(tile, frame, samples):

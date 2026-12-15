@@ -8,6 +8,8 @@ A. data and hooks. B. the precondition. C. the call sites. D. owner G (TP1). E. 
 Synthetic positions in metres (the line faces +z).
 Start: python twai_dev\\tests\\test_twai_arb7d.py   (re-runs itself with PYTHONHASHSEED=0)"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import math
 import os
 import re

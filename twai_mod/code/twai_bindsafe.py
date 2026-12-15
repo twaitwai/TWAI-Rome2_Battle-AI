@@ -42,16 +42,12 @@ SKV1_MAX_S = 40           # as SKB1_MAX_S: the run back ends after this long at 
 NAME = "SKV1 back %s"
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_skv1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_skv1"] = {"tick": None, "back": {}, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_skv1", now, lambda: {"tick": None, "back": {}, "said": {}})
 
 
 def _esc():

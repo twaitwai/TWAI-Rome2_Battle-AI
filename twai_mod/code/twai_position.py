@@ -47,6 +47,7 @@ import twai_faceguard as FG
 import twai_mapfiles as M
 import twai_terrainmap as TM
 import twai_terraintac as TT
+from twai_unitq import err_flag as _err_flag   # P2b B err
 
 TERR1_ON = True            # TERR1 (owner 26.11.): position advice from the heights: log and Claude's briefing
 TERR1_PLAN_ON = True       # TERR1: the default plan (level 1, and the plan before Claude answers) takes the best spot
@@ -87,17 +88,10 @@ FOOT_ROLES = ("melee_inf", "spear_inf", "pike_inf", "special")
 
 
 def _err(tac, e):
-    if not tac.__dict__.get("_terr1_err"):
-        tac.__dict__["_terr1_err"] = True
-        try:
-            tac.log("TERR1 error: %s: %s (no terrain advice, plan as before)" % (type(e).__name__, e))
-        except Exception:  # noqa
-            pass
+    _err_flag(tac, "_terr1_err", "TERR1 error: %s: %s (no terrain advice, plan as before)", e)
 
 
-def _unit(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _unit
 
 
 def _brg(v):

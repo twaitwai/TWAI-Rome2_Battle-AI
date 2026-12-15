@@ -60,8 +60,9 @@ REASONS = (
 OLD = ("old",)   # decide() result: use today's NR1 path for this unit
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def on(st):
@@ -70,21 +71,11 @@ def on(st):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_arb7a")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_arb7a"] = {"tick": None, "kept": {}, "said": set(), "done": None, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_arb7a", now, lambda: {"tick": None, "kept": {}, "said": set(), "done": None, "err": False})
 
 
 def _err(tac, e):
-    m = tac.__dict__.get("_arb7a") or {}
-    if not m.get("err"):
-        m["err"] = True
-        try:
-            tac.log("ARB7a error: %s: %s (NR1 and MK1 as before)" % (type(e).__name__, e))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, tac.__dict__.get("_arb7a") or {}, "ARB7a error: %s: %s (NR1 and MK1 as before)", e)
 
 
 def fact(tac, item, uid=None):

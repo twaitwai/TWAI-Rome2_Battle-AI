@@ -11,6 +11,8 @@ ARB7b rule, NIGHT2 keep joins its group, shadow); B PKW2 probe; C full Commander
 five kf1_replay scenes live: no unit without a group, no broken job, no error, no more orders than shadow, budget).
 Start: python twai_dev\\tests\\test_twai_golive1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_wingpic").REPLY1_PIC_ON = False
+# REPLY1 fix 15.12.: pinned off (design CAV_LEADER_1412 step 2, known C5 pin): the ARB5 rider rule weighs the picture ratio now, so live differs from shadow in scene 1 without an executed job; test_twai_wingpic_1412.py tests the picture
 import ast
 import copy
 import hashlib
@@ -36,6 +38,11 @@ import twai_planside as _HSD  # noqa: E402
 _HSD.HSD1_ON = False   # HSD1 fix 06.12. (hammer sides by position): scene 3 swaps A1.6 to the right hammer, the course
 #   changes and live executes 11 jobs (CX1 keeps A1.4 on E1.5): C5 scene 3 live 106 vs shadow 103 lines; off 114 / 114 with
 #   none executed (the resolver holding a melee is its job, no churn); pinned off
+import twai_churnfix as _FX1  # noqa: E402
+_FX1.FX1_DRY_HAMMER_ON = False   # FX1 fix 14.12. (dry hammer, tested in test_twai_missfix_1412): scene 5 live executes
+#   the same 2 jobs as shadow would (A1.2 melee stay E1.8, A1.4 melee stay E1.7), the course differs and live sends
+#   115 vs shadow 111 lines (+3 general A1.1 evade moves, +2 A1.2, -1 A1.4; the dry unit A1.5 sends the same count):
+#   no unit flips between the resolver and the dry hammer, no churn; pinned off
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 fails = []

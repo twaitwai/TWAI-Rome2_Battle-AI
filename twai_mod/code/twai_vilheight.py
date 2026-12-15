@@ -46,15 +46,8 @@ def candidates(models, defenders, attackers, fam=None):
         rows = V.family_rows(rows, fam)[0]
     if not rows:
         return []
-    best, out, seen = rows[0][0][0], [], set()
-    for f, m in rows:
-        lay = V.layout(m)
-        if lay in seen or best - f[0] >= V.VIL1B_SURE_MARGIN:
-            continue
-        seen.add(lay)
-        if V.rules_ok(f):
-            out.append({"model": m, "lay": lay, "points": f[0]})
-    return out
+    best = rows[0][0][0]
+    return V.layouts(rows, best)   # P2b T16 M4
 
 
 def _houses(m):

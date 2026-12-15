@@ -44,9 +44,7 @@ LBL = "Siege attack: street net: "
 dist, pos = STR.dist, STR.pos
 
 
-def _settle(tac):
-    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
-    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+from twai_unitq import settle_battle as _settle
 
 
 def _on_street(c, p):

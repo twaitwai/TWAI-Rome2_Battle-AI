@@ -26,8 +26,7 @@ import math
 FA2_ON = True   # owner wish (new switches on)
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _block(tac, st):

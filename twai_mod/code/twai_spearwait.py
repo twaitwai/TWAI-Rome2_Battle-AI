@@ -52,6 +52,7 @@ farther than SW1B_CAV_M and none charges (closing, at the spear within SW1B_ETA_
 contact it is the old melee case (never pulled out); riders near again before the contact: the normal halt.
 Log "SW1b: A1.x released to help A1.y (enemy riders 70 m)" once per helped unit.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -86,24 +87,19 @@ CLAUDE = ("Claude:", "Plan:")
 FREE_TASKS = ("move", "halt", "attack")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing(a, b):
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
-def _off(a, b):
-    return abs((b - a + 180.0) % 360.0 - 180.0)
+from twai_unitq import off_deg as _off
 
 
 # ---------------------------------------------------------------- definitions
@@ -219,11 +215,7 @@ def _mem(tac, now):
     return m
 
 
-def _say(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import log as _say
 
 
 # ---------------------------------------------------------------- tactician side
@@ -409,7 +401,7 @@ def _victim(tac, st, u, g, foes, now, by):
     NR, F2B, here, best = LK._mod("twai_noretreat"), _mod("twai_front2b"), _p(u), None
     for v in tac.own(st):
         d = _d(here, _p(v))
-        if v["id"] == u["id"] or v.get("routing") or (v.get("men") or 0) <= 0 or d > SW1B_NEAR_M \
+        if v["id"] == u["id"] or TRIP.rt(v, "T01-502", "twai_spearwait._victim") or (v.get("men") or 0) <= 0 or d > SW1B_NEAR_M \
                 or v.get("bearing") is None or F2B._facing(v, t) or t["id"] not in {e["id"] for e in NR.touching(v, foes)}:
             continue
         try:
@@ -427,7 +419,7 @@ def _riders(tac, m, u, foes, now):
     charging (closing at SW1_CLOSE_MS or more and at the spear within SW1B_ETA_S)."""
     here, best = _p(u), None
     for e in foes:
-        if e.get("routing") or (e.get("men") or 0) <= 0 or not LK.is_cav_u(tac, e) or not free(m, e, u["id"]):
+        if TRIP.rt(e, "T01-503", "twai_spearwait._riders") or (e.get("men") or 0) <= 0 or not LK.is_cav_u(tac, e) or not free(m, e, u["id"]):
             continue
         d = _d(here, _p(e))
         v = closing(m, e, here, now)
@@ -441,7 +433,7 @@ def _threat(tac, m, u, foes, foot_on, now):
     """The nearest gated enemy within its radius that closes on u, or None."""
     here, best = _p(u), None
     for e in foes:
-        if e.get("routing") or (e.get("men") or 0) <= 0:
+        if TRIP.rt(e, "T01-504", "twai_spearwait._threat") or (e.get("men") or 0) <= 0:
             continue
         k = kind(tac, e, foot_on)
         if k is None or not free(m, e, u["id"]):

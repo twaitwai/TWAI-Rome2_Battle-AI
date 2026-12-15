@@ -45,16 +45,13 @@ _said = weakref.WeakKeyDictionary()   # tactician -> {key: last log time} (no ta
 _judging = [False]   # True while a board check runs the forecast: path joiners count without GRP1_PATH_ON
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _say(tac, key, text, now):

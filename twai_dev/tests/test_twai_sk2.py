@@ -3,6 +3,7 @@ while the enemy has no rider or every free enemy rider in reach is answered by o
 the executor path in twai_skirmcav; CMD7 leaves held units out. Synthetic scenes (positions in metres, types from
 twai_units.json picked by role), the real Tactician. Start: python twai_dev\\tests\\test_twai_sk2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_skirmfoot").SK2_FOOT_OFF_ON = False   # SK2 fix 14.12. pin (no foot skirmish in field battles): this file checks the SK2 rule itself; guarded in test_twai_missfix_1412.py
 import os
 
 import twai_cmdmiss as CM7

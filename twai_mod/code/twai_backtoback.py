@@ -26,11 +26,14 @@ Logs: "FC2: A1.2 and A1.3 back to back (E1.3 north-east, E1.5 south-west)" on st
 Hook: apply(tac, st, groups, foes) in Tactician.step right after ESC1, before ARB0 (last field group writer; CMD6b's
 settle after it only moves "Line 1" and "Pair" groups). State tac._fc2. Never raises. No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import itertools
 import math
 import sys
 
 import twai_frontface as FC
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 FC2_ON = True             # owner 24.11.: new switches on
 FC2_MAX_UNITS = 4         # at most this many own foot units left (brief)
@@ -59,25 +62,14 @@ COMPASS = ("north", "north-east", "east", "south-east", "south", "south-west", "
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_fc2")
-    if m is None:
-        m = tac.__dict__["_fc2"] = {}
-    return m
+    return _mem_get(tac, "_fc2", lambda: {})
 
 
 def _err(tac, e):
-    m = _mem(tac)
-    if m.get("err"):
-        return
-    m["err"] = True
-    try:
-        tac.log("FC2 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "FC2 error: %s: %s", e)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _unit(v):
@@ -94,9 +86,8 @@ def _adiff(a, b):
     return min(d, 360.0 - d)
 
 
-def _vec(b):
-    r = math.radians(b)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit as _vec   # P2b T08 M1
+from twai_unitq import say_window as _say_window   # P2b B say
 
 
 def compass(v):
@@ -154,7 +145,7 @@ def trigger(tac, st, foes):
 
 
 def _threats(foes, c):
-    return [e for e in foes or () if e.get("side") == "E" and not e.get("routing") and (e.get("men") or 0) > 0
+    return [e for e in foes or () if e.get("side") == "E" and not TRIP.rt(e, "T01-012", "twai_backtoback._threats") and (e.get("men") or 0) > 0
             and FC._d(FC._p(e), c) <= FC2_THREAT_M]
 
 
@@ -271,12 +262,7 @@ def _assign(free, dirs, centre, last):
 
 
 def _say(tac, m, key, now, text):
-    last = m.setdefault("said", {}).get(key)
-    if last is not None and 0 <= now - last < FC2_LOG_S:
-        return False
-    m["said"][key] = now
-    tac.log(text)
-    return True
+    return _say_window(tac, m, key, now, text, FC2_LOG_S)
 
 
 def _names(ids):

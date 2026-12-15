@@ -51,6 +51,7 @@ Yields behind BF1_ON: twai_pikes._one skips a pike BF1 owns (owns), twai_linefro
   Free flank, H2, LH1 and CO1 decided. Never raises ("BF1 error: ..." once per battle). No import of twai_tactics at
   load time. Switch BF1_ON (False: no case, no change, the yields are off).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -82,16 +83,13 @@ HAM = ("hammer_left", "hammer_right")
 
 
 # ---------------------------------------------------------------- small helpers
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def _mem(tac, now):
@@ -102,11 +100,7 @@ def _mem(tac, now):
     return m
 
 
-def _say(tac, m, key, text):
-    """One log line per change of key's text."""
-    if m["said"].get(key) != text:
-        m["said"][key] = text
-        tac.log(text)
+from twai_unitq import say_changed as _say
 
 
 def owns(tac, eid):
@@ -263,10 +257,10 @@ def _done(tac, m, eid, now, why):
 def _apply(tac, st, groups, foes, m, now):
     T, PK, PP, FL = _mod("twai_tactics"), _mod("twai_pikes"), _mod("twai_pikepin"), _mod("twai_flankrule")
     by = VI.by_id(tac, st)
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-013", "twai_bindfirst._apply")]
     gof = _mod("twai_cavcycle")._group_of(groups)
     forms = _board(tac, now)
-    spears = [e for e in foes if not e.get("routing") and e.get("bearing") is not None and PP._spear(tac, e)]
+    spears = [e for e in foes if not TRIP.rt(e, "T01-014", "twai_bindfirst._apply") and e.get("bearing") is not None and PP._spear(tac, e)]
     ids = {e["id"] for e in spears}
     for eid in list(m["cases"]):
         if eid not in ids:
@@ -308,6 +302,8 @@ def _frontal(tac, st, E, ctx):
 def _free(tac, u, ctx, now, E=None):
     """u may get a BF1 order: alive, not skipped or taken, its group free (or PK1/BF1), ARB allows it."""
     if u["id"] in ctx["skip"] or u["id"] in ctx["taken"] or u.get("routing"):
+        return False
+    if _mod("twai_cmdlead").advancing(tac, u["id"]):   # SO1 fix 15.12.: CMD6b advances the whole line 1: no bind, pin, wait
         return False
     g = ctx["gof"].get(u["id"])
     own_, cls = _cls(g)

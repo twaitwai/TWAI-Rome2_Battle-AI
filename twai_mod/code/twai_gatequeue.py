@@ -41,12 +41,10 @@ GQ_TOWER_UNITS = 3      # at most this many followers (old and GQ) on their way 
 GQ_LOG_S = 20           # "units wait" log line per gate at most this often
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 class Queue:

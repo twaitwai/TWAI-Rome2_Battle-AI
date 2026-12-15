@@ -102,31 +102,23 @@ _SIGHT = {}   # game folder -> {spotting group: {"tree", "min"}} (read once per 
 
 # ---------------------------------------------------------------- helpers
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import to_float as _num
 
 
-def _now(st):
-    return (st or {}).get("tick") or 0
+from twai_unitq import tick_of as _now
 
 
-def _alive(u):
-    return (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive_plain as _alive
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _names(ids):
@@ -140,12 +132,8 @@ def _err(tac, e):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_fd1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_fd1"] = {"tick": None, "job": None, "jobs": 0, "said": {}, "unseen": {}, "forest": {},
-                                    "next": 0}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_fd1", now, lambda: {"tick": None, "job": None, "jobs": 0, "said": {}, "unseen": {}, "forest": {},
+                                                "next": 0})
 
 
 def _say(tac, m, key, now, text, every=None):
@@ -156,50 +144,26 @@ def _say(tac, m, key, now, text, every=None):
         tac.log(text)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
-def _json(tac, u):
-    try:
-        return tac.db.get(u["type"]) or {}
-    except Exception:  # noqa: BLE001
-        return {}
+from twai_unitq import unit_data as _json
 
 
-def _gen(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _gen
 
 
-def _rider(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").is_cav_u(tac, u))
-    except Exception:  # noqa: BLE001
-        return u.get("kind") == "cav"
+from twai_unitq import is_rider_lk as _rider
 
 
-def _spear(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").spear_type(tac, u))
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import is_spear_lk as _spear
 
 
 def _missile(tac, u):
     return _role(tac, u) in ("missile_inf", "javelin_inf", "missile_cav", "artillery")
 
 
-def _pw(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _pw
 
 
 def _hs(tac, u):
@@ -277,15 +241,7 @@ def ranges(tac, e):
 
 # ---------------------------------------------------------------- terrain grid
 
-def _terrain(tac):
-    TM = sys.modules.get("twai_terrainmap")
-    if TM is None or not getattr(TM, "TR1_ON", False):
-        return None
-    try:
-        bt = TM.terrain(tac)
-        return bt if bt is not None and bt.features() else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import terrain_map as _terrain
 
 
 def _key(p):
@@ -366,12 +322,7 @@ def _front(tac, st):
     return pts
 
 
-def _fwd(tac):
-    try:
-        f = tac.axes()[0]
-        return f if f != (0.0, 0.0) else (0.0, 1.0)
-    except Exception:  # noqa: BLE001
-        return (0.0, 1.0)
+from twai_unitq import forward_axis as _fwd
 
 
 def _wait_cells(grid, wys, hs, front, fwd, pref):

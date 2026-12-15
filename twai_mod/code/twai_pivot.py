@@ -32,8 +32,7 @@ PV1_LOG_S = 10           # at most one log line per this many game seconds (FC1 
 PHASES = ("advance", "hold")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _unit(dx, dz):
@@ -45,11 +44,7 @@ def _lat(f):
     return (f[1], -f[0])   # as Tactician.axes: right when looking along the face
 
 
-def _brg(v):
-    try:
-        return _mod("twai_exec").bearing_of(v[0], v[1])
-    except Exception:  # noqa
-        return 0.0
+from twai_unitq import bearing_of_vec as _brg
 
 
 def save(tac):

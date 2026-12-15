@@ -20,6 +20,7 @@ and GEN3 sent the general on a rear strike while E1.1 and E1.10 were "bound" wit
     unless the rider is in contact.
 Log prefix "REPLY1:". Switch REPLY1_ON (False = every hook exactly as before). Never raises. No import of twai_tactics
 at load time."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -38,12 +39,10 @@ REPLY1B_NEAR_M = 60.0    # GUESS (= CMD5_ESCORT_M): own units this near the gene
 REPLY1B_SHIFT_M = 60.0   # GUESS: CH1's wait point moves at most this far out of a faster rider's ring
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def _mem(tac, now):
@@ -93,7 +92,7 @@ def free_at(tac, st, e, own=None):
             return mem["fa"][key]
         t = 0.0
         if opp:
-            foes = [f for f in tac.foes(st) if not f.get("routing")]
+            foes = [f for f in tac.foes(st) if not TRIP.rt(f, "T01-427", "twai_reply.free_at")]
             his = [f for f in foes if f["id"] == e["id"] or tac.contacts(f, opp)]
             r = 1.0 / max(1e-6, wing_ratio(tac, opp, his))
             R2 = _m("twai_relief2")
@@ -133,6 +132,9 @@ def free_cav(tac, st, e, own, within, shock_only=False):
 def wing_ok(tac, st, board, side):
     """(b) CMD2: own riders (not the general) in sector `side` against the board's free enemy riders there."""
     try:
+        WP = _m("twai_wingpic")
+        if WP.on() and WP.state_of(tac, st, side) is not None:   # REPLY1 fix 15.12.: the one wing picture decides
+            return WP.state_of(tac, st, side) != "cover"
         secs = (board or {}).get("sectors") or {}
         F = ((board or {}).get("formations") or {}).get("cavalry") or {}
         by = st.get("by_id") or {u["id"]: u for u in st.get("units") or ()}
@@ -174,8 +176,7 @@ def run_holds(tac, st, u, g, nc, foes, own, now):
         return False
 
 
-def _dp(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dp
 
 
 def _ring_foe(tac, st, u, pt, foes, ring):
@@ -227,7 +228,7 @@ def help_span(tac, st, g, x, foes):
         if there is None or not v:
             return None
         try:
-            home = _m("twai_genradius").home(tac, st)
+            home = _m("twai_genradius").home(tac, st, g)
         except Exception:  # noqa
             home = None
         home = home or (g["x"], g["z"])

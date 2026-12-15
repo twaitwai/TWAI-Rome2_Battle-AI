@@ -40,6 +40,9 @@ import twai_paths as P   # noqa: E402
 import twai_siege as SG  # noqa: E402
 
 T = load(os.environ.get("TWAI_TACTICS") or os.path.join(MOD_CODE, "twai_tactics.py"), "tac_z13z2")
+import twai_tactics as _UNK1_PIN   # noqa: E402  UNK1 (13.12.2026) pinned off: two types of this scene have no unit data and
+_UNK1_PIN.UNK1_ON = False   # were melee_inf at the time of this test; UNK1 itself: test_twai_w1_1312.py, test_twai_w0_unk1.py
+T.UNK1_ON = False   # UNK1 pinned off (see above) in the copy this test loads
 # Z13z4: this test checks the older wall mechanisms (walkway shift, no orders on the wall place, claim after 20 s);
 # the Z13z4 defaults (missiles down, drawn long, occupy first) are switched off here and checked in test_twai_z13z4.py
 for _k, _v in (("SIEGE_ARCHER_DOWN", False), ("SIEGE_WALL_DRAG", False)):

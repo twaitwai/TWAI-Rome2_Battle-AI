@@ -18,13 +18,13 @@ sweep; switch CMD4C_ON):
   (twai_genfight.threats) outside the melee;
 - the group value (twai_cmdcav.value) of the general plus the members in melee with e against e, the other enemies
   touching those members and the free enemy riders within CMD4_CLASH_M of the mate or the general reaches the keep
-  value of a running CMD4 group with the general, CMD4_GEN_R minus CMD4_KEEP_D (1.7): the group is already running.
+  value of a running CMD4 group with the general, CMD4_GEN_R minus CMD4_KEEP_D (1.2 since owner 15.12., was 1.7): the group is already running.
   Under CMD4_GEN_R the CMD4b hold does not carry him next tick: GE1/GE2/SU1/GN1 may take him as in CMD4b's band;
   when none does, the stay's order wins (CMD4 writes after general_groups).
 Then the group does not fall back: it stays in charge on e in mode gen with only the general as member (ids, the mate
 under its own writer is no member: CH1 and CMD8 do not hold it for CMD4), its ratio and answered riders are e and the
 enemies counted; the general attacks e (group "Cav group <gen> stays with <mate> on <e>"). Next tick the CMD4b hold
-keeps him out of GE1/GE2/SU1/GN1 while the ratio holds 2.0 (as for any holding group), so GN2 is not asked and CMD8
+keeps him out of GE1/GE2/SU1/GN1 while the ratio holds CMD4_GEN_R (1.5 since owner 15.12.; as for any holding group), so GN2 is not asked and CMD8
 yields to a real CMD4 charge. The CMD3 request of the mate counts as answered by the general's target (CMD3's rule).
 The stay ends when the melee ends, the mate or e routs or dies, the general is in danger or the ratio drops: then
 CMD4's own path of this tick runs (today's fall back with its ESC1 test of his way).
@@ -36,27 +36,22 @@ import math
 import sys
 
 CMD4C_ON = True          # owner 06.12. (game test 20261206_000910): the general does not leave a friend in melee
+CMD4C_DANGER_ALL_ON = True   # owner 15.12.: a free enemy rider near the general is real danger even when the ratio counts him
 CMD4C_HELP_M = 80.0      # guessed: the general helps on the member's enemy when it is his group's target or this close
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_cmd4c")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # new battle: time went backwards
-        m = tac.__dict__["_cmd4c"] = {"tick": None, "case": None, "said": None, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_cmd4c", now, lambda: {"tick": None, "case": None, "said": None, "err": False})
 
 
 def _end(tac, s, why):
@@ -99,13 +94,22 @@ def _case(ctx, m, gu, s):
     return None, None, [], [], "melee over" if old else None
 
 
-def _danger(ctx, gu, cover):
+def _danger(ctx, gu, cover, fight=()):
     """Why the general must not stay (an enemy outside the melee at him or a GE2 threat), else None."""
     tac, st = ctx.tac, ctx.st
     GE = _mod("twai_genescape")
     reach = float(GE._T(tac).GENERAL_ESC_CONTACT_M)
     near = [e for e in ctx.enemy if e["id"] not in cover and not e.get("routing") and (e.get("men") or 0) > 0
             and _d(_p(e), _p(gu)) < reach]
+    if not near and CMD4C_DANGER_ALL_ON:
+        # the ratio counts these riders (cover), but a free one (no own unit bound to him) within reach of the general
+        # is a fresh blow on his flank: the general's safety comes first. The enemy he helps on (fight) and one at
+        # melee distance of him (twai_noretreat.NR_CLOSE_M) are the fight itself.
+        CH = _mod("twai_cavhold")
+        free = {f["id"] for f in ctx.free}
+        close = float(_mod("twai_noretreat").NR_CLOSE_M)
+        near = [e for e in ctx.enemy if e["id"] in free and e["id"] not in fight and not e.get("routing")
+                and (e.get("men") or 0) > 0 and CH.rider(ctx.tac, e) and close < _d(_p(e), _p(gu)) < reach]
     if near:
         return "%s at him" % near[0]["id"]
     foes = [e for e in ctx.enemy if not e.get("routing")]
@@ -136,7 +140,7 @@ def stay(ctx, groups, m, core, gu, gg, dissolve, now):
             _end(tac, s, why or "no member in melee")
             return False
         cover = {f["id"] for f in foes}
-        why = _danger(ctx, gu, cover)
+        why = _danger(ctx, gu, cover, (e["id"],))
         if why:
             _end(tac, s, why)
             return False

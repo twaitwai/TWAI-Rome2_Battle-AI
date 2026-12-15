@@ -4,10 +4,12 @@ session as PNG files.
 Usage (from any folder):
   python twai_dev\\tools\\twai_hintmap.py <session folder> [map name] [--karten <twai_karten folder>]
                                         [--times 10:31:50,10:35:14,10:36:10]
-                                        [--tracks <csv> [--out <png>] [--title <text>]]
+                                        [--tracks <csv> [--out <png>] [--title <text>]] [--rot <deg> [--off <x,z>]]
 --tracks: columns t,uid,x,z (a header row is allowed). Draws the map once with the track of every unit as a coloured
 polyline (start = dot, end = square, label = unit id, a time tick every 60 s) into --out (default hintmap_tracks.png
 in the session folder); the moments sheet is then not drawn.
+--rot / --off (VIL1 fix 15.12.): the map as the game placed it turned by <deg> (counterclockwise, x east, z north) about
+the tile centre and moved by <x,z> m, the turned model of twai_village.load (the transform the fingerprint match logs).
 map name: the tile of the VIL1 pick, e.g. roman_minor_city_c (default: read from the VIL1 line of twai_general_log.txt).
 Writes into the session folder: hintmap_clean.png (map + hints only) and hintmap_moments.png (one panel per time).
 Coordinates are the battle coordinates of the logs: x east, z north (north is up), metres.
@@ -39,6 +41,8 @@ COL = {
     "siege_area_connection_edge": (0, 150, 190),
     "fort_approach": (130, 70, 20),
     "fort_perimeter": (150, 150, 150),
+    "beach_landing": (0, 120, 255),                  # type 19: the lines the game's landings use (LND1 last metre slot)
+    "beach_landing_fort_approach": (255, 0, 200),   # type 36: the town approach path next to a beach line
 }
 RED, BLUE = (205, 30, 30), (30, 70, 215)
 MARGIN_M = 60.0
@@ -56,11 +60,11 @@ def font(size):
 
 # ---------------------------------------------------------------- map data
 
-def load_model(karten, name):
+def load_model(karten, name, xf=None):
     cand = [(t, z) for t, z in V.minor_maps(karten) if t.split("/")[-1] == name or t == name]
     if not cand:
         raise SystemExit("map %s not found in %s" % (name, karten))
-    return V.load(karten, *cand[0])
+    return V.load(karten, *cand[0], xf)
 
 
 def hint_lines(m):
@@ -187,7 +191,8 @@ def draw_map(m, hl, view, units=None, title="", tracks=None):
              "siege_intersection_node", "siege_entry_node", "fort_approach"]
     for t in order + [k for k in hl if k not in order]:
         for pl in hl.get(t, []):
-            d.line([P_(p) for p in pl], fill=COL.get(t, (90, 90, 200)), width=3 if t == "siege_street_edge" else 2)
+            d.line([P_(p) for p in pl], fill=COL.get(t, (90, 90, 200)),
+                   width=5 if t.startswith("beach_landing") else 3 if t == "siege_street_edge" else 2)
     # gaps and plaza
     for g in m.gaps:
         a = P_(g["pt"])
@@ -205,10 +210,10 @@ def draw_map(m, hl, view, units=None, title="", tracks=None):
     if tracks:
         draw_tracks(d, P_, tracks, FS)
     # legend
-    items = [(t, COL.get(t, (90, 90, 200))) for t in order if t in hl]
+    items = [(t, COL.get(t, (90, 90, 200))) for t in order + [k for k in hl if k not in order] if t in hl]
     items += [("house", (160, 110, 70)), ("deployment zone (village)", (235, 150, 0)), ("gap / entry", (210, 0, 160))]
     if units:
-        items += [("A1.x attacker", RED), ("E1.x defender", BLUE)]
+        items += [("A1.x AI", RED), ("E1.x player", BLUE)]
     lx, ly = pad_l + view.w - 250, pad_t + 8
     d.rectangle([lx - 8, ly - 6, lx + 245, ly + 18 * len(items) + 2], fill=(255, 255, 255), outline=(150, 150, 150))
     for n, col in items:
@@ -266,6 +271,8 @@ def main():
     ap.add_argument("--tracks")
     ap.add_argument("--out")
     ap.add_argument("--title", default="")
+    ap.add_argument("--rot", type=float, default=None)
+    ap.add_argument("--off", default="0,0")
     a = ap.parse_args()
     ses = os.path.abspath(a.session)
     name = a.map or vil_map_name(ses)
@@ -274,9 +281,14 @@ def main():
     karten = a.karten or P.data_path(P.game_dir(), "twai_karten") if P.game_dir() else a.karten
     if not karten or not os.path.isdir(karten):
         karten = os.path.join(os.path.dirname(os.path.dirname(HERE)), "twai_mod", "data", "twai_karten")
-    m = load_model(karten, name.split("/")[-1])
+    xf = None
+    if a.rot is not None:
+        ox, oz = (float(v) for v in a.off.split(","))
+        xf = (a.rot, ox, oz)
+    m = load_model(karten, name.split("/")[-1], xf)
     hl = hint_lines(m)
-    print("map %s %s: houses %d" % (m.tile, m.size, len(m.houses)))
+    print("map %s %s: houses %d%s" % (m.tile, m.size, len(m.houses),
+                                      (", turned by %.0f deg, offset (%.0f, %.0f) m" % m.xf) if getattr(m, "xf", None) else ""))
     for t, pls in sorted(hl.items()):
         print("  hint %-28s %3d polylines" % (t, len(pls)))
     if a.tracks:
@@ -285,10 +297,13 @@ def main():
         pts += [(x, z) for v in tr.values() for _t, x, z in v]
         xs, zs = [p[0] for p in pts], [p[1] for p in pts]
         view = View((min(xs) - MARGIN_M, max(xs) + MARGIN_M, min(zs) - MARGIN_M, max(zs) + MARGIN_M), PANEL_W)
-        title = a.title or "%s (%s)  unit tracks" % (m.tile.split("/")[-1], m.size)
+        title = a.title or "%s (%s)%s  unit tracks" % (m.tile.split("/")[-1], m.size,
+                                                      (" turned %.0f deg" % m.xf[0]) if getattr(m, "xf", None) else "")
         out = a.out or os.path.join(ses, "hintmap_tracks.png")
         draw_map(m, hl, view, None, title, tr).save(out)
         print("wrote", out)
+        n_in = sum(1 for v in tr.values() for _t, x, z in v if m.in_house(x, z))
+        print("track points inside houses: %d of %d" % (n_in, sum(len(v) for v in tr.values())))
         return
     pos = positions(ses)
     ticks = tick_clock(ses)

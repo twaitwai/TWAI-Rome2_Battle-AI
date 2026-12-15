@@ -47,6 +47,7 @@ twai_plancheck.brief_lines (1 line: CAVALRY BALANCE), twai_mcavcover._order (the
 "CH1 " in twai_front2.KEEP_PREFIX, twai_pikes.NO_RECRUIT and twai_arbiter.OWNERS (class safety, as SW1).
 No import of twai_tactics at load time. Never raises ("CH1 error: ..."). Switch CH1_ON. State tac._ch1.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import sys
 
@@ -66,6 +67,8 @@ CH1_MEN_MIN = 0.3          # owner design: riders with less than this share of t
 CH1_JAV_CAP = 0.25         # owner design (S6 cap SV2_ODDS_SHOOT_CAP): a javelin rider with ammunition counts at most
 CH1_ELE_M = 60.0           # owner design: own elephants count only this close to the clash
 CH1_WAIT_M = 40.0          # owner R1: the wait point lies this far behind the own spear unit
+CH1_ATR1_ON = True         # CH1 fix 13.12. (owner, ATR1 in twai_underfire): while the army leaves his missile range
+CH1_ATR1_PAD_M = 30.0      # (tac._atr1_away) the wait point lies out of every shooter's range + this (plan R5_PAD_M)
 CH1_ENGAGE_M = 40.0        # owner design: engage_within of the wait group
 CH1_FWD_M = 60.0           # owner design (MC1_FWD_M): a move this far ahead of the line front is judged
 CH1_BOUND_S = 10.0         # owner R2a: no free enemy rider before the impact plus this
@@ -93,38 +96,26 @@ MISSILE_FOOT = ("missile_inf", "javelin_inf")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing(a, b):
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
-def _off(a, b):
-    return abs((b - a + 180.0) % 360.0 - 180.0)
+from twai_unitq import off_deg as _off
 
 
 def _r(v):
     return "none" if v == INF else "%.2f" % v
 
 
-def _role(tac, u):
-    try:
-        return tac.eff_role(u)
-    except Exception:  # noqa
-        try:
-            return tac.db.role_of(u)
-        except Exception:  # noqa
-            return None
+from twai_unitq import role_eff as _role
 
 
 def rider(tac, u):
@@ -135,11 +126,7 @@ def rider(tac, u):
         return u.get("kind") == "cav"
 
 
-def _general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa
-        return bool(u.get("general"))
+from twai_unitq import is_general as _general
 
 
 def _javelin(tac, u):
@@ -154,12 +141,7 @@ def _share_ok(tac, u):
         return True
 
 
-def _ammo_spent(u):
-    """CH1b: ammunition known and spent (unknown ammunition keeps the cap)."""
-    try:
-        return u.get("ammo") is not None and float(u["ammo"]) <= 0
-    except (TypeError, ValueError):
-        return False
+from twai_unitq import ammo_spent as _ammo_spent
 
 
 def _speed(tac, u):
@@ -170,11 +152,7 @@ def _speed(tac, u):
         return CH1_SPEED
 
 
-def _contact():
-    try:
-        return float(LK.T().CONTACT)
-    except Exception:  # noqa
-        return 25.0
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
 def _touch(u, units):
@@ -263,12 +241,20 @@ class Ctx:
             s += v
         return s + full * (_mod("twai_gangpower").flank_u(self.tac, fm, enemies) - 1.0)   # GP2: flank, uncapped members
 
+    def home_of(self, m):
+        """GE4 fix 14.12.: the place of the general m (his own line with 2+ generals, else the one home)."""
+        try:
+            h = _mod("twai_genhome").point(self.tac, self.st, m) if _mod("twai_genhome").GE4_MULTI_ON else None
+        except Exception:  # noqa
+            h = None
+        return h or self.home
+
     def team(self, c, u=None, local=False, no_general=False):
         out = []
         for m in self.riders:
             if _general(self.tac, m) and no_general:
                 continue
-            if _general(self.tac, m) and (self.home is None or _d(self.home, c) > self.gen_m):
+            if _general(self.tac, m) and (self.home_of(m) is None or _d(self.home_of(m), c) > self.gen_m):
                 continue
             if local and m is not u and self.eta(m, c) > CH1_WINDOW_S:
                 continue
@@ -375,23 +361,44 @@ def _exception(ctx, u, g, t):
 
 
 def judge(ctx, u, g, c, t, key):
-    """(go, why, army ratio, local ratio). See the module text (R1, R2, hysteresis)."""
+    """(go, why, army ratio, local ratio). See the module text (R1, R2, hysteresis). KU1 (13.12.): shadow call
+    with the larger of army and local ratio; the exceptions (committed charge, R2) count as the same answer."""
+    res = _judge(ctx, u, g, c, t, key)
+    KU = _mod("twai_judge")
+    if KU.KU1_MODE == "shadow" and t is not None:
+        go_, why = res[0], str(res[1])
+        by_ratio = why == "not outnumbered" or why.startswith("local ")
+        KU.shadow(ctx.tac, ctx.st, "CH1", u, t, "rider_rider" if rider(ctx.tac, t) else KU.kind_of(
+            ctx.tac, ctx.st, u, t, False, ctx.own), max(res[2] or 0.0, res[3] or 0.0), go_, CH1_LOCAL_R,
+                  extra=lambda ok: ok or (go_ and not by_ratio))
+    return res
+
+
+def _judge(ctx, u, g, c, t, key):
     rec = ctx.mem["u"].get(u["id"]) or {}
     a = ctx.army_tick()[0] if CH1B_ON else ctx.army(c)
     l_ = ctx.local(u, c, t)
     keep = rec.get("st") == "go" and rec.get("key") == key
     held = rec.get("st") == "hold" and ctx.now - rec.get("t0", ctx.now) < CH1_HOLD_S
     free_a = ctx.army_free(c)
-    RP = _mod("twai_reply")
-    if RP.REPLY1_ON and str(g.get("name") or "") == "Hammer %s" % u["id"]:   # REPLY1 (b): a wing hammer by its wing
-        a = RP.wing_ratio(ctx.tac, ctx.team(c, u, True, True), ctx.local_es(c, t))   # own riders there (the general
-        # keeps his own place: GE4, GN2) against the free enemy riders there
-        wr = RP.REPLY1_WING_KEEP_R if keep else RP.REPLY1_WING_R   # a running wing go keeps at the lower value
+    RP, WP = _mod("twai_reply"), _mod("twai_wingpic")
+    pic = WP.read(ctx.tac, ctx.st, u, t) if WP.on() and not _general(ctx.tac, u) else None   # REPLY1 fix 15.12.
+    cov = pic is not None and pic[1] == "cover"   # one wing picture: a cover side has its ratio only, no army state,
+    hm = RP.REPLY1_ON and str(g.get("name") or "") == "Hammer %s" % u["id"]   # no local exception (decision e)
+    ctx.__dict__.setdefault("pic", {}).pop(u["id"], None)   # _wait hands ARB5 this ratio and not the local one
+    if pic is not None:   # the picture's ratio for every rider group (a cover side: no army state, no local exception)
+        a, ctx.pic[u["id"]] = pic[0], pic[0]
+        free_a = free_a and hm if cov else free_a
+    if hm:   # REPLY1 (b): a wing hammer by its wing
+        a = pic[0] if pic is not None else RP.wing_ratio(ctx.tac, ctx.team(c, u, True, True), ctx.local_es(c, t))   # own
+        # riders there (the general keeps his own place: GE4, GN2) against the free enemy riders there
+        wr = RP.REPLY1_WING_KEEP_R if keep else 1e9 if cov else RP.REPLY1_WING_R   # a running wing go keeps lower
         if a < wr and (free_a or key[0] == "h"):
             RP.say(ctx.tac, ("ch1", u["id"]), "%s no wing hammer: own riders there %.2f of the free enemy riders "
                    "there (army state %s)" % (u["id"], a, "free" if free_a else "hold"), ctx.now)
         free_a = a >= wr and (free_a or key[0] == "h")   # the arc ("h"): by the wing alone
-    if free_a or l_ >= CH1_LOCAL_R or (keep and max(a, l_) >= CH1_KEEP_R):
+    lx = 0.0 if cov else l_   # REPLY1 fix: on a cover side the local clash ratio frees nobody
+    if free_a or lx >= CH1_LOCAL_R or (keep and max(a, lx) >= CH1_KEEP_R):
         if not held:
             return True, "not outnumbered" if free_a else "local %s" % _r(l_), a, l_
     if keep and t is not None and _d(_p(u), _p(t)) <= CH1_COMMIT_M:
@@ -474,7 +481,32 @@ def exempt(tac, st, u, g, now):
 
 
 def spear_at(ctx, u, rec):
-    """(wait point, spear unit or None) 40 m behind the nearest own spear, hoplite or pike unit not in contact."""
+    """(wait point, spear unit or None) 40 m behind the nearest own spear, hoplite or pike unit not in contact.
+    CH1 fix 13.12.: with tac._atr1_away the point is pushed out of his shooters' range (_out_of_range)."""
+    pt, s = _spear_at(ctx, u, rec)
+    if CH1_ATR1_ON and getattr(ctx.tac, "_atr1_away", False):
+        pt = _out_of_range(ctx, pt)
+    return pt, s
+
+
+def _out_of_range(ctx, pt):
+    """CH1 fix 13.12.: pt moved straight away from each shooter (twai_defwait.shooters, the ATR1 keep away's list)
+    in whose range + CH1_ATR1_PAD_M it lies. Never raises (an error: pt)."""
+    try:
+        DW, GF = _mod("twai_defwait"), _mod("twai_genfire")
+        p = pt
+        for e in DW.shooters(ctx.tac, ctx.st):
+            r = GF._reach(ctx.tac, e) + CH1_ATR1_PAD_M
+            d = _d(p, _p(e))
+            if d < r:
+                k = r / max(d, 1.0)
+                p = (e["x"] + (p[0] - e["x"]) * k, e["z"] + (p[1] - e["z"]) * k)
+        return p
+    except Exception as e:  # noqa: BLE001
+        return __import__("twai_diag").swallow(getattr(ctx.tac, "log", None), "CH1", e, pt)   # W0
+
+
+def _spear_at(ctx, u, rec):
     tac = ctx.tac
     foot = [o for o in ctx.own_nc if LK.foot(tac, o) and not o.get("routing") and not _touch(o, ctx.fight)]
     sp = [o for o in foot if LK.spear_type(tac, o)] or foot
@@ -507,10 +539,7 @@ def _say(tac, rec, key, text):
     if rec.get("said") == key:
         return
     rec["said"] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _ask(tac, st, uid, why):
@@ -581,6 +610,7 @@ def _apply(tac, st, groups, ctx, m):
         if new is not None:
             at = next((i for i, x in enumerate(groups) if x is g), None)
             LK.put(groups, uid, new, at)
+            _mod("twai_arb5rider").offer_ch1(tac, st, u, g, new, rec, ctx.now)   # ARB5 fix 14.12.: the resolver weighs
     for uid in [k for k in m["u"] if k not in seen]:
         m["u"].pop(uid, None)
 
@@ -643,6 +673,8 @@ def _unit(ctx, u, g, rec):
 
 def _wait(ctx, u, g, rec, key, rs, at):
     tac, st, now, uid = ctx.tac, ctx.st, ctx.now, u["id"]
+    pr = ctx.__dict__.get("pic", {}).get(uid)   # REPLY1 fix 15.12.: a cover side hands ARB5 the picture's ratio only
+    _mod("twai_arb5rider").note_ch1(rec, (pr, pr) if pr is not None and rs is not None else rs, key, now)   # ARB5 fix 14.12.
     if rec.get("st") != "hold":
         rec.update(st="hold", t0=now)
     if key is not None:

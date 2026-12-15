@@ -16,6 +16,7 @@ import tempfile
 import time
 
 import twai_battlefield as BF
+BF.SO1R_ON = False   # SO1 fix 15.12.: this test is about the old attacker/defender flip of a sally (see test_twai_so1r.py for the kept role)
 import twai_battlemap as BM
 import twai_giveup as GU
 import twai_paths as P

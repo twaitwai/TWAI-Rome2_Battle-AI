@@ -39,8 +39,8 @@ NAME = "Line 1 CMD6b %s"   # a unit split out of a group of several takes CMD6b'
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _lk():
@@ -56,9 +56,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD6D_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD6d: " + text)
+    _say_every(tac, m, key, now, "CMD6d: " + text, CMD6D_SAY_S)
 
 
 def _live(tac, e):

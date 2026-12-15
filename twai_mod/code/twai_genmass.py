@@ -36,6 +36,7 @@ group centre, which his far riders pulled toward his army). Each rider dropped b
 reason ("GH3: ... drops A1.4 ...").
 Never raises. No import of twai_tactics. Values chosen by us (owner: decisions left to us); the owner may change them.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -53,38 +54,30 @@ NAME = "GH2 mass on %s"
 ROUND = "GH2 round %s %s"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _DS():
     return _mod("twai_detailstrike")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _names(us):
-    return ", ".join(sorted((u["id"] for u in us), key=lambda i: (len(i), i)))
+from twai_unitq import ids_sorted as _names
+from twai_unitq import say_every as _say_every   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_gh2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_gh2"] = {"tick": None, "job": None, "said": {}, "cool": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_gh2", now, lambda: {"tick": None, "job": None, "said": {}, "cool": {}})
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -10 ** 9) >= GH2_SAY_S:
-        m["said"][key] = now
-        tac.log(text)
+    _say_every(tac, m, key, now, text, GH2_SAY_S)
 
 
 def _gen_r():
@@ -167,7 +160,7 @@ def mass_riders(tac, st, foes, now, allow=()):
     out = []
     for u in tac.own(st):
         uid = u["id"]
-        if uid in off or u.get("routing") or not DS._rider(tac, u):
+        if uid in off or TRIP.rt(u, "T01-221", "twai_genmass.mass_riders") or not DS._rider(tac, u):
             continue
         if (u.get("men") or 0) < DS.DD2_MEN_SHARE * max(1, (tac.init_men or {}).get(uid) or u.get("men") or 1):
             continue
@@ -324,9 +317,9 @@ def _apply(tac, st, groups, foes):
         _stop(tac, m, "no plain field step", now)
         return
     foes = tac.foes(st) if foes is None else foes
-    his = [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not e.get("routing")
+    his = [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not TRIP.rt(e, "T01-222", "twai_genmass._apply")
            and e.get("kind") != "ship"]
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-223", "twai_genmass._apply")]
     if not his or not own:
         _stop(tac, m, "no enemy seen", now)
         return

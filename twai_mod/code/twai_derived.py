@@ -19,6 +19,7 @@ Owner decision 29.11.: TWAI ships no values derived from DeI or the game. Every 
 DERIVED_* below is the one list of these names; twai_release.py leaves every match out of the player ZIP and aborts
 when one is still in it.
 """
+from twai_unitq import read_json_or   # P2b T17 M6
 import fnmatch
 import glob
 import json
@@ -127,11 +128,7 @@ def write_building_cats(db, out_dir, write_json):
     if not new:
         return 0
     path = os.path.join(out_dir, CATS)
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            old = json.load(f)
-    except (OSError, ValueError):
-        old = {}
+    old = read_json_or(path, {})   # P2b T17 M6
     old = old if isinstance(old, dict) else {}
     old.update(new)
     write_json(path, dict(sorted(old.items())), compact=False)

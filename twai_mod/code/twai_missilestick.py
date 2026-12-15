@@ -12,6 +12,7 @@ Hook: twai_tactics.missile_groups right after the flank-shot pick (t = MS.keep(.
 "MS3: <unit> keeps target <E> (<s> s)" (s = seconds held so far). Switch MS3_ON (False: exactly as before).
 State tac._ms3. Never raises (returns the tactician's pick). No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 MS3_ON = True             # owner 17.11.: new switches on; False = missile_groups exactly as before
@@ -28,28 +29,21 @@ def _mod(name):
     return sys.modules.get(name) or __import__(name)
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _off(a, b):
-    return abs((b - a + 180.0) % 360.0 - 180.0)
+from twai_unitq import off_deg as _off
 
 
-def _bearing(a, b):
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_ms3")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):
-        m = tac.__dict__["_ms3"] = {"u": {}, "d": {}, "tick": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_ms3", now, lambda: {"u": {}, "d": {}, "tick": None})
 
 
 def _rider(tac, e):
@@ -64,7 +58,7 @@ def threat(tac, m, u, foes, now):
     """The closing enemy rider within MS3_THREAT_M of u, or None (distances kept per tick for the next call)."""
     uid, pu, hit = u["id"], _p(u), None
     for e in foes:
-        if e.get("routing") or not _rider(tac, e):
+        if TRIP.rt(e, "T01-335", "twai_missilestick.threat") or not _rider(tac, e):
             continue
         dd = _d(pu, _p(e))
         key = (uid, e["id"])
@@ -116,7 +110,7 @@ def _keep(tac, st, u, t, foes, rng, spot, flank_free):
         rec = None
     by = {e["id"]: e for e in foes}
     old = by.get(rec["tgt"]) if rec is not None else None
-    if old is not None and (old.get("routing") or not in_range(u, old, rng, spot, flank_free)):
+    if old is not None and (TRIP.rt(old, "T01-336", "twai_missilestick._keep") or not in_range(u, old, rng, spot, flank_free)):
         old = None
     if old is not None and _mod("twai_missiletarget").kite(tac, u, old, rng):
         old = None   # MTP1 fix 06.12.: a missile rider is kept only in range (no walk after a kiting rider)

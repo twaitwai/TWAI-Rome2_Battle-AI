@@ -45,16 +45,13 @@ BK1_FAST_DEF = 1.4      # fallback only when twai_noretreat cannot be loaded (th
 BK2_ON = True           # game test 07.12.: the rule 3 lock also after a losing exit (CX1, SPG1); False = CH1 only
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac, now):
@@ -65,14 +62,7 @@ def _mem(tac, now):
     return m
 
 
-def _say(tac, m, uid, key, text):
-    if m["said"].get(uid) == key:
-        return
-    m["said"][uid] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import say_unit as _say
 
 
 def hopeless(tac, u):

@@ -51,12 +51,10 @@ def _T(name, default):
     return getattr(m, name, default) if m is not None else default
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _mem(tac):

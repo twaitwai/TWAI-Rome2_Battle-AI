@@ -18,8 +18,11 @@ import numpy as np
 sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
 import twai_landatt as LA  # noqa: E402
 import twai_tactics as T  # noqa: E402
+LND.LND1_HARB_NOWAIT_ON = False   # fix 11.12.: this check pins the 09.12. (13) mode wait; the new mode: test_twai_lnd1q.py
+LND.LND1_NOW_ON = False   # fix 11.12.
 
 fails, skipped = [], []
 

@@ -21,6 +21,7 @@ GE1_ON). Field battles only (twai_genescape.on). Decision tree:
 ARB1c (GE2_ARB_ON): the units a GE2 job holds get emergency claims through twai_genescape.arb (src GE2), released
 when the job ends; the last resort strike writes and releases the general's claim here.
 Hooks only in twai_genescape (_escape, help_groups, general_group). Never raises (the caller catches). Lazy imports."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -43,8 +44,7 @@ GE2_ARB_ON = True        # ARB1c: GE2 jobs write emergency claims (twai_genescap
 INF = 1e9
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def _m():   # lazy: twai_forecast imports twai_genescape at call time, twai_noretreat imports twai_tactics
@@ -55,8 +55,12 @@ def _m():   # lazy: twai_forecast imports twai_genescape at call time, twai_nore
 def lost(tac, g):
     """Rule 1: the battle is lost for him (then the withdraw rules and GE1 as before)."""
     v = getattr(tac, "verdict", None)
-    return bool(getattr(tac, "hopeless", False) or getattr(v, "lost", False) or getattr(tac, "endgame", None) == "flight"
-                or g["id"] in (getattr(tac, "withdrawn", None) or ()) or g["id"] in (getattr(tac, "retreating", None) or {}))
+    r = bool(getattr(tac, "hopeless", False) or getattr(v, "lost", False) or getattr(tac, "endgame", None) == "flight"
+             or g["id"] in (getattr(tac, "withdrawn", None) or ()) or g["id"] in (getattr(tac, "retreating", None) or {}))
+    TRIP.check("T03-R5", "genfight.lost differs from genstay.lost or the unit terms", lambda: bool(
+        __import__("twai_genstay").lost(tac) or g["id"] in (getattr(tac, "withdrawn", None) or ())
+        or g["id"] in (getattr(tac, "retreating", None) or {})) != r, tac)
+    return r
 
 
 def on(tac, g):
@@ -82,7 +86,7 @@ def threats(tac, st, g, foes):
     """Free enemy riders as fast as he or faster, within GENERAL_WD_THREAT_M, closing on him (H5 strike target out)."""
     T = GE._T(tac)
     skip = (getattr(tac, "gen_strike", None) or (None,))[0]
-    others = [a for a in tac.own(st) if a["id"] != g["id"] and not a.get("routing")]
+    others = [a for a in tac.own(st) if a["id"] != g["id"] and not TRIP.rt(a, "T01-212", "twai_genfight.threats")]
     return [e for e in foes if GE._alive(e) and e["id"] != skip and _d(e, g) <= T.GENERAL_WD_THREAT_M
             and GE.catches(tac, g, e) and not tac.contacts(e, others) and closing(tac, g, e)]
 
@@ -150,7 +154,7 @@ def reach(tac, st, g, c, keep=None):
 
 def _enemy_side(tac, st, c, foes, own):
     FC, NR, _ = _m()
-    live = [m for m in own if not m.get("routing")]
+    live = [m for m in own if not TRIP.rt(m, "T01-213", "twai_genfight._enemy_side")]
     fighting = [f for f in foes if not f.get("routing")]
     near = [f for f in fighting if f["id"] != c["id"] and _d(f, c) <= FC.FC_HELP_M]   # as twai_forecast._decide
     hel = {f["id"] for f in near} | {c["id"]}
@@ -221,24 +225,6 @@ def _fight(tac, st, g, c, foes, j, now):
             "task": "attack", "target": c["id"], "run": True, "on_target_lost": "halt", "cycle": False, "ge1": True}
 
 
-def _keep(tac, st, g, j, now):
-    c = st["by_id"].get(j["chaser"])
-    if not GE._alive(c):
-        return "%s routs or is gone" % j["chaser"]
-    if now - j["t0"] > GE.GE1_JOB_S:
-        return "%d s" % GE.GE1_JOB_S
-    NR, d = _m()[1], _d(g, c)
-    if d > GE._T(tac).CONTACT:
-        hold = next((a for a in tac.own(st) if a["id"] != g["id"] and not a.get("routing") and NR.touching(a, [c])), None)
-        if hold is not None:
-            return "%s caught by %s" % (c["id"], hold["id"])
-    far = d > GE.GE1_FOLLOW_M and not closing(tac, g, c)
-    j["far"] = (j["far"] if j["far"] is not None else now) if far else None
-    if j["far"] is not None and now - j["far"] >= GE.GE1_LOST_S:
-        return "clear of %s" % c["id"]
-    return None
-
-
 def escape(tac, st, g, foes, on_him, committed):
     """Hook at the top of twai_genescape._escape (GE2 on, battle not lost): the GE2 group, or None (Z13z10 legs)."""
     grp = GW.escape(tac, st, g, foes, on_him)   # GW2: a ride or a helper that saves the lone general (general.9)
@@ -251,7 +237,7 @@ def escape(tac, st, g, foes, on_him, committed):
     if j is not None and (now - j["seen"] > SPD.window(tac, 2) or j["gen"] != g["id"] or not j.get("ge2")):   # SPD1
         m["job"] = j = None                   # another rule had him (or a GE1 job): a new start is needed
     if j is not None:
-        why = _keep(tac, st, g, j, now)
+        why = GE._keep(tac, st, g, j, now, closing)
         if why:
             GE._end(tac, m, j, why, now)
             j = None

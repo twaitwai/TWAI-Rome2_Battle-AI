@@ -51,8 +51,8 @@ EL3B_ON = True            # EL3b switch (fix 06.12.): no re-charge of a target l
 EL3B_NOTE = "Elephant EL3: out, no backup"
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _es():
@@ -214,13 +214,7 @@ def wait(tac, st, u, t, foes, own, m):
 
 
 def _broken(tac, ex):
-    mem = _mem(tac)
-    if not mem["broken"]:
-        mem["broken"] = True
-        try:
-            tac.log("EL3 error: %s: %s (EL2 without backup this time)" % (type(ex).__name__, ex))
-        except Exception:  # noqa
-            pass
+    _err_mem(tac, _mem(tac), "EL3 error: %s: %s (EL2 without backup this time)", ex, key="broken")
 
 
 def _lost_why(tac, st, b, t, u, foes, used, reach):

@@ -42,6 +42,7 @@ sea or river crossing; phases form, hold, advance, engage; switch TWO1_ON):
 Log "TWO1: ..." on every change of the decision. Never raises. No import of twai_tactics.
 All values are chosen by us (owner 29.11.: decisions left to us); the owner may change them.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -74,25 +75,19 @@ WINGS = ("hammer_left", "hammer_right")
 NAME = "DD1 hold TWO1 second front"   # DD1's prefix: arbitration class task, twai_front2 keep, twai_pikes no recruit
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _unit(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _unit
 
 
-def _ang(a, b):
-    return math.degrees(math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))))
+from twai_unitq import ang_unit as _ang
 
 
 def _r(p):
@@ -107,36 +102,20 @@ def _brg(p, c):
         return 0
 
 
-def _pw(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _pw
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _foot(tac, u):
     return _role(tac, u) in FOOT_ROLES
 
 
-def _rider(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").is_cav_u(tac, u))
-    except Exception:  # noqa: BLE001
-        return u.get("kind") == "cav"
+from twai_unitq import is_rider_lk as _rider
 
 
-def _spear(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").spear_type(tac, u))
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import is_spear_lk as _spear
 
 
 def _speed(tac, u):
@@ -147,9 +126,7 @@ def _speed(tac, u):
         return TWO1_SPEED
 
 
-def _centre(us):
-    us = list(us)
-    return (sum(float(u["x"]) for u in us) / len(us), sum(float(u["z"]) for u in us) / len(us))
+from twai_detailstrike import _centre   # P2b T15 M8
 
 
 def _wcentre(tac, us):
@@ -160,24 +137,16 @@ def _wcentre(tac, us):
     return (sum(float(u["x"]) * _pw(tac, u) for u in us) / tot, sum(float(u["z"]) * _pw(tac, u) for u in us) / tot)
 
 
-def _names(us):
-    return ", ".join(sorted((u["id"] for u in us), key=lambda i: (len(i), i)))
+from twai_unitq import ids_sorted as _names
 
 
-def _gen(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _gen
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_two1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_two1"] = {"tick": None, "mode": None, "main": set(), "second": set(), "t_eval": None,
-                                     "f2": [], "delay": None, "banned": {}, "said": {}, "key": None, "dec": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_two1", now, lambda: {"tick": None, "mode": None, "main": set(), "second": set(), "t_eval": None,
+                                                 "f2": [], "delay": None, "banned": {}, "said": {}, "key": None, "dec": None})
 
 
 def _say(tac, m, key, now, text, span=30):
@@ -186,18 +155,12 @@ def _say(tac, m, key, now, text, span=30):
         tac.log(text)
 
 
-def plain(tac, st):
-    """The field step of a plain field battle (twai_localplan.plain_field, the gate of TERR2b and LV1): no ambush (AM1),
-    village or fort (VIL1, FORT1), settlement, siege, sea or river crossing battle and no unknown battle type."""
-    try:
-        return bool(_mod("twai_linekeep").gate(tac, st)) and bool(_mod("twai_localplan").plain_field(tac)[0])
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import plain_field as plain
 
 
 def known(foes):
     """His alive, not routing units of the VIS1 view (no ships)."""
-    return [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not e.get("routing")
+    return [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not TRIP.rt(e, "T01-562", "twai_twofront.known")
             and e.get("kind") != "ship"]
 
 
@@ -315,7 +278,7 @@ def pool(tac, st, own, foes, taken):
     out = []
     for u in own:
         uid, r = u["id"], _role(tac, u)
-        if (uid in taken or uid in blk or (tac.roles or {}).get(uid) not in FRONT2_ROLES or u.get("routing")
+        if (uid in taken or uid in blk or (tac.roles or {}).get(uid) not in FRONT2_ROLES or TRIP.rt(u, "T01-563", "twai_twofront.pool")
                 or not (u.get("men") or 0) > 0 or _gen(tac, u) or r in ("artillery", "elephant")
                 or (T.is_missile(r) and not _rider(tac, u)) or PRF._phalanx(tac, u) or LK.melee(u, foes)):
             continue
@@ -357,7 +320,7 @@ def decide(tac, st, line1, foes, prev=None):
     "one" (two sides, no split), "split" or "detail" with A, B, numbers and why. prev: the memory of the last
     decision (running mode, A and second front kept by the hysteresis). Never raises in normal use."""
     his = known(foes)
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-564", "twai_twofront.decide")]
     if not his or not own:
         return {"mode": None, "why": "no enemy seen"}
     S, _cls = sides(tac, his)
@@ -377,7 +340,7 @@ def decide(tac, st, line1, foes, prev=None):
     pX, pY = sum(_pw(tac, e) for e in X), sum(_pw(tac, e) for e in Y)
     ids = {e["id"] for e in X} | {e["id"] for e in Y}
     pR = sum(_pw(tac, e) for e in his if e["id"] not in ids)
-    l1 = [u for u in line1 or () if (u.get("men") or 0) > 0 and not u.get("routing")]
+    l1 = [u for u in line1 or () if (u.get("men") or 0) > 0 and not TRIP.rt(u, "T01-565", "twai_twofront.decide")]
     ref = _centre(l1) if l1 else oc
     base.update(O=O, pX=pX, pY=pY, pR=pR)
     run = (prev or {}).get("mode")
@@ -556,7 +519,7 @@ def _groups(tac, st, foes, used):
     his = known(foes)
     A = [e for e in his if e["id"] in m["main"]]
     B = [e for e in his if e["id"] in m["second"]]
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-567", "twai_twofront._groups")]
     body = [u for u in own if not _gen(tac, u)] or own
     if not B or not body:
         return []
@@ -619,7 +582,7 @@ def _delay(tac, st, m, foes, A, B, lead, oc, own, used, now):
     tj = t_join(tac, B, A or B, oc) if A else 1e9
     if d and d["mode"] == "out":
         u = by[d["id"]]
-        close = [e for e in foes if _d(_p(e), _p(u)) <= DD.DD_SURROUND_M and not e.get("routing")]
+        close = [e for e in foes if _d(_p(e), _p(u)) <= DD.DD_SURROUND_M and not TRIP.rt(e, "T01-570", "twai_twofront._delay")]
         spears = [e for e in tac.contacts(u, foes) if _spear(tac, e)]
         why = ("%d enemies within %d m" % (len(close), DD.DD_SURROUND_M) if len(close) >= 2 else
                "half its men lost" if (u.get("men") or 0) < DD.DD_WORN * d["m0"] else

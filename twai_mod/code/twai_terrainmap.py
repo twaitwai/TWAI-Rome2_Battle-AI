@@ -27,6 +27,7 @@ import sys
 
 import twai_battlemap as BM   # TERR2a: game battle map heights (switch BM.TERR2_ON)
 import twai_mapfiles as M
+from twai_unitq import err_flag as _err_flag   # P2b B err
 
 TR1_ON = True            # TR1 (owner 25.11.: terrain tactics on every level; owner wish: every new switch on)
 
@@ -49,12 +50,7 @@ VISION_BLOCKED = "#HM"   # cliffs or impassable, buildings, walls
 
 
 def _err(tac, e):
-    if not tac.__dict__.get("_tr1_err"):
-        tac.__dict__["_tr1_err"] = True
-        try:
-            tac.log("TR1 error: %s: %s (terrain unknown, behaviour as before TR1)" % (type(e).__name__, e))
-        except Exception:  # noqa
-            pass
+    _err_flag(tac, "_tr1_err", "TR1 error: %s: %s (terrain unknown, behaviour as before TR1)", e)
 
 
 # ---------------------------------------------------------------- 3. live heights

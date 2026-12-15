@@ -68,6 +68,7 @@ import twai_mapfiles as M
 import twai_position as TP
 import twai_terrainmap as TM
 import twai_terraintac as TT
+from twai_unitq import err_flag as _err_flag   # P2b B err
 
 TERR2B_ON = True           # TERR2b (owner 28.11.): attacker takes the best hill when first, else the flat way
 TERR2B_SIDE_M = 400.0      # candidates at most this far sideways of the straight line to him (owner brief)
@@ -99,12 +100,7 @@ HILL1_TRY = 8              # fix 07.12.: crest points tried (highest first) when
 
 
 def _err(tac, e):
-    if not tac.__dict__.get("_terr2b_err"):
-        tac.__dict__["_terr2b_err"] = True
-        try:
-            tac.log("TERR2b error: %s: %s (plan as before)" % (type(e).__name__, e))
-        except Exception:  # noqa
-            pass
+    _err_flag(tac, "_terr2b_err", "TERR2b error: %s: %s (plan as before)", e)
 
 
 def gate(tac, posture):
@@ -343,13 +339,14 @@ def _his_run(tac, st):
 
 
 def _tired(tac, us):
-    """A unit above twai_fatigue.WALK_ABOVE_LEVEL (the B1b and RN1 guard: tired units walk), or None."""
+    """True when at least half of the units are tired (twai_fatigue.group_tired, owner 12.12.: one tired unit does not
+    stop the run, half of the group does), else None."""
     fat = getattr(tac, "fatigue", None)
-    if fat is None:
+    if fat is None or not us:
         return None
     try:
         import twai_fatigue as FA
-        return next((u["id"] for u in us if (fat.level(u["id"], 0.0) or 0.0) > FA.WALK_ABOVE_LEVEL), None)
+        return True if FA.group_tired(fat, [u["id"] for u in us]) else None
     except Exception:  # noqa
         return None
 
@@ -368,11 +365,7 @@ def leads(tac, st, c, q):
 
 # ---------------------------------------------------------------- 2c. HILL1: the power race to the crest
 
-def _pw(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa
-        return float(u.get("men") or 0)
+from twai_unitq import power as _pw
 
 
 def _cls(tac, u):

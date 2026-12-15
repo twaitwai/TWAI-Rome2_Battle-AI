@@ -29,8 +29,7 @@ WDF_LEARN = 3         # this many units that did not obey: withdraw has no effec
 WDF_RESEND_S = 15     # a forced unit that still stands gets its line again this often
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 class Forced:

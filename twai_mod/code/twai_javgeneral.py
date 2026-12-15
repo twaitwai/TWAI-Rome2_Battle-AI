@@ -60,6 +60,8 @@ Hook: Tactician.step after IR1, before WR1 and ESC1 (CH1 judged before; WR1, ESC
 Logs "JG1: A1.5 hunts the general E1.1 (...)", "JG1: no hunt for ... (...)", "JG1: hunt ends (...)". Switch JG1_ON.
 Never raises ("JG1 error: ..." once per battle, the groups stay as they were). No import of twai_tactics.
 """
+from twai_unitq import clamp_pt   # P2b T16 M5
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -84,8 +86,7 @@ SRC = "JG1"
 
 
 # ---------------------------------------------------------------- small helpers
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _val(mod, name, default):
@@ -96,21 +97,16 @@ def _val(mod, name, default):
         return default
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _unit(vx, vz):
-    L = math.hypot(vx, vz)
-    return (vx / L, vz / L) if L > 1e-9 else (0.0, 0.0)
+from twai_unitq import unit_dxz0 as _unit   # P2b T08 M4
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
 def _seg_d(p, a, b):
@@ -122,9 +118,9 @@ def _seg_d(p, a, b):
     return math.hypot(p[0] - a[0] - k * ax, p[1] - a[1] - k * az)
 
 
-def _face(bearing):
-    b = math.radians(float(bearing))
-    return (math.sin(b), math.cos(b))
+from twai_unitq import bearing_unit_f as _face   # P2b T08 M1
+from twai_unitq import say_window as _say_window   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _brg(v):
@@ -420,19 +416,11 @@ def _sit_check(sit, uid):
 
 # ---------------------------------------------------------------- live: state and gates
 def _mem(tac, now):
-    m = tac.__dict__.get("_jg1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # new battle: time went backwards
-        m = tac.__dict__["_jg1"] = {"tick": None, "hunts": {}, "cool": {}, "said": {}, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_jg1", now, lambda: {"tick": None, "hunts": {}, "cool": {}, "said": {}, "err": False})
 
 
 def _say(tac, m, key, now, text):
-    last = m["said"].get(key)
-    if last is not None and 0 <= now - last < JG1_SAY_S:
-        return
-    m["said"][key] = now
-    tac.log(text)
+    _say_window(tac, m, key, now, text, JG1_SAY_S)
 
 
 def gate(tac, st):
@@ -453,7 +441,7 @@ def gate(tac, st):
 
 
 def _his_general(tac, foes):
-    gs = [e for e in foes if tac.is_general(e) and not e.get("routing") and e.get("visible") is not False
+    gs = [e for e in foes if tac.is_general(e) and not TRIP.rt(e, "T01-279", "twai_javgeneral._his_general") and e.get("visible") is not False
           and (e.get("men") or 0) > 0]
     return next((e for e in gs if e["id"].endswith("1.1")), None) or (gs[0] if gs else None)
 
@@ -481,25 +469,20 @@ def _request(tac):
     return None
 
 
-def _level(tac, uid):
-    f = getattr(getattr(tac, "h1", None), "level", None)
-    try:
-        return f(uid) if f else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import h1_level as _level
 
 
-def _group(groups, uid):
-    return next((g for g in groups if uid in (g.get("units") or ())), None)
+from twai_unitq import group_with as _group   # P2b T15 M4
 
 
 def rider_block(tac, st, u, g, foes, now):
     """None when JG1 may use own rider u (its group g this tick), else the reason (rule 1)."""
     uid, CH = u["id"], _mod("twai_cavhold")
-    if tac.is_general(u) or u.get("routing") or tac.eff_role(u) != "missile_cav":
+    if tac.is_general(u) or TRIP.rt(u, "T01-280", "twai_javgeneral.rider_block") or tac.eff_role(u) != "missile_cav":
         return "no javelin rider"
     try:
         if u.get("ammo") is not None and float(u["ammo"]) <= 0:
+            TRIP.note("T05-R5", "ammunition spent but eff_role still missile_cav for %s" % u.get("id"), tac)
             return "no ammunition"
     except (TypeError, ValueError):
         pass
@@ -563,7 +546,7 @@ def _cover(tac, st, u, own, foes, danger, p, fixed=None, direct=False):
     CH, ESC, NR = _mod("twai_cavhold"), _mod("twai_escape"), _mod("twai_noretreat")
     cands = []
     for m in own:
-        if m["id"] == u["id"] or m.get("routing") or not CH.rider(tac, m) or not CH._share_ok(tac, m) \
+        if m["id"] == u["id"] or TRIP.rt(m, "T01-282", "twai_javgeneral._cover") or not CH.rider(tac, m) or not CH._share_ok(tac, m) \
                 or NR.touching(m, foes):
             continue
         cands.append({"pos": _p(m), "speed": ESC.speed(tac, m), "u": m})
@@ -605,7 +588,7 @@ def check(tac, st, u, gen, own, foes, p, side=None, hunt=None, info=None):
     ids are the basis, its need minus JG1_KEEP_D the keep line); info (dict) gets "cover" (the member ids or None)."""
     ESC = _mod("twai_escape")
     fwd, _lat = tac.axes()
-    others = [_foe_view(tac, e) for e in foes if e["id"] != gen["id"] and not e.get("routing")]
+    others = [_foe_view(tac, e) for e in foes if e["id"] != gen["id"] and not TRIP.rt(e, "T01-283", "twai_javgeneral.check")]
     _far(tac, st, foes, others)   # FX2: HS1's line body: far or rallied foot is no end of the arc's line
     gv = {"pos": _p(gen)}
     if gen.get("bearing") is not None:
@@ -654,10 +637,7 @@ def _order(tac, st, u, gen, path):
             c.discard(uid)
         return g
     wp = path[1]
-    try:
-        wp = tuple(tac.clamp_to_map(wp))
-    except Exception:  # noqa: BLE001
-        pass
+    wp = clamp_pt(tac, wp)   # P2b T16 M5
     gp = _p(gen)
     return {"name": PREFIX + "%s %s round" % (uid, gen["id"]), "units": [uid], "task": "move",
             "to": [wp[0], wp[1]], "shape": "free", "positions": [{"unit": uid, "x": wp[0], "z": wp[1]}],

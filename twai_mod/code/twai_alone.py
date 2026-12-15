@@ -47,6 +47,8 @@ own position ahead of that front, not its target's (the target lead clamped a wh
 far target); a unit ahead waits for its laggards at most ALN1C_WAIT_S (_gap_free). Logs "ALN1c: ... (VIL4g)".
 Logs "ALN1:" and "ALN1b:". State tac._aln1. Never raises. No import of twai_tactics at module level.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import re
 
@@ -80,24 +82,20 @@ FORT1F_HOLD_ON = True     # FORT1f (owner 07.12., game test 20261207_114542 batt
 GAP_RE = re.compile(r"^(VIL1|FORT1) (.+ gap(?: \d+)?) (\S+) (stage|through|attack|fight|to the centre)$")
 
 
-def _mod(name):
-    return __import__(name)
+from twai_unitq import mod_import as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
-def _now(st):
-    return (st or {}).get("tick") or 0
+from twai_unitq import tick_of as _now
+from twai_unitq import err_flag as _err_flag   # P2b B err
 
 
 def _mem(tac, now):
@@ -113,19 +111,11 @@ def _say(tac, m, uid, key, text):
     if m["said"].get(k) == key:
         return
     m["said"][k] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _err(tac, where, e):
-    try:
-        if not tac.__dict__.get("_aln1_err"):
-            tac.__dict__["_aln1_err"] = True
-            tac.log("ALN1 error (%s): %s" % (where, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_aln1_err", "ALN1 error (%s): %s", e, args=(where, e))
 
 
 def _grid(p):
@@ -288,7 +278,7 @@ def gap_ref(u, q, own, keys, fwd, orders=None, skip=()):
     name never counts). None: u is in no gap group or alone in it (the line 1 reference as before)."""
     k = keys.get(u["id"])
     mates = [x for x in own if x["id"] != u["id"] and keys.get(x["id"]) == k and (x.get("men") or 0) > 0
-             and not x.get("routing") and x["id"] not in skip
+             and not TRIP.rt(x, "T01-003", "twai_alone.gap_ref") and x["id"] not in skip
              and ((orders or {}).get(x["id"]) or ("",))[0] not in NEVER] if k is not None else []
     if not mates:
         return None
@@ -296,6 +286,18 @@ def gap_ref(u, q, own, keys, fwd, orders=None, skip=()):
     n = _d(q, c)
     ax = ((q[0] - c[0]) / n, (q[1] - c[1]) / n) if n > 1.0 else fwd
     return max(_dot(_p(x), ax) for x in mates), ax, mates
+
+
+def _ku1(tac, st, u, ens, q, v, go, own):
+    """W2.1 KU1 shadow: the unit against the enemy nearest to its target with the local value v, ALN1's answer (the
+    advance is free) and ALN1_VALUE. Changes nothing. (Block 4, _lone, is a stay-or-fall-back question: not hooked.)"""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE == "shadow" and ens:
+            e = min(ens, key=lambda f: _d(_p(f), q))
+            KU.shadow(tac, st, "ALN1", u, e, KU.kind_of(tac, st, u, e, False, own), v, go, ALN1_VALUE)
+    except Exception as ex:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
 
 
 def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
@@ -327,6 +329,7 @@ def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
     if ref is not None and "twai_vilpush" in __import__("sys").modules:   # VIL4g fix 09.12.: VIL1 attack = whole team
         team = _mod("twai_vilpush").team(tac, st, u, own, team, ens)
     v = value(tac, team, ens)
+    _ku1(tac, st, u, ens, q, v, v >= ALN1_VALUE, own)   # W2.1: KU1 shadow, log only
     if v >= ALN1_VALUE:
         return None
     stop = front + ALN1_AHEAD_M

@@ -35,6 +35,7 @@ Rule (VIL1 defence in "hold" mode only, src VIL1: FORT1 is left out, a fort has 
 Group names keep VIL1's prefix and claims (VIL3 holds them, the ARB row "VIL1 "): "hold square <street> <uid>",
 "missiles square <uid>", "reserve <uid>", "riders <uid>", "general <uid>". Log prefix "VIL4e:". Memory in VIL1's state
 (key "vil4e"). Switch VIL4E_ON. Never raises: on an error VIL1's gap holders lead (logged once)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -573,7 +574,7 @@ def _help(tac, st, s, foes, holders, free, hold, ents, fighting):
         cm = V._contact() * VIL4E_CONTACT_K
         pw = lambda x: STR1M.ratio_power(tac, x)
         near = lambda a, b: V._d(V._pos(a), V._pos(b)) < cm
-        own = [o for o in tac.own(st) if not o.get("routing")] if hasattr(tac, "own") else []
+        own = [o for o in tac.own(st) if not TRIP.rt(o, "T01-597", "twai_vilsquare._help")] if hasattr(tac, "own") else []
         ids = {o["id"] for o in own}
         own += [o for o in list(holders) + list(free) if o["id"] not in ids and not o.get("routing")]
         live = [e for e in foes if not e.get("routing")]

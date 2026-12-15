@@ -6,6 +6,7 @@ PK1_OFF_M off facing P, gives ground; PIN: F comes at most PK1_PIN_S after A, or
 foot flanks; F in side contact PK1_HIT_S: BACK (runs). P turned: SIDE (attack; faced 2 s: BACK). Giving ground, BACK:
 tac.pk1_free (NR1 lets go, PH1 phalanx off). Flankers: side attackers (riders first), hammer or free rider (flank_order
 forced), converted front foot, free line 2 or reserve. Executor: st["pk1_fronts"], st["pk1_ok"]. PK2: twai_pikepin."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_pikefront as PF   # PIKE1: no PK1 flanker for a wall pike BF1 may not take yet
@@ -108,12 +109,10 @@ class _ArbCC(object):
             pass
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _off(p, u):
@@ -148,12 +147,28 @@ def _is_pike_d(db, d):
                for k in d.get("active_abilities") or [])
 
 
+def unk_kind(db, typ):
+    """W0.2 (UNK1_SPEAR_ON): for a type WITHOUT unit data (mods) the kind guessed from its key: "pike" (pike words),
+    "hoplite" (hoplites: role pike_inf, no pike) or None. Types with data and a switch off: always None."""
+    try:
+        T = sys.modules.get("twai_tactics")
+        if T is None or not getattr(T, "UNK1_SPEAR_ON", False) or not getattr(T, "UNK1_ON", False) or db.get(typ):
+            return None
+        g, k = T.guess_role(typ), str(typ).lower()
+        if g == "spear_inf" and "hoplit" in k and "light" not in k:
+            return "hoplite"      # DeI: hoplites are role pike_inf without a pike weapon, light hoplites plain spears
+        return "pike" if g == "pike_inf" else None
+    except Exception:  # noqa
+        return None
+
+
 def pike(db, typ):
-    """True for a real pike unit type (weapon long_pike or a form_pike_phalanx ability). Cached per database."""
+    """True for a real pike unit type (weapon long_pike or a form_pike_phalanx ability). Cached per database.
+    W0.2: a type without unit data counts by its key (unk_kind)."""
     c = db.__dict__.setdefault("_pk1_pike", {})
     if typ not in c:
         try:
-            c[typ] = _is_pike_d(db, db.get(typ) or {})
+            c[typ] = _is_pike_d(db, db.get(typ) or {}) or unk_kind(db, typ) == "pike"
         except Exception:  # noqa
             c[typ] = False
     return c[typ]
@@ -284,7 +299,7 @@ def _recruit(tac, st, gof, P, foes, ctx, kind):
     for u in tac.own(st):
         g = gof.get(u["id"]) or {}
         if u["id"] in out or g.get("task") == "attack" or str(g.get("name") or "").startswith(NO_RECRUIT) \
-                or u.get("routing") or tac.contacts(u, foes):
+                or TRIP.rt(u, "T01-379", "twai_pikes._recruit") or tac.contacts(u, foes):
             continue
         if kind == "cav" and u.get("kind") == "cav" and not tac.is_general(u) and (
                 tac.db.role_of(u) != "missile_cav" or tac.roles.get(u["id"]) in HAM):   # javelin riders: hammers only
@@ -489,7 +504,7 @@ def apply(tac, st, groups, foes):
         now = st.get("tick") or 0
         m = _mem(tac, now)
         pikes = [e for e in foes if pike(tac.db, e.get("type")) and tac.alive(e)]
-        st["pk1_fronts"] = set(e["id"] for e in pikes if not e.get("routing"))
+        st["pk1_fronts"] = set(e["id"] for e in pikes if not TRIP.rt(e, "T01-382", "twai_pikes.apply"))
         st["pk1_ok"] = ok = set((a["id"], e["id"]) for a in tac.own(st) for e in pikes if better(tac, a, e))
         __import__("twai_pikepin").publish(tac, st, foes)   # PK2 (switch twai_pikepin.PK2_ON): st["pk1_pinned"]
         if st.get("phase") == "deploy" or getattr(tac, "hopeless", False):
@@ -506,7 +521,7 @@ def apply(tac, st, groups, foes):
             ctx["CC"] = _ArbCC(ctx["CC"], tac, ctx)   # ARB1b: every PK1 put writes the PK1 claim
         gof = ctx["CC"]._group_of(groups)
         for P in sorted(pikes, key=lambda e: (e["id"] not in m["P"], e["id"])):   # running cases first
-            if not P.get("routing"):
+            if not TRIP.rt(P, "T01-383", "twai_pikes.apply"):
                 _one(tac, st, groups, gof, P, foes, ctx, m)
     except Exception as e:  # noqa
         try:

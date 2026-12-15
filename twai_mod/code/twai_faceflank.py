@@ -54,12 +54,10 @@ MISSILE_ROLES = ("missile_inf", "missile_cav", "javelin_inf")
 IGNORE_ROLES = ("artillery", "supply", "ship")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def bearing(a, b):

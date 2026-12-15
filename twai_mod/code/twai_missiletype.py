@@ -38,11 +38,7 @@ def _mem(tac):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _err(tac, ex):

@@ -5,6 +5,8 @@ twai_cmdline and twai_cmdassign. The lost scenes drive the real Tactician.hopele
 line 1 at x -100, 0, 100: left is x < -40, right x > 40.
 Start: python twai_dev\tests\test_twai_cmd5c.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import os
 
 import twai_cmdassign as CA

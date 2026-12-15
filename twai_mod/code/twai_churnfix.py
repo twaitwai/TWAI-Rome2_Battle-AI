@@ -17,12 +17,13 @@ FX1_GE_HOLD_S = 4       # guessed: a started evade lasts at least this long
 FX1_GE_CLEAR_M = 20.0   # guessed: ... and then until the threat is this much farther than at the start
 FX1_GE_MAX_S = 15       # guessed: ... at most this long, then the old rule decides again
 FX1_DRY_ON = True       # FX1: a dry missile unit does not loop between a flank job and its no ammunition spot
+FX1_DRY_HAMMER_ON = True   # fix 14.12. (owner): a dry missile unit hammers into the back of a bound enemy at once (see dry_hammer)
+FX1_DRY_FRONT_R = 1.0   # ... and hits a free enemy frontally only when twai_gangpower.strength is above this (stronger than it)
 FX1_DRY_HOLD_S = 20     # guessed: after its flank job ends a dry missile unit holds its spot this long (Z13z6 waits 8 s)
 FX1_ERR_S = 60          # an error is logged at most once per this many seconds
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def _mem(tac):
@@ -106,3 +107,69 @@ def dry_free(tac, u, now):
     except Exception as ex:  # noqa
         _err(tac, "dry_free", ex)
         return True
+
+
+def _bound(tac, own, e, but):
+    from twai_tactics import CONTACT
+    return any(a["id"] != but and _d(e, a) < CONTACT * 1.4 for a in own)
+
+
+def dry_hammer(tac, st, foes, u, used):
+    """Hook in Tactician.missile_groups (fix 14.12., owner game test 20261214_005304): a missile unit without ammunition
+    is a melee unit that hammers into the back of the enemy. Z13z6 (free_flank_groups) already sends it into the side of
+    an enemy bound in melee with own units, but only after FREE_IDLE_S["missile"] s and never while any free enemy is
+    within FREE_FRONT_M. Here, when Z13z6 gave no job (the hook sits after it, the FX1 hold of dry_free is respected):
+      1. a bound enemy within FREE_REACH_M (OS1 side rule, one flanker per enemy) gets a flank job at once, the same job
+         (tac.free_job, free_group kind "missile") that free_flank_groups then keeps, unless a free enemy within
+         FREE_FRONT_M is stronger than the unit (twai_gangpower.strength not above FX1_DRY_FRONT_R): then it keeps its spot;
+      2. no bound enemy: the nearest free enemy within FREE_FRONT_M that the unit beats (strength above FX1_DRY_FRONT_R,
+         with its free helpers) is attacked frontally; a stronger or even free enemy is never attacked.
+    No target: [] and the caller keeps today's no ammunition spot. Field only. Off or error: []."""
+    if not FX1_DRY_HAMMER_ON:
+        return []
+    try:
+        T = __import__("twai_tactics")
+        if tac.phase not in ("engage", "pursuit") or not foes or u["id"] in used or tac.is_general(u) \
+                or T.is_cav(tac.eff_role(u)) or tac.contacts(u, foes) or tac.siege_def() or tac.siege_att() \
+                or not dry_free(tac, u, st["tick"]):
+            return []
+        GP = __import__("twai_gangpower")
+        own, uid, now = tac.own(st), u["id"], st["tick"]
+        live = [e for e in foes if tac.alive(e) and not e.get("routing")]
+        free = [e for e in live if not _bound(tac, own, e, uid)]
+
+        def power(e):
+            helpers = [f for f in free if f["id"] != e["id"] and _d(f, e) < T.CONTACT * 1.4]
+            return GP.strength(tac, u, e, helpers)
+
+        near = [e for e in free if _d(e, u) < T.FREE_FRONT_M]
+        taken = {}
+        for k, (eid, _t) in tac.free_job.items():
+            if k != uid:
+                taken[eid] = taken.get(eid, 0) + 1
+        pool = [e for e in live if e not in free and _d(e, u) <= T.FREE_REACH_M and taken.get(e["id"], 0) < T.FREE_PER_TARGET]
+        if pool and T.OS.OS1_ON:
+            pool = T.OS.flank_pool(tac, st, u, pool, foes, "flank")
+        if pool and all(power(e) > FX1_DRY_FRONT_R for e in near):
+            t = min(pool, key=lambda e: _d(e, u))
+            tac.free_job[uid] = (t["id"], now)
+            tac.log("FX1: %s has no ammunition and falls into the side of %s (in melee with own units)" % (uid, t["id"]))
+            tac.notes[uid] = "no ammunition: hammers into the side of %s" % t["id"]
+            used.add(uid)
+            return [tac.free_group(uid, t["id"], "missile")]
+        strong = [e for e in near if power(e) > FX1_DRY_FRONT_R]
+        if strong and not pool:
+            t = min(strong, key=lambda e: _d(e, u))
+            g = tac.free_group(uid, t["id"], "missile")
+            g.pop("attack_from", None)
+            g["name"] = "Flank front %s" % uid
+            note = "no ammunition, stronger than %s: attacks it" % t["id"]
+            if tac.notes.get(uid) != note:   # the frontal job is made anew each tick: log only when it changes
+                tac.log("FX1: %s has no ammunition and is stronger than %s: it attacks it frontally" % (uid, t["id"]))
+            tac.notes[uid] = note
+            used.add(uid)
+            return [g]
+        return []
+    except Exception as ex:  # noqa
+        _err(tac, "dry_hammer", ex)
+        return []

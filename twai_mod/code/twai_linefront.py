@@ -32,6 +32,7 @@ striking reach (Tactician.CONTACT x 1.4) is never taken (it is in the fight). Lo
 after its release: held until contact (its attack would loop)".
 Never raises ("LF1 error: ..."); switch off: nothing changes.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import twai_linekeep as LK
 
 LF1_ON = True            # owner 23.11.: new switches on
@@ -46,16 +47,12 @@ LF1C_ON = True           # fix 23.11.: no pull out of a fight, an attacking unit
 LF1C_LOOP_S = 20         # guessed: a take this soon after the release of the same unit is a loop (session: 2 to 6 s)
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_lf1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_lf1"] = {"tick": None, "back": set(), "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_lf1", now, lambda: {"tick": None, "back": set(), "said": {}})
 
 
 def apply(tac, st, groups, foes, pkw_mem):
@@ -70,11 +67,7 @@ def apply(tac, st, groups, foes, pkw_mem):
         LK.err(tac, "LF1", e)
 
 
-def _missile(tac, u):
-    try:
-        return LK.T().is_missile(tac.eff_role(u))
-    except Exception:  # noqa
-        return False
+from twai_linekeep import is_missile_unit as _missile   # P2b T05 M1
 
 
 def contact(tac, st, foes, blk, line):
@@ -107,7 +100,7 @@ def candidates(tac, st, groups, foes, phal):
     out = []
     for u in tac.with_role(st, "line1"):
         uid = u["id"]
-        if uid in phal or uid in ret or u.get("routing") or not tac.alive(u) or not LK.foot(tac, u) \
+        if uid in phal or uid in ret or TRIP.rt(u, "T01-305", "twai_linefront.candidates") or not tac.alive(u) or not LK.foot(tac, u) \
                 or _missile(tac, u):
             continue
         g = gof.get(uid)

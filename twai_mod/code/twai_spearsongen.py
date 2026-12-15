@@ -64,27 +64,20 @@ EXIT = ("Withdraw", "Retreat", "Last stand", "Hopeless cav", "General endgame", 
 PROTECT = EXIT + ("Guard general", "Relief SU1", "Fall back SPG1")   # never taken from these groups
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
 def _T(tac):
     return _mod("twai_genescape")._T(tac)
 
 
-def _rider(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").is_cav_u(tac, u))
-    except Exception:  # noqa
-        return u.get("kind") == "cav"
+from twai_unitq import is_rider_lk as _rider
 
 
 def _spear(tac, u):
@@ -96,11 +89,8 @@ def _spear(tac, u):
         return False
 
 
-def _gen(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa
-        return bool(u.get("general"))
+from twai_unitq import is_general as _gen
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _foot(tac, u):
@@ -115,12 +105,8 @@ def on(tac):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_spg1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle: fresh memory
-        m = tac.__dict__["_spg1"] = {"tick": None, "near": {}, "jobs": {}, "fall": {}, "rest": {}, "said": {},
-                                     "err": set()}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_spg1", now, lambda: {"tick": None, "near": {}, "jobs": {}, "fall": {}, "rest": {}, "said": {},
+                                                 "err": set()})
 
 
 def _err(tac, ex):
@@ -149,35 +135,21 @@ def _say(tac, key, text):
         pass
 
 
-def _level(tac, uid):
-    try:
-        return getattr(getattr(tac, "h1", None), "level", lambda _: None)(uid) or 0
-    except Exception:  # noqa
-        return 0
+from twai_unitq import h1_level0 as _level
 
 
 def _touch(u, units):
     return _mod("twai_noretreat").touching(u, units)
 
 
-def _holder(groups, uid):
-    return next((g for g in groups if uid in (g.get("units") or [])), None)
+from twai_unitq import group_with as _holder   # P2b T15 M4
+from twai_unitq import detach as _detach   # P2b B detach
 
 
 def _put(tac, groups, uid, grp, cls_src, why, now, until):
     """uid out of every other group and into grp; the ARB1 claim (written only when ARB1 is active)."""
     _mod("twai_arb5b").note(tac, uid, cls_src, grp, now)   # ARB5b: SPG1's or SPG1f's job group for the resolver
-    for i in range(len(groups) - 1, -1, -1):
-        x = groups[i]
-        if x is grp or uid not in (x.get("units") or []):
-            continue
-        nx = dict(x, units=[v for v in x["units"] if v != uid])
-        if x.get("positions"):
-            nx["positions"] = [p for p in x["positions"] if p.get("unit") != uid]
-        if nx["units"]:
-            groups[i] = nx
-        else:
-            del groups[i]
+    _detach(groups, uid, grp)
     if not any(x is grp for x in groups):
         groups.append(grp)
     try:
@@ -302,6 +274,17 @@ def _generals(tac, st, groups, foes, own, m, now):
             tac.notes[uid] = "SPG1: spears attack his general %s" % gid
 
 
+def _ku1(tac, st, u, g, v, go, own):
+    """W2.1 KU1 shadow: the first spear unit against his general with the value of the pick and SPG1's answer (spears go,
+    against SPG1_VALUE). Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE == "shadow":
+            KU.shadow(tac, st, "SPG1", u, g, KU.kind_of(tac, st, u, g, False, own), v, go, SPG1_VALUE)
+    except Exception as e:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
+
+
 def _pick(tac, st, groups, foes, own, m, g, mine, melee, foot, stood, now):
     by = st["by_id"]
     gid = g["id"]
@@ -324,6 +307,8 @@ def _pick(tac, st, groups, foes, own, m, g, mine, melee, foot, stood, now):
         if v >= SPG1_VALUE:
             take = pick
             break
+    if v > 0.0:   # W2.1: KU1 shadow, log only (v 0: no value was measured)
+        _ku1(tac, st, (take or cands)[0], g, v, take is not None, own)
     if take is None:
         _say(tac, ("low", gid), "SPG1: no spears on %s (value %.1f under %.1f with %s)" % (
             gid, v, SPG1_VALUE, ", ".join(a["id"] for a in cands[:SPG1_MAX_N - len(mine)])))

@@ -33,16 +33,12 @@ BA1_FRONT_M = 250.0       # guessed: enemy foot this far beyond the block's rear
 BA1_HOLDER_ON = True      # RT1 30.11.: the directive of a block attack holder in melee is popped too (the doc's end rule)
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_ba1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_ba1"] = {"tick": None, "rec": None, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_ba1", now, lambda: {"tick": None, "rec": None, "said": {}})
 
 
 def _attack(rec):

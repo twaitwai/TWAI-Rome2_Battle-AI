@@ -31,6 +31,7 @@ Never raises. Switch PR2_ON.
 """
 import twai_cmdhelp as CMDH   # CMD5a: a unit on another writer's loan is no PR2 pick
 import twai_linekeep as LK
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 PR2_ON = True             # owner 22.11.: new switches on
 PR2_WAVER_LEVEL = 4       # H1 combat state "wavering" (twai_combatstate.LABELS); H2b's "losing" holder is level 3
@@ -54,11 +55,7 @@ def _PRF():
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_pr2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_pr2"] = {"tick": None, "job": {}, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_pr2", now, lambda: {"tick": None, "job": {}, "said": {}})
 
 
 def jobs(tac):

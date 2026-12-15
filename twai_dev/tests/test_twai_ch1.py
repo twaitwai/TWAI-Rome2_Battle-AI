@@ -115,7 +115,7 @@ g = holder(gs, "A1.4")
 check("the cover A1.4 waits 40 m behind the nearest spear A1.3 (engage_within 40), log own riders 0.62 of his",
       g.get("name") == "CH1 A1.4 waits" and g.get("task") == "move" and g.get("to") == [60.0, -40.0]
       and g.get("engage_within_m") == 40 and any(x.startswith("CH1: A1.4 holds (cavalry outnumbered: own riders %s of his, local "
-                       % ("0.59" if __import__("twai_gangpower").GP2_ON else "0.62")) and   # GP2b: general +3 a third
+                       % (("0.59" if __import__("twai_gangpower").GP2_ON else "0.62") if not __import__("twai_wingpic").on() else "0.76")) and   # GP2b: general +3 a third
           x.endswith("at E1.5): waits behind A1.3") for x in logs), (g, ch(logs)))
 check("MC1 hook: cover_held says the cover may not attack E1.5", CH.cover_held(t, st, "A1.4", st["by_id"]["E1.5"]))
 

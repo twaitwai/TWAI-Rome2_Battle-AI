@@ -38,6 +38,7 @@ Logs "FLD7: ..." on change, at most once per FLD7_LOG_S per key; one "FLD7 error
 Switch FLD7_ON (runs only while twai_convexline.FC3_ON is on: the tactician hook is FC3's). Never raises. No import
 of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -78,50 +79,31 @@ SIDE_NAME = {1: "right", -1: "left"}
 
 # ---------------------------------------------------------------- helpers
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import say_window as _say_window   # P2b B say
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_fld7")
-    if m is None:
-        m = tac.__dict__["_fld7"] = {}
-    return m
+    return _mem_get(tac, "_fld7", lambda: {})
 
 
 def _err(tac, e):
-    m = _mem(tac)
-    if m.get("err"):
-        return
-    m["err"] = True
-    try:
-        tac.log("FLD7 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "FLD7 error: %s: %s", e)
 
 
 def _say(tac, m, key, now, text):
-    last = m.setdefault("said", {}).get(key)
-    if last is not None and 0 <= now - last < FLD7_LOG_S:
-        return False
-    m["said"][key] = now
-    tac.log(text)
-    return True
+    return _say_window(tac, m, key, now, text, FLD7_LOG_S)
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
-def _add(p, v, k):
-    return (p[0] + v[0] * k, p[1] + v[1] * k)
+from twai_unitq import add_scaled as _add
 
 
-def _angle(f, v):
-    n = math.hypot(*v)
-    if f is None or n < 1e-6:
-        return 180.0
-    return math.degrees(math.acos(max(-1.0, min(1.0, (f[0] * v[0] + f[1] * v[1]) / n))))
+from twai_unitq import angle_to_front as _angle   # P2b T08 M5
 
 
 def _width(u):
@@ -210,10 +192,7 @@ class _Tick(object):
 
     def keep_res(self):
         """Free reserve units FLD7 leaves standing: the reserve rule's min_reserve (plan), at least one."""
-        try:
-            return max(1, int((self.tac.plan or {}).get("min_reserve", 1) or 0))
-        except Exception:  # noqa: BLE001
-            return 1
+        return OF._keep_res(self.tac)   # P2b T09 M2: the same statements as twai_onefront._keep_res
 
     def rel(self, p):
         v = (p[0] - self.a[0], p[1] - self.a[1])
@@ -240,7 +219,7 @@ def _line(k):
     out = {}
     for u in tac.own(k.st):
         uid = u["id"]
-        if k.roles.get(uid) != "line1" or u.get("routing") or tac.is_general(u) or not k.LK.foot(tac, u) \
+        if k.roles.get(uid) != "line1" or TRIP.rt(u, "T01-607", "twai_widenline._line") or tac.is_general(u) or not k.LK.foot(tac, u) \
                 or k.PRF._missile(tac, u) or uid in k.c.skip:
             continue
         out[uid] = (tuple(slots.get(uid) or FC._p(u)), _width(u))

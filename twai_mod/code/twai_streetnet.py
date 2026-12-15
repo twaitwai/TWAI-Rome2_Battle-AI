@@ -18,6 +18,7 @@ import twai_cavroute as CR
 import twai_route as RT
 import twai_streetcav as SC
 import twai_streets as STR
+from twai_unitq import say_once_m as _say_once_m   # P2b B say
 
 SN_KNOTS_MAX = 14       # knots named in the briefing
 SN_EDGES_MAX = 12       # streets and passages in the briefing
@@ -46,10 +47,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text):
-    m = _mem(tac)
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+    _say_once_m(tac, _mem(tac), key, text)
 
 
 # ---------------------------------------------------------------- knots by name

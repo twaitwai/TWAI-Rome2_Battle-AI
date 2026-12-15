@@ -31,6 +31,7 @@ update(tac, st) runs once per state (Tactician.step hook at its start); every vi
 code before Tactician.step (start plan, local plan, reviews) sees the same memory. Memory tac._vis1, reset when the
 tick goes back (a new battle). Logs "VIS1: ..." at most once per VIS1_LOG_S per enemy and kind. Never raises.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 
 VIS1_ON = True
@@ -42,18 +43,10 @@ VIS1_SHOOT_HOLD_S = 8     # b.: a hidden shooter stays known at its real positio
 VIS1_LOG_S = 20           # at most one log line per enemy and kind in this many game seconds
 
 
-def _now(st):
-    try:
-        return int(st.get("tick") or 0)
-    except (TypeError, ValueError):
-        return 0
+from twai_unitq import now_tick as _now
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import to_float as _num
 
 
 def _alive_land(u):
@@ -76,10 +69,7 @@ def _say(tac, m, uid, kind, now, text):
     if now - m["said"].get(k, -10 ** 9) < VIS1_LOG_S:
         return
     m["said"][k] = now
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _shot(prev, ammo, men):

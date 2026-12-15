@@ -28,6 +28,9 @@ twai_landing.LND1_ATT_ON (False: no state, no log, no ship order, as before). Ne
 import math
 import types
 
+import twai_mapgate as MG   # VIL1 fix 15.12.: the one gate to the village map
+import twai_seaport as SPT   # SEA fix 12.12.: port mode (the landing waits while the ships fight, weak attacker, blocked spots)
+
 LND1A_FEW_K = 1.0         # guessed: own land power below this many times his land power = few own land troops (rule 1)
 LND1A_SLOT_M = 40.0       # guessed: spacing of the landing places along a harbour landing line (hint type 19)
 LND1A_SLOT_FREE_M = 25.0  # guessed: a land unit this close to a landing place's beach point stands on it (not free)
@@ -45,24 +48,20 @@ def _LND():
     return L
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _norm(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-9 else (0.0, 0.0)
+from twai_unitq import unit_dxz0 as _norm
 
 
 def state(tac):
     s = tac.__dict__.get("_lnd1a")
     if s is None:
         s = tac._lnd1a = {"mode": None, "slots": None, "apps": [], "head": None, "queue": [], "spot": {},
-                          "fallen": False, "said": set()}
+                          "fallen": False, "said": set(), "gather": None}
     return s
 
 
@@ -101,26 +100,53 @@ def _ships(st):
                    and not u.get("routing")), key=lambda u: u["id"])
 
 
+def silent(tac, st, key, text):
+    """Fix 11.12. (LND1_SILENT_LOG_ON, owner 11.12.): one log line per battle and key for a branch of the attack ship logic that
+    returns without a word, only when an own ship is alive (the first water attack game test shows which branch ran).
+    Never raises."""
+    try:
+        if not _LND().LND1_SILENT_LOG_ON or not any(
+                u.get("side") == "A" and u.get("kind") == "ship" and (u.get("men") or 0) > 0 for u in st["units"]):
+            return
+        said = tac.__dict__.setdefault("_lnd1_silent", set())
+        if key not in said:
+            said.add(key)
+            tac.log("LND1a: silent branch %s: %s" % (key, text))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _groups(tac, st, used):
     import twai_village as V
-    if st.get("phase") == "deploy" or (tac.battle or {}).get("ai") != "attacker":
+    L = _LND()
+    if st.get("phase") == "deploy":
+        silent(tac, st, "deploy", "the deployment phase: the ship logic starts with the battle")   # fix 11.12.
+        return []
+    if (tac.battle or {}).get("ai") != "attacker":
+        silent(tac, st, "not_attacker", "the battle ai is %r, not attacker" % ((tac.battle or {}).get("ai"),))
         return []
     walled = bool(tac.siege_att())
     if walled:
         m = tac.city
     elif V.VIL1_ON and V.village(tac):
-        m = V.state(tac).get("model")
+        m = MG.confirmed_model(tac, "LND1a", st)   # VIL1 fix 15.12.: only VIL1's confirmed map (twai_mapgate)
     else:
+        silent(tac, st, "no_target", "neither a walled city attack nor a village (VIL1_ON %s): the game AI keeps the ships" % (
+            V.VIL1_ON,))
         return []
     ships = _ships(st)
     if m is None or (not ships and not tac.ship_hand):
+        silent(tac, st, "no_model" if m is None else "no_ships", "%s" % (
+            "no city or village model yet" if m is None else "no own ship alive that is not routing"))
         return []
     s = state(tac)
     if s["mode"] is None:
         if not ships:
+            silent(tac, st, "no_ships_first", "no own ship alive that is not routing, the mode is not decided yet")
             return []
         s["mode"] = _mode(tac, st, walled)
     if s["mode"] == "none":
+        silent(tac, st, "mode_none", "mode none (village with enough land troops): the game AI keeps the ships")
         return []
     if s["mode"] == "wait" and not tac.own(st):
         s["mode"] = "ships"
@@ -130,10 +156,15 @@ def _groups(tac, st, used):
         x = by.get(uid)
         if j.get("stage") == "queue" and x is not None and x.get("kind") != "ship":
             j.update(stage="sail", t=st["tick"], chk=st["tick"], p0=_p(x), pc=_p(x), off=_p(x), q=_p(x), land=_p(x),
-                     n=0, far=0.0, up=0)
+                     n=0, far=0.0, up=0, lnd1a="landed")
             tac.log("LND1a: ship %s landed by itself while it waited at (%.0f, %.0f): its troops join the army" % (
                 uid, x["x"], x["z"]))
-    if s["mode"] == "few":
+    if SPT.rb2(tac, st):   # LND1 fix 13.12. rule B R2: the war ships fight (NV), only the transports land, far from his ships
+        ships = [u for u in ships if u["id"] in (SPT.state(tac).get("trn") or ())]
+    if SPT.fight_on(tac, st) and not (SPT.rb2(tac, st) and ships):
+        s["spot"].clear()   # ships NV took out of the queue get their queue spot again (a move) when the fight is over
+        silent(tac, st, "sea_port", "port mode: enemy ships near, the ships fight first (twai_naval2), no landing now")   # fix 12.12.
+    elif s["mode"] == "few":
         _few(tac, st, m, ships)
     else:
         _harbour(tac, st, m, ships, s, walled)
@@ -143,9 +174,23 @@ def _groups(tac, st, used):
     return tac.ship_handover(st, used)
 
 
+def _aboard(tac, st, ships):
+    """Fix 11.12. (LND1_NOW_ON): (land power still aboard, power of the own land units on the ground). A ship unit is the
+    troop unit it carries (the bridge flips its kind when it lands); without a usable power: the unit counts."""
+    own = [u for u in tac.own(st) if not u.get("routing")]
+    ap = sum(max(0.0, tac.power(u)) for u in ships)
+    lp = sum(max(0.0, tac.power(u)) for u in own)
+    if ap <= 0.0:
+        return float(len(ships)), float(len(own))
+    return ap, lp
+
+
 def _mode(tac, st, walled):
-    """Owner rules 08.12.: few / wait / ships, or none (a village with enough land troops: the game AI as before)."""
+    """Owner rules 08.12.: few / wait / ships, or none (a village with enough land troops: the game AI as before).
+    Fix 11.12. (owner 11.12.): LND1_NOW_ON: most land power still aboard or fewer than LND1_NOW_MIN_N own land units: land
+    now; LND1_HARB_NOWAIT_ON: a walled city with a harbour inside the walls never waits for the walls (mode ships)."""
     import twai_cityatt as CA
+    L = _LND()
     n_ships = len(_ships(st))
     if not tac.own(st):
         mode, why = "ships", "no own land army"
@@ -153,11 +198,26 @@ def _mode(tac, st, walled):
         own_p, foe_p = CA.power_ratio(tac, st)
         why = "own land power %.0f, his %.0f, few below %.2f times his (guessed)" % (own_p, foe_p, LND1A_FEW_K)
         mode = "few" if own_p < LND1A_FEW_K * foe_p else ("wait" if walled else "none")
-        L = _LND()
         m = getattr(tac, "city", None)
-        if mode == "few" and walled and L.walled_model(m) and L.has_harbour(m, L.state(tac)):
+        harb = bool(walled and L.walled_model(m) and L.has_harbour(m, L.state(tac)))
+        if mode == "few" and harb:
             mode = "wait"   # fix 09.12. (13), owner 09.12.: a walled city with a harbour: always the harbour, no rule 1
             why += "; walled city with a harbour beach inside the walls: rule 1 does not apply (fix 09.12. (13))"
+        now_why = None
+        if L.LND1_NOW_ON:   # fix 11.12.
+            aboard, ground = _aboard(tac, st, _ships(st))
+            n_own = len(tac.own(st))
+            if aboard > L.LND1_NOW_ABOARD_K * (aboard + ground) or n_own < L.LND1_NOW_MIN_N:
+                now_why = "land power still aboard %.0f of %.0f (above %.2f) or %d own land units (below %d): land now (fix 11.12.)" % (
+                    aboard, aboard + ground, L.LND1_NOW_ABOARD_K, n_own, L.LND1_NOW_MIN_N)
+        if L.LND1_HARB_NOWAIT_ON and harb and mode in ("wait", "few"):
+            mode = "ships"
+            why += "; walled city with a harbour inside the walls: no waiting for the walls, free harbour places at once, " \
+                   "the others wait ready out of tower range (fix 11.12.)"
+        elif now_why and mode in ("none", "wait"):
+            mode = "few"
+        if now_why:
+            why += "; " + now_why
     tac.log("LND1a: mode %s for %d own ships in the %s attack: %s; %s" % (
         mode, n_ships, "walled city" if walled else "village", why, {
             "few": "they land at once at a safe beach near the own army (owner rule 1)",
@@ -235,7 +295,8 @@ def _head(tac, st, m, ships, s, walled):
         pz = getattr(m, "plaza", None) or (h0[0] - 1.0, h0[1])
         out = _norm(h0[0] - pz[0], h0[1] - pz[1]) if tuple(pz) != tuple(h0) else (1.0, 0.0)
     lat = (-out[1], out[0])
-    towers = list(getattr(m, "tower_pts", None) or []) if (walled and s["mode"] == "wait") else []
+    towers = list(getattr(m, "tower_pts", None) or []) if (
+        walled and (s["mode"] == "wait" or _LND().LND1_HARB_NOWAIT_ON)) else []   # fix 11.12.: the ready queue too
     need = SG.ATT_TOWER_RANGE_M + SG.ATT_STAGE_MARGIN_M
     half = 0.5 * LND1A_COL_M
 
@@ -319,14 +380,17 @@ def _harbour(tac, st, m, ships, s, walled):
     if s["head"] is None:
         s["head"] = _head(tac, st, m, ships, s, walled)
     hd = s["head"]
-    new = [u for u in ships if u["id"] not in tac.ship_hand]
+    new = [u for u in ships if u["id"] not in tac.ship_hand or (  # fix 13.12.: a war ship NV led in R2 and is queued again
+        tac.ship_hand[u["id"]].get("stage") == "queue" and u["id"] not in s["queue"])]
     for u in sorted(new, key=lambda x: (_d(_p(x), hd["head"]), x["id"])):   # the nearest new ship first
         tac.ship_hand[u["id"]] = {"stage": "queue", "t": now}
         s["queue"].append(u["id"])
     alive = {u["id"]: u for u in ships}
     s["queue"] = [x for x in s["queue"] if x in alive and (tac.ship_hand.get(x) or {}).get("stage") == "queue"]
-    if s["mode"] != "wait" or _fallen(tac, st, m, s):
+    if s["mode"] != "wait" or SPT.land_far(tac, st) or _fallen(tac, st, m, s):   # SEA port 12.12.: a weak fleet does not wait
         free = _free(tac, st, s)
+        if SPT.land_far(tac, st):
+            free = SPT.far_first(free, SPT.enemy_ships(st))   # the free spot farthest from the enemy ships first
         n = len(free)
         while s["queue"] and free:
             uid, sl = s["queue"].pop(0), free.pop(0)
@@ -360,5 +424,131 @@ def _free(tac, st, s):
     landed yet), no land unit within LND1A_SLOT_FREE_M of the beach point."""
     busy = {j.get("slot") for j in tac.ship_hand.values()
             if j.get("lnd1a") == "harbour" and j.get("stage") in ("sail", "self", "game")}
-    land = [u for u in st["units"] if u.get("kind") != "ship" and (u.get("men") or 0) > 0 and not u.get("routing")]
-    return [sl for sl in s["slots"] if sl["i"] not in busy and all(_d(sl["q"], _p(u)) > LND1A_SLOT_FREE_M for u in land)]
+    mine = {k for k, j in tac.ship_hand.items() if j.get("lnd1a")} if _LND().LND1_HARB_NOWAIT_ON else set()
+    land = [u for u in st["units"] if u.get("kind") != "ship" and (u.get("men") or 0) > 0 and not u.get("routing")
+            and u["id"] not in mine]   # fix 11.12.: a unit that flipped from an own ship does not block a place
+    foes = SPT.enemy_ships(st)   # SEA port 12.12.: an enemy ship within SPT.PORT_BLOCK_M blocks the place
+    return [sl for sl in s["slots"] if sl["i"] not in busy and all(_d(sl["q"], _p(u)) > LND1A_SLOT_FREE_M for u in land)
+            and not SPT.blocked(foes, sl["q"])]
+
+
+# ---- fix 11.12. (LND1_GATHER_ON, owner 11.12.): land at once, then gather, then attack together
+def _inland(j, m, p):
+    """The unit vector from the beach point toward the inland point of the landing job (else toward the square)."""
+    q, land = j.get("q"), j.get("land")
+    v = _norm(land[0] - q[0], land[1] - q[1]) if q and land else (0.0, 0.0)
+    if v == (0.0, 0.0):
+        pz = getattr(m, "plaza", None)
+        v = _norm(pz[0] - p[0], pz[1] - p[1]) if pz is not None else (0.0, 0.0)
+    return v
+
+
+def _gather_pt(tac, m, g, walled):
+    """The gather point: LND1_GATHER_INLAND_M inland of the centroid of where the ships flipped. Walled: the point inside
+    the walls (within 100 m of the centroid, the harbour area) farthest from the tower that covers it most."""
+    L = _LND()
+    fl = list(g["flips"].values())
+    c = (sum(f["p"][0] for f in fl) / len(fl), sum(f["p"][1] for f in fl) / len(fl))
+    dv = _norm(sum(f["dir"][0] for f in fl), sum(f["dir"][1] for f in fl))
+    base = (c[0] + dv[0] * L.LND1_GATHER_INLAND_M, c[1] + dv[1] * L.LND1_GATHER_INLAND_M)
+    towers = list(getattr(m, "tower_pts", None) or []) if (walled and m is not None) else []
+    if not (walled and m is not None and callable(getattr(m, "is_inside", None))):
+        return base, "no walls"
+    cands = [base]
+    for k in (20.0, 40.0, 80.0):
+        cands += [(base[0] + dv[0] * k, base[1] + dv[1] * k), (base[0] - dv[0] * k, base[1] - dv[1] * k)]
+        for a in range(8):
+            ar = a * math.pi / 4.0
+            cands.append((base[0] + math.cos(ar) * k, base[1] + math.sin(ar) * k))
+    best = None
+    for q in cands:
+        if _d(q, c) > 100.0 or m.is_inside(q[0], q[1]) is not True:
+            continue
+        td = min((_d(q, t) for t in towers), default=0.0)
+        key = (round(td, 1), -_d(q, base))
+        if best is None or key > best[0]:
+            best = (key, q, td)
+    if best is None:
+        return base, "no point inside the walls near the harbour, the flip centroid's inland point"
+    return best[1], "inside the walls, %.0f m from the nearest tower" % best[2]
+
+
+def gather_point(tac, st, uid):
+    """Tactician.start_join hook (twai_landing.gather_point): the gather point for the landed unit uid of an own ship of an
+    attack (a job with the lnd1a tag), or None (not an attack ship, or the gather is open already: the old army point)."""
+    if (tac.battle or {}).get("ai") != "attacker":
+        return None
+    j = tac.ship_hand.get(uid) or {}
+    if not j.get("lnd1a"):
+        return None
+    s = state(tac)
+    g = s.get("gather")
+    if g is not None and g["open"]:
+        return None
+    by = st.get("by_id") or {u["id"]: u for u in st["units"]}
+    u = by.get(uid)
+    if u is None:
+        return None
+    walled = bool(tac.siege_att())
+    m = tac.city if walled else None
+    if not walled:
+        import twai_village as V
+        m = MG.confirmed_model(tac, "LND1a gather", st) if V.VIL1_ON else None   # VIL1 fix 15.12.: twai_mapgate
+    if g is None:
+        g = s["gather"] = {"flips": {}, "t0": st["tick"], "open": False, "pt": None, "tick": None}
+    g["flips"][uid] = {"p": _p(u), "dir": _inland(j, m, _p(u))}
+    pt, why = _gather_pt(tac, m, g, walled)
+    old, g["pt"] = g["pt"], pt
+    if old is None or _d(old, pt) > 20.0:
+        tac.log("LND1a: gather at (%.0f, %.0f): %d ships flipped so far, %.0f m inland of their centroid, %s; the landed "
+                "troops hold there until all ships flipped (and 60%% of the power is there), or the last one is %d s late; "
+                "then attack together" % (pt[0], pt[1], len(g["flips"]), _LND().LND1_GATHER_INLAND_M, why,
+                                          _LND().LND1_GATHER_LATE_S))
+    return pt
+
+
+def gather_step(tac, st, uid, r):
+    """Tactician.join_groups hook (twai_landing.gather_step): keep r["to"] at the gather point; True when the gather is
+    open (the landed unit leaves the join list and the normal attack runs with it)."""
+    g = state(tac).get("gather")
+    if g is None:
+        return True
+    if g["pt"] is not None:
+        r["to"] = g["pt"]
+    if g["open"]:
+        return True
+    now = st["tick"]
+    if g["tick"] != now:
+        g["tick"] = now
+        _gather_open(tac, st, g)
+    return bool(g["open"])
+
+
+def _gather_open(tac, st, g):
+    """Fix 11.12.: open the gather: every flipped ship's unit stands at the point (60 % of the power, all ships flipped), or
+    the last ship is LND1_GATHER_LATE_S behind the first flip, or the landed units are gone."""
+    L = _LND()
+    now = st["tick"]
+    by = st.get("by_id") or {u["id"]: u for u in st["units"]}
+    fl = [by[i] for i in g["flips"] if i in by and by[i].get("kind") != "ship" and (by[i].get("men") or 0) > 0]
+    pend = [i for i, j in tac.ship_hand.items() if j.get("lnd1a") and j.get("stage") in ("sail", "self", "game")
+            and (by.get(i) or {}).get("kind") == "ship" and (by[i].get("men") or 0) > 0]
+    pw = lambda u: max(0.0, tac.power(u))  # noqa: E731
+    all_p = sum(pw(u) for u in fl)
+    there = sum(pw(u) for u in fl if _d(_p(u), g["pt"]) <= L.LND1_GATHER_NEAR_M)
+    why = None
+    if not fl:
+        why = "no landed unit is left"
+    elif now - g["t0"] >= L.LND1_GATHER_LATE_S:
+        why = "the last of %d ships is %d s behind the first flip (%.0f s, guessed)" % (
+            len(pend), now - g["t0"], L.LND1_GATHER_LATE_S)
+    elif not pend and all_p > 0 and there >= L.LND1_GATHER_FRAC * all_p:
+        why = "all %d ships flipped and %.0f%% of the landed power is at the point" % (len(g["flips"]), 100.0 * there / all_p)
+    elif pend and all_p > 0 and there >= L.LND1_GATHER_FRAC * all_p * (len(fl) + len(pend)) / float(len(fl)):
+        why = "%.0f%% of the power (landed and still aboard) is at the point, %d ships still out" % (
+            100.0 * there / (all_p * (len(fl) + len(pend)) / len(fl)), len(pend))
+    if why is None:
+        return
+    g["open"] = True
+    tac.log("LND1a: gather at (%.0f, %.0f) opens at tick %s: %s: attack together (%d landed units, %d ships still out)" % (
+        g["pt"][0], g["pt"][1], now, why, len(fl), len(pend)))

@@ -18,8 +18,7 @@ import twai_siege as SG
 NAV2_ON = True   # NAV2 switch; False = ships keep the game's default ammunition as before
 
 
-def _alive(u):
-    return (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive_plain as _alive
 
 
 class NavFire:
@@ -58,8 +57,10 @@ class NavFire:
         return out
 
 
-def tick(cmd, st, sea=None):
-    """Hook for twai_naval2.tick: the fire arrow lines of the own ships. One NavFire per Commander (= per battle)."""
+def tick(cmd, st, sea=None, only=None):
+    """Hook for twai_naval2.tick: the fire arrow lines of the own ships. One NavFire per Commander (= per battle).
+    only (SEA fix 12.12., port mode): the ship ids NV leads now; every other ship counts as hands off, so it keeps its
+    one fire arrow try for a later tick."""
     if not NAV2_ON:
         return []
     nf = getattr(cmd, "navfire", None)
@@ -67,5 +68,8 @@ def tick(cmd, st, sea=None):
         nf = NavFire(cmd.log)
         cmd.navfire = nf
     tac = cmd.tac
-    return nf.lines(st, getattr(tac, "game_dir", None), getattr(tac, "hands_off", None) or set(),
+    hands = set(getattr(tac, "hands_off", None) or set())
+    if only is not None:
+        hands |= {u["id"] for u in st.get("units") or [] if u.get("kind") == "ship" and u["id"] not in only}
+    return nf.lines(st, getattr(tac, "game_dir", None), hands,
                     getattr(sea, "released", None) or set(), getattr(sea, "table", None))

@@ -42,6 +42,12 @@ order; the game AI keeps the ships as before).
 """
 import math
 import re
+import types
+
+import twai_seaport as SPT   # SEA fix 12.12.: port mode, the landing waits while the ships fight
+import twai_beachside as BSD   # fix 14.12. (LND1_SIDE_ON): the water side of a village beach line
+import twai_mapgate as MG   # VIL1 fix 15.12.: the one gate to the village map
+import twai_lastm as LM      # fix 13.12. last metre (LND1_LAST_ON): the ship sails to the beach line before the way C hand-over
 
 LND1_ON = True           # owner 07.12. battle D; default on (no existing test measures village ships)
 LND1_SAFE_S = 60.0       # owner 07.12. (orchestrator fix): his foot needs at least this long at its run speed
@@ -149,6 +155,109 @@ LND1_HARBOUR_ON = True       # fix 09.12. (13) (owner 09.12.: "in walled cities 
 #                              chosen, also when attacking"): in a walled city model pick, switch_beach and twai_landatt take
 #                              only harbour beaches inside the walls (no SIEGE_LAND_MAX_M limit; a water point without a sea
 #                              way snaps to the nearest reached sea cell); none at all: the old choice with one log line
+LND1_BUSY_ON = True          # fix 11.12. (owner 11.12.): while a ship is with the game AI planner (way C) every own land unit
+#                              executes a run move or an attack (a hold/halt/keep/no order becomes a run move to its hold
+#                              point, or to a point LND1_BUSY_STEP_M beside it and back); the pull rule stays as it is
+LND1_BUSY_TAIL_S = 3         # guessed (owner: about 3 s): the busy window stays open this long after the last ship left the planner
+LND1_BUSY_STEP_M = 6.0       # guessed (owner: about 6 m): a unit that already stands at its hold point runs this far beside it
+LND1_BUSY_HERE_M = 5.0       # guessed (owner: about 5 m): "stands at its hold point"
+LND1_BUSY_ARRIVE_M = 3.0     # guessed: a busy run move counts as arrived this close (then the next leg goes out)
+LND1_BUSY_FOE_M = 30.0       # guessed: a unit with an enemy this close fights: its order is not touched
+LND1_HARB_NOWAIT_ON = True   # fix 11.12. (owner 11.12.): a walled city with a harbour beach inside the walls: no waiting for the
+#                              walls to fall; as many ships land at once as there are free harbour places, the others wait ready
+#                              (out of tower range) and take the next free place; a landed unit does not block its place
+LND1_NOW_ON = True           # fix 11.12. (owner 11.12.): water attack: the ships land at once when most of the land power is still
+#                              aboard or there are fewer than LND1_NOW_MIN_N own land units (no waiting for troops that are not there)
+LND1_NOW_ABOARD_K = 0.5      # fix 11.12. (owner 11.12.): land power still aboard above this share of the total: land now
+LND1_NOW_MIN_N = 3           # fix 11.12. (owner 11.12.): fewer own land units than this: land now
+LND1_GATHER_ON = True        # fix 11.12. (owner 11.12.): landed troops of an attack gather where the ships flipped (twai_landatt),
+#                              then attack together; False: each landed unit runs alone to the army point as before
+LND1_GATHER_INLAND_M = 60.0  # fix 11.12. (owner 11.12.: about 60 m): the gather point lies this far inland of the flip centroid
+LND1_GATHER_LATE_S = 90      # guessed (owner: 90 s): the gather opens when the last ship is this long behind the first flip
+LND1_GATHER_FRAC = 0.6       # fix 11.12. (owner 11.12.: 60 %): the gather opens when this share of the power is at the point
+LND1_GATHER_NEAR_M = 30.0    # guessed: a landed unit this close to the gather point is "there"
+LND1_SILENT_LOG_ON = True    # fix 11.12. (owner 11.12.): one log line for each branch of the attack ship logic that returns silently
+LND1_RULEB_ON = True         # fix 13.12. (owner 13.12., rule B, test 20261212_234828: the planner commands the whole army, so the pull
+#                              guard always called the ships back): R1 main force on land: the way C hand-over starts at once, the
+#                              guard watches the pulled land units and aborts only for an IMPORTANT unit with an enemy land unit within
+#                              LND1_ABORT_FOE_M; R2 main force on water and the player has ships: the war ships fight (NV), the
+#                              transports land far from his ships; R3 main force on water, no player ships: landing has priority,
+#                              no abort. False: today's guard (every pull calls the ships back), no gate
+LND1_WATER_SHARE = 0.5       # owner 13.12.: own power on ships (ships plus the troops aboard) at least this share of all own power = the main force is on water
+LND1_ABORT_FOE_M = 100.0     # owner 13.12.: a pulled important unit with an enemy land unit this close aborts the landing
+LND1_RB_NO_RETRY_ON = True   # owner 13.12. (test 20261213_155308: 4 aborts, the army pulled 4 times): a rule B abort (an important
+#                              unit pulled with an enemy near) ends the landing for this battle, no way C retry (the enemy only comes
+#                              closer). The war ships (no transports) then fight the player's ships (NV, twai_seaport.led_ids); a
+#                              transport stays at its water point. False: the LND1_PROBE_RETRY_N retries as before
+LND1_BUNDLE_S = 20           # guessed (owner 13.12.): a ship that is ready waits at most this long for ships still sailing to their turn
+#                              point, so the army goes to the planner once
+LND1_RB_WITHDRAW_ON = True   # fix 13.12. (owner 13.12., rule B case 5): the army gives up (tac.hopeless): every own ship that is still a
+#                              ship (at sea, sailing to the beach, with the game AI planner) gets o=ID,withdraw, a planner ship leaves
+#                              the planner first. A landed unit is a land unit and follows the army. False: old behaviour
+LND1_RB_WD_RESEND_S = 20     # guessed: the ship's withdraw line goes out again after this many seconds while it is still a ship
+LND1_RB_RESEND_ON = True     # fix 15.12. (owner 15.12., test 20261214_160005 battle 3: the planner pulled the army to its defend point while
+#                              the ships were not yet landing, E503R resent only once): rule B R1 (main force on land), while ships are with the
+#                              planner (busy window) every land unit that E503R saw drifting gets its own TWAI order EVERY tick (not once), until
+#                              the window ends. A unit TWAI itself runs in the busy window (busy_run) is not resent. False: as before
+LND1_RB_CALM_ON = True       # fix 15.12. (owner 15.12.): rule B R1: while the land situation is bad or worsening the ships wait at sea (no
+#                              hand-over), a ship with the planner that has not beached is taken back at its water point (a beached ship
+#                              stays); calm again (none of the signals for LND1_RB_CALM_S) = hand-over as before. False: as before
+LND1_RB_RATIO = 1.0          # owner 15.12.: army power ratio (twai_posture.ratio) under this AND falling over LND1_RB_FALL_S = bad
+LND1_RB_FALL_S = 20          # owner 15.12.
+LND1_RB_LOSE_R = 1.0         # owner 15.12.: an own line 1 unit in melee whose local strength (twai_caution.ratio_of, built on twai_gangpower.strength) is under this = losing
+LND1_RB_CALM_S = 10          # guessed (owner 15.12.): none of the bad signals for this many seconds = calm
+LND1_RB_NEED_ON = True       # fix 15.12. (owner 15.12.): rule B R1: the land ratio (own land army over his army, walls counted) says whether the
+#                              ship troops are needed. Not needed (ratio from LND1_RB_NEED_R up): they hand over only when the land situation is calm
+#                              (no bad signal and no important own unit with an enemy within LND1_ABORT_FOE_M for LND1_RB_CALM_S s). Needed: at once,
+#                              wait only while bad; under LND1_RB_FAR_R: no wait, the ships land at the beach farthest from the enemy land units.
+#                              False: only the bad signals (LND1_RB_CALM_ON), as the first version
+LND1_RB_NEED_R = 1.2         # owner 15.12.: land ratio at or above this = the ship troops are not needed
+LND1_RB_NEED_LOW = 1.1       # chosen (orchestrator, owner may veto): after a not needed phase "needed" again only under this (no flapping at 1.2)
+LND1_RB_FAR_R = 1.0          # owner 15.12.: land ratio under this = needed most: no wait for calm, land far
+LND1_RB_WALLS_K = 1.3        # owner 15.12.: the own land army inside a walled city (tac.siege_def) counts this many times
+LND1_EARLY_ON = False        # OFF by owner 13.12. after test 20261213_140229: the planner picked its own beach next to the ship
+#                              (battle 1, rammed by the player's ships) and took the army in all 3 battles anyway. Was: fix 13.12. (owner 13.12.): way C hands the ship over EARLY, while it still sails: within LND1_EARLY_M of its
+#                              beach point, no halt at the turn point, no bundle wait (move_to_position leaves the army with TWAI). Only a
+#                              ship with a landing job; not in a walled city (the ship must be at the harbour entrance first) and not while a
+#                              turn point of its sea route is left. False: the hand-over at the water point as before
+LND1_EARLY_M = 200.0         # owner 13.12.: the early hand-over distance from the beach point (metres)
+LND1_FOE_SHIPS_ON = True     # fix 13.12. (owner 13.12.): an enemy ship within LND1_FOE_SHIP_M of a landing ship: no "keeps distance" stop,
+#                              no bundle wait, no hold at the coast (no stop under fire). False: as before
+LND1_FOE_SHIP_M = 250.0      # owner 13.12.: enemy ships this close to the own ship count as near (metres)
+LND1_FAR_BEACH_ON = True     # fix 13.12. (owner 13.12.): with enemy ships the beach pick takes the safe beach farthest from them (twai_seaport.far_first,
+#                              as the attacker's land far), within LND1_FAR_EXTRA_S of the fastest safe beach; the safety log says "no enemy land unit"
+#                              instead of 1000000000 m. False: as before
+LND1_FAR_EXTRA_S = 60        # guessed: a far beach may take at most this many seconds more (sea, unload, walk) than the fastest safe beach
+LND1_ROW_ON = True           # fix 13.12. (owner request 13.12.): a landing ship tries its Row Hard ability (twai_naval2 row data, the bridge's
+#                              o=ID,ability,KEY line) every tick from LND1_ROW_M of its beach point until it reads active or is handed over;
+#                              handed over anyway when it is not ready. False: no row line
+LND1_ROW_M = 300.0           # guessed: Row Hard is tried within this distance of the beach point (metres)
+LND1_ROW_BLIND_S = 10        # guessed: the state has no own ability read-back: the row line goes out at most this often (seconds)
+LND1_LAST_ON = True          # fix 13.12. (owner idea "last metre", twai_lastm): before the way C hand-over TWAI sails the ship itself to the
+#                              map's beach landing line (hint type 19), facing it at 90 degrees: first a stage point, then the slot on the line.
+#                              The planner then only has the last few metres to make (the army is pulled for seconds, not a minute).
+#                              Only when a type 19 line lies within LND1_LAST_NEAR_M of the chosen beach point. False: hand-over as before
+LND1_LAST_NEAR_M = 120.0     # guessed: a type 19 line must lie this close to the chosen beach point (field coasts without maps: no change)
+LND1_LAST_GAP_M = 30.0       # measured 13.12. (5 landings, 2 maps): the game's landed ships lay 30 to 39 m apart (22 to 36 m along the line)
+LND1_LAST_STAGE_M = 60.0     # guessed: the stage point lies this far out from the line along the water side normal
+LND1_LAST_STAGE_TOL_M = 15.0  # guessed: the ship counts as at the stage point within this distance (then the slot leg starts)
+LND1_LAST_HAND_M = 12.0      # guessed: hand-over when the ship is this close to its hand point (slot + LND1_LAST_STANDOFF_M out) and faces the line
+LND1_LAST_STANDOFF_M = 27.0  # measured 13.12.: a landing ship's centre lies 24 to 29 m off the type 19 line, 0 to 2 deg off 90 (soldiers 1 to 2 m off it)
+LND1_LAST_ANG_DEG = 25.0     # guessed: the facing may differ this much from "straight at the line" (90 degrees to it)
+LND1_LAST_STILL_M = 20.0     # guessed: a ship that stands still (2 ticks) within this distance of its hand point is handed over
+LND1_LAST_MAX_S = 60         # guessed: fallback, hand-over after this long in the last-metre legs
+LND1_LAST_RESEND_S = 10      # guessed: a ship that stands still far from its slot gets the current leg again, at most twice
+LND1_BEACH_ON = True         # fix 14.12. (owner game test 20261214_005304 battle 2, owner rule 14.12.): a ship that runs onto the beach cannot
+#                              leave any more and the game's landing script runs. While the ship is with the planner (way C) twai_lastm.beach
+#                              watches for that; when EVERY ship with the planner has beached (and no other ship is still sailing in) the busy
+#                              window ends and the pull guard stops: the army is TWAI's again seconds before the "landed" flip. Off = as before.
+LND1_BEACH_M = 35.0          # owner 14.12.: 35 m confirmed for the game test, maybe 30 m later (first said about 25 m): the ship's distance from the beach landing line (measured
+#                              along the water normal). Battle 2: the ships hold 37 m off, then drive in to about 27 m (= LND1_LAST_STANDOFF_M)
+#                              and flip; 25 m would never be reached, 35 m lies between the hold and the rest position
+LND1_BEACH_ANG_DEG = 35.0    # guessed: the ship faces the line within this many degrees of "straight at it" (battle 2: 8 to 15 deg)
+LND1_BEACH_TICKS = 3         # guessed: the distance must fall over this many ticks in a row ...
+LND1_BEACH_STEP_M = 0.3      # guessed: ... by at least this much per tick ...
+LND1_BEACH_FALL_M = 2.0      # guessed: ... and by at least this much in total (the hold drifts 0.3 m/s at most, the run-in 1 to 3 m/s)
 
 
 def _T():
@@ -170,23 +279,16 @@ def state(tac):
     return s
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _norm(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-9 else (0.0, 0.0)
+from twai_unitq import unit_dxz0 as _norm
 
 
-def _say(tac, s, key, text):
-    if key not in s["said"]:
-        s["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once as _say
 
 
 def beach_lines(m, s=None):
@@ -606,7 +708,7 @@ def pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False,
     return _pick(tac, st, m, ship, his, s, u, city, avoid, sea, skip, near, hin)
 
 
-def _pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False, skip=(), near=False, hin=False):
+def _pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False, skip=(), near=False, hin=False, side=True):
     """Best beach for the ship: dict(q, off, land, walk, margin, safe, t_total, sea_s, land_s) or None (no beach line
     within reach). Owner 09.12. (LND1_TIME_ON): safe beaches are ranked by total time (sea + unload + walk to the general
     at the troops' run speed); LND1_SEA_SAFE_ON adds the enemy ship check; none safe: the largest margin.
@@ -626,6 +728,8 @@ def _pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False
     vt = _v_run(tac, u) if u is not None else LND1_RUN_K * LND1_WALK_FALLBACK
     cache = {}
     best, far = None, None
+    safe_rows = []   # fix 13.12. (LND1_FAR_BEACH_ON): every safe beach, for the pick away from his ships
+    side_skip = 0
     for pl in lines:
         if skip and any(_on_line(k, pl, LND1_SHIP_GAP_M) for k in skip):   # fix (12): a given-up line
             continue
@@ -635,6 +739,9 @@ def _pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False
             if _d(q, ship) > T.SIEGE_LAND_MAX_M and not hin:
                 continue
             if avoid and any(_d(q, a) < LND1_SHIP_GAP_M for a in avoid):   # fix 08.12. (7): its own beach point
+                continue
+            if side and BSD.LND1_SIDE_ON and not hin and not walled_model(m) and BSD.ship_on_land_side(ship, q, seg, apps):
+                side_skip += 1   # fix 14.12.: the ship is on the approach path's (land) side of this beach line: no straight run
                 continue
             q, off, land = target(ship, q, seg, apps)
             sea_m = _d(ship, off)
@@ -668,14 +775,30 @@ def _pick(tac, st, m, ship, his, s=None, u=None, city=False, avoid=(), sea=False
                 row["sea_s"] = sea_slack_s(tac, ship, off, eships)
                 row["safe"] = row["safe"] and row["sea_s"] >= LND1_MARGIN_S
             key = sea_m if near else (row["t_total"] if LND1_TIME_ON else w)
+            row["key"] = key
+            if row["safe"]:
+                row["i"] = len(safe_rows)
+                safe_rows.append(row)
             if row["safe"] and (best is None or key < best["key"]):
-                row["key"] = key
                 best = row
             row["score"] = min(margin / LND1_REF_V, row["land_s"], row["sea_s"])
             if far is None or (row["score"], -w) > (far["score"], -far["walk"]):
                 far = row
+    if side_skip and best is None and far is None:   # fix 14.12.: every beach lies across land from the ship: the old pick
+        if s is not None and not s.get("side_said"):
+            s["side_said"] = True
+            tac.log("LND1 side: every beach point has its approach path on the ship's side (%d skipped): the old pick" % side_skip)
+        return _pick(tac, st, m, ship, his, s, u, city, avoid, sea, skip, near, hin, side=False)
     if best is None and far is None and F is not None:   # fix (12): no water point the ships reach: as before
         return _pick(tac, st, m, ship, his, s, u, city, avoid, sea=False, skip=skip, near=near, hin=hin)
+    if LND1_FAR_BEACH_ON and not near and len(safe_rows) > 1:
+        foes = eships   # (LND1_SEA_SAFE_ON off: his ships are ignored, as in the safety check)
+        if LND1_RB_NEED_ON and ((tac.__dict__.get("_lnd1") or {}).get("rb_cal") or {}).get("far"):   # fix 15.12.: needed most: far from his land units
+            foes = _his(tac, st) or foes
+        if foes:   # enemy ships: the safe beach farthest from them (twai_seaport.far_first, as the attacker), not much slower
+            t_min = min(r["t_total"] for r in safe_rows)
+            ok = [r for r in safe_rows if r["t_total"] <= t_min + LND1_FAR_EXTRA_S]
+            best = SPT.far_first(ok, foes)[0]
     return best or far
 
 
@@ -683,6 +806,105 @@ def _his(tac, st):
     import twai_enemyview as VI
     return [e for e in VI.units(tac, st) if e.get("side") == "E" and e.get("kind") != "ship"
             and (e.get("men") or 0) > 0 and not e.get("routing")]
+
+
+# ---- fix 13.12. (early hand-over, enemy ships, far beach, row hard): only ships with a landing job (tac.ship_hand, stage sail); the
+# ships NV leads (port mode, rule B R2) have no such job and are not touched
+def foe_near(tac, st, u):
+    """LND1_FOE_SHIPS_ON: an enemy ship within LND1_FOE_SHIP_M of the landing ship u (no stop, no wait then)."""
+    if not LND1_FOE_SHIPS_ON or u.get("kind") != "ship" or u["id"] not in (getattr(tac, "ship_hand", None) or {}):
+        return False
+    p = _p(u)
+    return any(_d(p, _p(e)) <= LND1_FOE_SHIP_M for e in _his_ships(tac, st))
+
+
+def turns_left(tac, j, uid):
+    """A turn point of the ship's sea route is left (sail_watch's via legs, or the route stored by the city pick)."""
+    w = j.get("sw") or {}
+    rt = state(tac).get("route", {}).get(uid)
+    return bool(w.get("via") is not None or w.get("rt") or (rt and rt.get("vias")))
+
+
+def early_ok(tac, st, m, u, j):
+    """LND1_EARLY_ON: the ship (stage sail, landing job) is within LND1_EARLY_M of its beach point, the way C hand-over can start
+    now (planner free, not pulled), the city is not walled and no turn point is left: hand it over while it still sails."""
+    if not (LND1_EARLY_ON and LND1_OWN_ON and LND1_PROBE_SKIP_ON and j.get("stage") == "sail" and j.get("q") and j.get("off")
+            and u.get("kind") == "ship"):
+        return False
+    return (_d(_p(u), j["q"]) <= LND1_EARLY_M and not walled_model(m) and not turns_left(tac, j, u["id"])
+            and _probe_c() and _plan_can(tac, st["tick"]) and _plan_free(tac, j))
+
+
+def _row_sea(tac):
+    """The twai_naval2 Sea object for the ships file of this battle's unit set (its row data), built once; None without a file."""
+    s = state(tac)
+    if "row_sea" not in s:
+        s["row_sea"] = None
+        if not getattr(tac, "game_dir", None):
+            return None
+        try:
+            import twai_naval2 as NV
+            cmd = types.SimpleNamespace(tac=tac, dir=getattr(tac, "game_dir", None))
+            s["row_sea"] = NV.Sea(NV.load_ships(NV.ships_path(cmd)), getattr(tac, "db", None), tac.log)
+        except Exception as e:  # noqa: BLE001
+            s["row_sea"] = None
+            tac.log("LND1 fix error: row data: %r" % (e,))
+    return s["row_sea"]
+
+
+def row_try(tac, st, u, j, s):
+    """LND1_ROW_ON: a landing ship (stage sail, near or wait) within LND1_ROW_M of its beach point tries its Row Hard ability (the ships file's
+    ability key, the bridge line o=ID,ability,KEY as twai_naval2) every tick until the state reads it active (the own ability
+    field; without a read-back every LND1_ROW_BLIND_S). Never raises."""
+    try:
+        if not LND1_ROW_ON or j.get("stage") not in ("sail", "near", "wait") or not j.get("q") or _d(_p(u), j["q"]) > LND1_ROW_M:
+            return
+        sea = _row_sea(tac)
+        r = sea.info(u).row if sea is not None else None
+        if not r or not r.get("ability"):
+            return
+        uid, now = u["id"], st["tick"]
+        e = s.setdefault("row", {}).setdefault(uid, {"on": False, "t": -10 ** 6})
+        if e["on"]:
+            return   # fix 13.12.: the game took it (row_seen or the state): no more lines
+        if str(u.get("ability") or "").lower() == str(r["ability"]).lower():
+            if not e["on"]:
+                e["on"] = True
+                tac.log("LND1 fix: %s row hard on" % uid)
+            return
+        if not u.get("sa_read", True) and now - e["t"] < LND1_ROW_BLIND_S:
+            return
+        e["t"] = now
+        tac.extra_lines.append("o=%s,ability,%s" % (uid, r["ability"]))
+    except Exception as ex:  # noqa: BLE001
+        tac.log("LND1 fix error: row_try: %r" % (ex,))
+
+
+def row_seen(tac, unit, key, ok):
+    """Fix 13.12. (test 20261213_140229): a ship's current_special_ability reads "none" even while Row Hard runs, so the
+    bridge log line "ability <id> <key>" (twai_general2 gtail) is the proof: the game took it, row_try stops sending. Never raises."""
+    try:
+        e = ((state(tac).get("row") or {}).get(unit)) if ok and LND1_ROW_ON else None
+        if e is not None and not e["on"] and str(key).startswith("hard_"):
+            e["on"] = True
+            tac.log("LND1 fix: %s row hard on (the game took %s)" % (unit, key))
+    except Exception as ex:  # noqa: BLE001
+        tac.log("LND1 fix error: row_seen: %r" % (ex,))
+
+
+def row_end(tac, uid, s):
+    """The ship was handed over: one log line when it tried Row Hard and it was not active."""
+    e = (s.get("row") or {}).get(uid)
+    if e is not None and not e.get("on") and not e.get("said"):
+        e["said"] = True
+        tac.log("LND1 fix: %s row hard not ready at the hand-over (the game did not take it yet, e.g. the start cooldown)" % uid)
+
+
+def foe_txt(margin, r):
+    """The safety text of a beach: the closest enemy land unit, or none (LND1_FAR_BEACH_ON: not 1000000000 m)."""
+    if LND1_FAR_BEACH_ON and margin >= 1e8:
+        return "no enemy land unit"
+    return "closest enemy %.0f m beyond his reach of %.0f m" % (margin, r)
 
 
 def final(tac, st, m, u, j, his, s):
@@ -697,8 +919,8 @@ def final(tac, st, m, u, j, his, s):
     waited = "" if fs["t0"] is None else " after %d s waiting" % (now - fs["t0"])
     near, R = slack(tac, j["q"], his)
     if near >= 0.0:
-        tac.log("LND1: ship %s hand-over check: the beach (%.0f, %.0f) is safe%s, closest enemy %.0f m beyond his reach "
-                "of %.0f m" % (uid, j["q"][0], j["q"][1], waited, near, R))
+        tac.log("LND1: ship %s hand-over check: the beach (%.0f, %.0f) is safe%s, %s" % (
+            uid, j["q"][0], j["q"][1], waited, foe_txt(near, R)))
         tac.hand_to_game(st, u, j, "is %.0f m off the coast (LND1, %.0f m from its water point)" % (
             _d(_p(u), j["q"]), _d(_p(u), j["off"])))
         return
@@ -844,8 +1066,10 @@ def own_start(tac, st, u, j, why):
     Fix 08.12. (12): a sailing ship farther than LND1_PROBE_NEAR_M from its water point takes the nearest beach it
     reaches by sea instead (switch_beach); the probe starts from there."""
     uid, now = u["id"], st["tick"]
+    early = j.pop("early", False)   # fix 13.12. (LND1_EARLY_ON): handed over while sailing: no switch to a nearer beach
+    row_end(tac, uid, state(tac))
     if (LND1_ROUTE_ON and j.get("stage") == "sail" and j.get("off") and _d(_p(u), j["off"]) > LND1_PROBE_NEAR_M
-            and switch_beach(tac, st, u, j, why, near=True)):
+            and not early and switch_beach(tac, st, u, j, why, near=True)):
         return
     tac.hands_off.discard(uid)
     if getattr(tac, "ship_known", None) is None:   # Z13z11d as in hand_to_game: later new land units are landed troops
@@ -853,19 +1077,32 @@ def own_start(tac, st, u, j, why):
     j.update(stage="self", t=now, own={"step": "probe", "t": now, "t0": now, "p": _p(u)})
     q, land = j["q"], j["land"]
     if LND1_PROBE_SKIP_ON and _probe_c() and _plan_can(tac, now):   # fix 09.12. (15): no probe, way C at once
-        why2 = "is at its turn point %.0f m off the beach point: probe ways B/B2 skipped (they never landed a ship)" % (
-            _d(_p(u), q))
-        if _plan_free(tac, j):
-            _plan_start(tac, st, u, j, j["own"], why2)
-        else:
-            j["own"].update(step="sea", wait=True)
-            tac.log("LND1s: ship %s %s; it waits there until the game AI planner is free (another ship with another "
-                    "land point has it)" % (uid, why2))
+        why2 = ("is still sailing, %.0f m off the beach point (early hand-over)" if early else
+                "is at its turn point %.0f m off the beach point: probe ways B/B2 skipped (they never landed a ship)") % _d(_p(u), q)
+        if LND1_LAST_ON and not early and LM.start(tac, st, u, j, j["own"], why2):   # fix 13.12. last metre, way_c follows
+            return
+        way_c(tac, st, u, j, why2)
         return
     tac.extra_lines.append("o=%s,land,%.1f,%.1f,%.1f,%.1f" % (uid, q[0], q[1], land[0], land[1]))
     tac.log("LND1s: ship %s %s: TWAI lands it itself, no release: landing probe at (%.0f, %.0f), %.0f m from the beach "
             "point (%.0f, %.0f) on the landing line, land point (%.0f, %.0f), up to %d s" % (
                 uid, why, u["x"], u["z"], _d(_p(u), q), q[0], q[1], land[0], land[1], LND1_PROBE_S))
+
+
+def way_c(tac, st, u, j, why2):
+    """The way C hand-over of a ship in step "probe" or "last": the planner when it is free and rule B lets the ship land, else the ship
+    waits at sea (step "sea", wait) and own_step retries. Was the inline block of own_start (the same code, fix 13.12.)."""
+    o, uid = j["own"], u["id"]
+    free = _plan_free(tac, j)
+    if free and rb_gate(tac, st, u, j):   # fix 13.12. rule B gate (a wait here is logged by the gate)
+        _plan_start(tac, st, u, j, o, why2)
+    else:
+        o.update(step="sea", wait=True)
+        if LND1_RB_CALM_ON and rb_calm(tac, st):
+            o["rb_held"] = True   # fix 15.12.: held for the land situation: the last metre starts anew when it is released
+        if not free:
+            tac.log("LND1s: ship %s %s; it waits there until the game AI planner is free (another ship with another "
+                    "land point has it)" % (uid, why2))
 
 
 def own_step(tac, st, u, j):
@@ -881,11 +1118,18 @@ def own_step(tac, st, u, j):
         own_start(tac, st, u, j, "is in the self stage")
         return
     pull_check(tac, st)
+    if o["step"] == "last":   # fix 13.12. (LND1_LAST_ON): the last metre to the beach line, then way_c
+        LM.step(tac, st, u, j, o)
+        return
     if o["step"] == "planner":
         _plan_step(tac, st, u, j, o)
         return
     if o["step"] == "sea":
-        if o.get("wait") and _plan_can(tac, now) and _plan_free(tac, j):
+        if LND1_RB_CALM_ON and o.get("wait") and rb_calm(tac, st):
+            o["rb_held"] = True   # fix 15.12.: waiting for the land situation (the last metre starts anew when it is released)
+        if o.get("wait") and _plan_can(tac, now) and _plan_free(tac, j) and rb_gate(tac, st, u, j):
+            if o.pop("rb_held", False) and LND1_LAST_ON and LM.start(tac, st, u, j, o, "the land situation allows the hand-over"):
+                return   # fix 15.12.: from its water point the ship sails the last metre again
             _plan_start(tac, st, u, j, o, "retry after the army pull" if o.get("retry")
                         else "waited at sea until the game AI planner was free")
             return
@@ -896,7 +1140,7 @@ def own_step(tac, st, u, j):
         return
     moved, waited = _d(_p(u), o["p"]), now - o["t"]   # fix 08.12. (9): the wait is read before o["t"] moves to now
     wait = _plan_can(tac, now)
-    if wait and _plan_free(tac, j):
+    if wait and _plan_free(tac, j) and rb_gate(tac, st, u, j):
         _plan_start(tac, st, u, j, o, "did not land in %d s of the landing probe (moved %.0f m)" % (waited, moved))
         return
     o.update(step="sea", t=now, wait=wait)
@@ -950,7 +1194,7 @@ def _route_go(tac, st, u, j, w, vias, why, d):
     return ""
 
 
-def switch_beach(tac, st, u, j, why, near=False):
+def switch_beach(tac, st, u, j, why, near=False, far=False):
     """Fix 08.12. (12): the ship gives its beach line up and takes the next beach it reaches by sea from where it stands
     (near: the nearest by sea way; else pick's total time; other own ships' beach points kept clear), at most
     LND1_ROUTE_SWITCH_N times per ship. True: it sails there, the sail stage starts anew (Z13z11b's clock and counters,
@@ -959,13 +1203,13 @@ def switch_beach(tac, st, u, j, why, near=False):
     if not LND1_ROUTE_ON or m is None or j.get("swn", 0) >= LND1_ROUTE_SWITCH_N or not j.get("q"):
         return False
     uid, p, now, s = u["id"], _p(u), st["tick"], state(tac)
-    tried = list(j.get("tried") or []) + [tuple(j["q"])]
+    tried = list(j.get("tried") or []) + ([] if far else [tuple(j["q"])])   # fix 15.12. far: the current beach may stay the pick
     others = [tuple(x["q"]) for k, x in (getattr(tac, "ship_hand", None) or {}).items()
               if k != uid and x.get("q") and x.get("stage") in ("sail", "self", "game")]
     try:
         r = pick(tac, st, m, p, _his(tac, st), s, u, city=True, avoid=others, sea=True, skip=tried, near=near)
         F = s.get("sea_f")
-        if r is None or not r.get("routed") or F is None:
+        if r is None or not r.get("routed") or F is None or (far and _d(r["q"], j["q"]) < 1.0):
             return False
         vias = [tuple(v) for v in (sea_route(F, r["off"]) or [])]
     except Exception as e:  # noqa: BLE001
@@ -1012,6 +1256,11 @@ def sail_watch(tac, st, u, j, d):
         if rt and rt.get("off") == tuple(j["off"]) and rt.get("vias"):   # fix (12): the straight way crosses land
             return _route_go(tac, st, u, j, j["sw"], rt["vias"], "starts, the straight way crosses land:", d)
         return None
+    if uid not in state(tac)["pick"]:   # fix 13.12.: a city ship (no final() check): Row Hard, then the early hand-over
+        row_try(tac, st, u, j, state(tac))
+        if early_ok(tac, st, getattr(tac, "city", None), u, j):
+            j["early"] = True
+            return "is still sailing, %.0f m off the beach point (early hand-over, LND1 fix 13.12.)" % _d(p, j["q"])
     if j.get("hold") is not None:   # fix (7): a ship that keeps distance stands on purpose
         w.update(mt=now, mp=p)
         return None
@@ -1163,6 +1412,7 @@ def _plan_start(tac, st, u, j, o, why):
     tac.extra_lines.append(line)
     tac.line_pass.add(line)
     tac.hands_off.add(uid)
+    LM.hand(tac, st, uid)   # fix 13.12.: the start of the pull window (the landed-after log)
     o.update(step="planner", t=now, p=_p(u), wait=False)
     s["plan_until"] = now + LND1_PULL_AFTER_S
     tac.resend_at = now + 1   # E503R drift fix 09.12.: every land order goes out again next tick
@@ -1190,6 +1440,18 @@ def _plan_step(tac, st, u, j, o):
     """Fix 08.12. (5): a ship with the planner. The guard window stays open; not landed in LND1_PROBE_PLAN_MAX_S: back to
     sea under TWAI (a planner that holds the ship forever would keep the pull risk and block the other ship)."""
     uid, now, s = u["id"], st["tick"], state(tac)
+    if LND1_BEACH_ON and LM.beach(tac, st, u, j, o):   # fix 14.12.: beached, it cannot leave: no planner timeout
+        if uid not in beach_back(tac, st):   # the army is still with the planner (another ship): the guard window stays open
+            s["plan_until"] = now + LND1_PULL_AFTER_S
+        tac.notes[uid] = "ship has beached with the game AI planner (defend (%.0f, %.0f)), the game lands its troops" % tuple(j["land"])
+        return
+    if LND1_RB_CALM_ON and LND1_RULEB_ON and rb_mode(tac, st)["mode"] == "r1" and rb_calm(tac, st):
+        _plan_out(tac, st, u, j, o)   # fix 15.12.: the land situation is bad and the ship has not beached: back at its water point
+        o["wait"] = True   # (own_step re-hands it when rb_gate says calm)
+        tac.resend_at = now + 1
+        tac.log("LND1 fix rule B: ship %s taken back from the game AI planner at its water point (%.0f, %.0f): the land situation "
+                "is bad, it waits at sea (a beached ship stays)" % (uid, j["off"][0], j["off"][1]))
+        return
     s["plan_until"] = now + LND1_PULL_AFTER_S
     tac.notes[uid] = "ship with the game AI planner (defend (%.0f, %.0f)), lands its troops; LND1p guard on" % tuple(
         j["land"])
@@ -1202,6 +1464,31 @@ def _plan_step(tac, st, u, j, o):
             "(%.0f, %.0f), it stays at sea (no release)" % (uid, mx, moved, j["off"][0], j["off"][1]))
 
 
+def _pending(tac, st, uid=None):
+    """Rule B's "another ship is still sailing in" list (was inline in rb_gate, same code): ids other than uid whose job is stage
+    "sail" or whose own step is "last", still ships with men."""
+    by = st.get("by_id") or {x["id"]: x for x in st["units"]}
+    return sorted(x for x, jj in tac.ship_hand.items() if x != uid and (jj.get("stage") == "sail"
+                                                                        or (jj.get("own") or {}).get("step") == "last")
+                  and (by.get(x) or {}).get("kind") == "ship" and (by.get(x) or {}).get("men", 0) > 0)
+
+
+def beach_back(tac, st):
+    """Fix 14.12. (LND1_BEACH_ON, owner 14.12.): the ship ids whose beaching gives the army back to TWAI: only when EVERY ship that is
+    with the planner has beached (a ship that landed is gone from the planner set) and no other ship still sails in (rule B's _pending,
+    the army is taken once). The first ship that beaches changes nothing. Empty otherwise and with the switch off. Never raises."""
+    try:
+        if not LND1_BEACH_ON:
+            return set()
+        plan, bs = _plan_ships(tac), LM.beached(tac)
+        if not plan or any(k not in bs for k in plan) or _pending(tac, st):
+            return set()
+        return set(plan)
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 last metre error (beach_back): %r" % (e,))
+        return set()
+
+
 def hold_all(tac, ex, st, orders):
     """Fix 09.12. (LND1_HOLD_ALL_ON), commander hook before ex.order_lines: after a way C hand-over (hold_due, set by
     _plan_start) every own land unit that has no TWAI order yet (not in ex.last, not in this tick's orders) gets one
@@ -1210,7 +1497,7 @@ def hold_all(tac, ex, st, orders):
         s = tac.__dict__.get("_lnd1")
         _own_note(s, ex, st, orders)
         if not LND1_HOLD_ALL_ON or s is None or not s.pop("hold_due", False):
-            return orders
+            return _busy_all(tac, ex, st, orders)
         ids = []
         for u in st["units"]:
             uid = u["id"]
@@ -1223,6 +1510,108 @@ def hold_all(tac, ex, st, orders):
             tac.log("LND1p: %d units without an order get a hold before the hand-over (%s)" % (len(ids), ", ".join(ids[:8])))
     except Exception as e:  # noqa: BLE001
         tac.log("LND1p error: hold_all: %r" % (e,))
+    return _busy_all(tac, ex, st, orders)
+
+
+BUSY_SENT = {}   # LND1 fix 12.12. (3): uid -> the busy run order of this tick (the executor sends it, see busy_send)
+
+
+def busy_send(uid, o, prev=None):
+    """LND1 fix 12.12. (3) (owner session 20261212_192130: the busy legs are LND1_BUSY_STEP_M 6 m, below the executor's
+    RESEND_MOVE 25 m, so they never left the executor and the standing general was taken by the planner): True when o is
+    the busy run order busy_run wrote for uid this tick and its target differs from the last sent order (prev) by more
+    than 0.5 m (the same leg is not sent again every tick)."""
+    if o is None or BUSY_SENT.get(uid) is not o:
+        return False
+    return prev is None or len(prev) < 3 or math.hypot(prev[1] - o[1], prev[2] - o[2]) > 0.5
+
+
+def busy_run(tac, ex, st, orders):
+    """Fix 11.12. (LND1_BUSY_ON, owner 11.12.), the last writer before the executor's order lines (called by hold_all):
+    while a ship is with the game AI planner (way C) and LND1_BUSY_TAIL_S after the last one left it (flipped or taken
+    back), every own land unit must execute a run move or an attack. A unit whose order is a hold, a halt, a keep or none
+    gets a run move to its hold point; one that already stands there (LND1_BUSY_HERE_M) runs to a point LND1_BUSY_STEP_M
+    beside it toward its facing and back, each time it arrives. Attack and other active orders stay. The pull rule is not
+    touched (these orders are not counted as the tactician's own order change, see _own_note). Never raises."""
+    try:
+        s = tac.__dict__.get("_lnd1")
+        if not LND1_BUSY_ON or s is None:
+            return orders
+        now = st["tick"]
+        ships = _plan_ships(tac)
+        b = s.setdefault("busy", {"until": -1, "on": False, "u": {}, "last": {}, "sent": 0, "ships": 0})
+        back = beach_back(tac, st)   # fix 14.12.: every ship with the planner has beached: no busy ships, no tail
+        if back:
+            ships = {k: v for k, v in ships.items() if k not in back}
+            b["until"] = -1
+        if ships:
+            b["until"] = now + LND1_BUSY_TAIL_S
+            b["ships"] = max(b["ships"], len(ships))
+        on = bool(ships) or now <= b["until"]
+        if not on:
+            if b["on"]:
+                b["on"] = False
+                tac.log("LND1 fix: busy window off (the %d ships flipped or are back with TWAI, %d busy orders sent, the land "
+                        "units get their normal orders again)" % (b["ships"], b["sent"]))
+                b["u"], b["last"], b["sent"], b["ships"] = {}, {}, 0, 0
+            return orders
+        b["live"] = now   # fix 15.12.: the busy window is open this tick (rb_resend reads it)
+        hands = getattr(tac, "hands_off", None) or ()
+        hand = getattr(tac, "ship_hand", None) or {}
+        el = getattr(tac, "elevated", None)
+        foes = [(u["x"], u["z"]) for u in st["units"] if u.get("side") == "E" and u.get("men", 1) > 0]
+        last = getattr(ex, "last", None) or {}
+        n = 0
+        for u in st["units"]:
+            uid = u["id"]
+            if (u.get("side") != "A" or u.get("kind") == "ship" or u.get("men", 1) <= 0 or u.get("routing")
+                    or uid in hands or uid in hand):
+                continue
+            o = orders.get(uid)
+            if o is not None and o[0] not in ("keep", "halt", "move"):
+                continue   # an attack (or zone, defend, release, occupy, attack_building): active or not ours, as it is
+            if (el is not None and el(u) is True) or any(_d(_p(u), f) < LND1_BUSY_FOE_M for f in foes):
+                continue   # on a wall, or in a fight: no jitter
+            rec = b["u"].get(uid)
+            ang, spot = None, None
+            if o is None or o[0] == "keep":
+                pv = last.get(uid)
+                if pv is not None and pv is not b["last"].get(uid) and pv[0] in ("halt", "move") and len(pv) > 2:
+                    spot = (pv[1], pv[2])
+                    ang = pv[3] if pv[0] == "halt" and len(pv) > 3 else (pv[4] if len(pv) > 4 else None)
+            elif o[0] == "halt":
+                if len(o) > 2:
+                    spot, ang = (o[1], o[2]), (o[3] if len(o) > 3 else None)
+            else:   # a move: active while it has not arrived; at its target it is a hold point
+                if _d(_p(u), (o[1], o[2])) > LND1_BUSY_HERE_M:
+                    continue
+                spot, ang = (o[1], o[2]), (o[4] if len(o) > 4 else None)
+            if spot is None:   # no place of its own: where it stood when the window found it (stable while it runs)
+                spot = rec["spot"] if rec else _p(u)
+            if rec is None or _d(rec["spot"], spot) > 1.0:
+                rec = b["u"][uid] = {"spot": spot, "tgt": None, "step": False,
+                                     "ang": ang if ang is not None else u.get("bearing")}
+            elif ang is not None:
+                rec["ang"] = ang
+            ang = rec["ang"]
+            fx, fz = (math.sin(math.radians(ang)), math.cos(math.radians(ang))) if ang is not None else (0.0, 1.0)
+            step = (spot[0] + fx * LND1_BUSY_STEP_M, spot[1] + fz * LND1_BUSY_STEP_M)
+            if rec["tgt"] is None:
+                rec["step"] = _d(_p(u), spot) <= LND1_BUSY_HERE_M
+            elif _d(_p(u), rec["tgt"]) <= LND1_BUSY_ARRIVE_M:
+                rec["step"] = not rec["step"]
+            rec["tgt"] = step if rec["step"] else spot
+            no = ("move", rec["tgt"][0], rec["tgt"][1], "run", ang)
+            orders[uid] = no
+            b["last"][uid] = no
+            BUSY_SENT[uid] = no   # fix 12.12. (3): the executor sends it (busy_send)
+            n += 1
+        b["sent"] += n
+        if not b["on"]:
+            b["on"] = True
+            tac.log("LND1 fix: busy window on (%d land units run while %d ships are with the planner)" % (n, len(ships)))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix error: busy_run: %r" % (e,))
     return orders
 
 
@@ -1239,6 +1628,8 @@ def _own_note(s, ex, st, orders):
             if not o or o[0] == "keep" or uid[:1] != "A":
                 continue
             prev = ot.get(uid) or (getattr(ex, "last", None) or {}).get(uid)
+            if prev is not None and prev is ((s.get("busy") or {}).get("last") or {}).get(uid):
+                prev = None   # fix 11.12.: LND1_BUSY_ON's run move is not a TWAI order change (the pull rule stays as it is)
             if prev is not None and prev[0] != "release" and not ARB._same(prev, o):
                 chg.add(uid)
             ot[uid] = o
@@ -1252,6 +1643,8 @@ def drift_seen(tac, st, msgs):
     (a ship with the planner, LND1_PULL_AFTER_S after) each id is kept with its tick. Never raises."""
     try:
         s = tac.__dict__.get("_lnd1")
+        if msgs and s is not None:
+            rb_note_drift(tac, st, s, msgs)   # fix 15.12. (LND1_RB_RESEND_ON): the drifted units get their order every tick
         if not msgs or s is None or s.get("plan_t0") is None:
             return
         now = st["tick"]
@@ -1318,6 +1711,474 @@ def pull_real(tac, st, s, uid, msg):
     return None
 
 
+LND1_PULL_TEST_FILE = "twai_lnd1_pullfree_on.txt"   # owner 12.12. (test only): while this file is in the game or exchange
+#                              folder the pull guard only logs, the ships stay with the planner (default: no file, guard as before)
+
+
+def _pull_free(tac, st):
+    """Owner 12.12. (test only): True while LND1_PULL_TEST_FILE exists (checked every 10 ticks). Never raises."""
+    try:
+        s = state(tac)
+        if st["tick"] - s.get("pf_t", -99) >= 10:
+            import os
+            import twai_paths
+            dirs = [twai_paths.game_dir(), os.path.join(os.environ.get("APPDATA", ""), "The Creative Assembly", "Rome2", "twai")]
+            s["pf_t"], s["pf"] = st["tick"], any(d and os.path.isfile(os.path.join(d, LND1_PULL_TEST_FILE)) for d in dirs)
+        return bool(s.get("pf"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ---- rule B (fix 13.12., owner 13.12.): hand-over gate, ship fight, abort for important pulled units ------------------------
+def _rb_say(tac, key, uid, text):
+    """One log line per ship (or per unit) whenever its decision `key` changes. Never raises."""
+    try:
+        said = state(tac).setdefault("rb_said", {})
+        if said.get(uid) != key:
+            said[uid] = key
+            tac.log("LND1 fix rule B: " + text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def rb_mode(tac, st):
+    """Once per tick: {"mode": off|r1|r2|r3, "share", "n_foe", "trn"}. r1 main force on land; r2 main force on water and he has
+    ships (port mode knows the transports, our fleet is not weak): war ships fight, transports land far; r3 main force on
+    water, no ships of his (or weak, or no port state): landing has priority. Power from tac.power (STR1) via
+    twai_landatt._aboard: ships (the troops aboard) over all own power. Never raises."""
+    s = state(tac)
+    c = s.get("rb")
+    if c is not None and c["tick"] == st.get("tick"):
+        return c
+    c = {"tick": st.get("tick"), "mode": "off", "share": 0.0, "n_foe": 0, "trn": set()}
+    try:
+        if LND1_RULEB_ON:
+            import twai_landatt as LA
+            ap, lp = LA._aboard(tac, st, LA._ships(st))
+            tot = ap + lp
+            c["share"] = ap / tot if tot > 0 else 0.0
+            c["n_foe"] = len(_his_ships(tac, st))
+            sp = SPT.state(tac) if SPT.fresh(tac, st) else None
+            if tot <= 0 or c["share"] < LND1_WATER_SHARE:
+                c["mode"] = "r1"
+            elif c["n_foe"] and sp is not None and sp.get("trn") is not None and not SPT.weak(tac, st):
+                c["mode"], c["trn"] = "r2", set(sp["trn"])
+            else:
+                c["mode"] = "r3"
+            if s.get("rb_mode") != c["mode"]:
+                s["rb_mode"] = c["mode"]
+                tac.log("LND1 fix rule B: %s: own power on ships %.0f%% of all (water share %.0f%%), player has %d ships%s" % (
+                    c["mode"], 100.0 * c["share"], 100.0 * LND1_WATER_SHARE, c["n_foe"],
+                    {"r1": ": main force on land, hand-over at once, abort only for an important pulled unit near an enemy",
+                     "r2": ": main force on water, the war ships fight (NV), the transports land far from his ships",
+                     "r3": ": main force on water, landing has priority, no abort"}[c["mode"]]))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_mode: %r" % (e,))
+    s["rb"] = c
+    return c
+
+
+def rb_gate(tac, st, u, j):
+    """True when ship u may go to the game AI planner now (way C start; the three call sites). Off: always True. Blocks:
+    the army gives up (tac.hopeless, no new hand-over); R2 and a war ship (NV leads it); the bundle wait (a ship still
+    sails to its turn point, the first ready ship waits at most LND1_BUNDLE_S so the army is taken once). Never raises."""
+    if not LND1_RULEB_ON:
+        return True
+    try:
+        uid, now, s = u["id"], st["tick"], state(tac)
+        c = rb_mode(tac, st)
+        if getattr(tac, "hopeless", False):
+            _rb_say(tac, "hopeless", uid, "ship %s waits at its water point: the army gives up (hopeless battle), no new hand-over" % uid)
+            return False
+        if LND1_RB_CALM_ON and c["mode"] == "r1" and rb_calm(tac, st):   # fix 15.12. (owner 15.12.): the land situation is bad
+            _rb_say(tac, "calm", uid, "ship %s waits at its water point: the land situation is bad, hand-over when it is calm" % uid)
+            return False
+        if c["mode"] == "r2" and uid not in c["trn"]:
+            _rb_say(tac, "fight", uid, "ship %s fights: main force on water (%.0f%% of the power), player has %d ships" % (
+                uid, 100.0 * c["share"], c["n_foe"]))
+            return False
+        if _plan_ships(tac):
+            s.pop("rb_first", None)   # the army is taken already: later ships join
+        else:
+            pend = _pending(tac, st, uid)   # fix 14.12.: the same list, now a function (beach_back reads it too)
+            first = s.setdefault("rb_first", now)
+            if pend and now - first < LND1_BUNDLE_S and not LND1_EARLY_ON and not foe_near(tac, st, u):   # fix 13.12.
+                _rb_say(tac, "bundle", uid, "ship %s waits up to %d s for %s (still sailing to the turn point): the army is "
+                        "taken once" % (uid, LND1_BUNDLE_S, ", ".join(pend)))
+                return False
+            s.pop("rb_first", None)
+        _rb_say(tac, "go:" + c["mode"], uid, "ship %s hand-over to the planner: %s" % (uid, {
+            "r1": "main force on land, no wait; the guard watches the pulled units",
+            "r2": "transport of a fleet that is not fighting, lands far from his ships",
+            "r3": "landing has priority"}.get(c["mode"], c["mode"])))
+        return True
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_gate: %r" % (e,))
+        return True
+
+
+def _rb_bad_why(tac, st):
+    """Fix 15.12. (LND1_RB_CALM_ON, owner 15.12.): the reasons why the land situation is bad or worsening NOW, from existing measures
+    only, joined by "; " ("" = calm). (1) the army power ratio (twai_posture.ratio) under LND1_RB_RATIO and below its value
+    LND1_RB_FALL_S s ago (the history is kept here, every tick); (2) an own line 1 unit in melee whose local strength
+    (twai_caution.ratio_of over twai_gangpower.strength) is under LND1_RB_LOSE_R; (3) UF1's loss signal (twai_underfire._lossy) on at
+    least UF1_MIN_UNITS own units out of melee; (4) GU2: the give-up profile allows a hopeless verdict (twai_giveup.allows on the
+    verdict's last measurement, GIVEUP_ON). tac.hopeless itself is rb_gate's and rb_giveup's. Never raises."""
+    why = []
+    now, s = st["tick"], state(tac)
+    try:
+        r = _land_ratio(tac, st)[0]
+        if r is not None:
+            h = s.setdefault("rb_rh", [])
+            if h and h[-1][0] == now:
+                h.pop()
+            h.append((now, r))
+            while len(h) > 2 and now - h[1][0] >= LND1_RB_FALL_S:
+                h.pop(0)
+            if r < LND1_RB_RATIO and now - h[0][0] >= LND1_RB_FALL_S and r < h[0][1]:
+                why.append("army power ratio %.2f, falling (%.2f %d s ago)" % (r, h[0][1], now - h[0][0]))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: ratio: %r" % (e,))
+    try:
+        foes = _his(tac, st)
+        if foes:
+            import twai_caution as CA
+            for u in tac.with_role(st, "line1"):
+                cs = tac.contacts(u, foes)
+                if not cs:
+                    continue
+                e = min(cs, key=lambda x: _d(_p(x), _p(u)))
+                k = CA.ratio_of(tac, st, u, e, "rider_foot", foes)
+                if k is not None and k < LND1_RB_LOSE_R:
+                    why.append("%s in melee, losing (strength %.2f)" % (u["id"], k))
+                    break
+        import twai_underfire as UF
+        n = sum(1 for u in tac.own(st) if UF._lossy(tac, u, now) and not tac.contacts(u, foes))
+        if n >= UF.UF1_MIN_UNITS:
+            why.append("%d units lose men under fire (UF1)" % n)
+        import twai_giveup as GU
+        ind = getattr(getattr(tac, "verdict", None), "ind", None)
+        if GU.GIVEUP_ON and ind and GU.allows(GU.profile(tac), ind) and GU.contact_ok(tac, st):
+            why.append("GU2: balance %.2f, own losses %.0f %% (a give-up would be allowed)" % (ind["balance"], GU.own_losses(ind)))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: signals: %r" % (e,))
+    return "; ".join(why)
+
+
+def _land_ratio(tac, st):
+    """Fix 15.12. (LND1_RB_NEED_ON, owner 15.12.): (ratio, walls) of the own LAND army (units not on ships) against the player's army,
+    once per tick: twai_posture.ratio (stats power, the PS1 / posture ratio; his full army). Inside a walled city (tac.siege_def, the
+    existing siege defence flag) the own power counts LND1_RB_WALLS_K times. (None, walls) without a ratio. Never raises."""
+    s = state(tac)
+    c = s.get("rb_lr")
+    if c is not None and c[0] == st["tick"]:
+        return c[1], c[2]
+    r, walls = None, False
+    try:
+        import twai_posture as PO
+        r = PO.ratio(tac, st)
+        sd = getattr(tac, "siege_def", None)
+        walls = bool(LND1_RB_NEED_ON and callable(sd) and sd())
+        if r is not None and walls:
+            r *= LND1_RB_WALLS_K
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: land ratio: %r" % (e,))
+    s["rb_lr"] = (st["tick"], r, walls)
+    return r, walls
+
+
+def _rb_near(tac, st):
+    """Fix 15.12.: "" or the text of an own important unit (rb_role, as the rule B abort) with an enemy land unit within LND1_ABORT_FOE_M. Never raises."""
+    try:
+        foes = _his(tac, st)
+        if not foes:
+            return ""
+        for u in tac.own(st):
+            role = rb_role(tac, st, u, foes)
+            if role:
+                d = min(_d(_p(u), _p(e)) for e in foes)
+                if d <= LND1_ABORT_FOE_M:
+                    return "%s (%s) has an enemy %.0f m away" % (u["id"], role, d)
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: near: %r" % (e,))
+    return ""
+
+
+def rb_calm(tac, st):
+    """Fix 15.12. (LND1_RB_CALM_ON and LND1_RB_NEED_ON, owner 15.12.), once per tick (Tactician.step hook in groups / attack, plus rb_gate,
+    _plan_step and the last metre's may_land): True while the ships must wait at sea in rule B R1. Needs rule B, mode r1 and an own
+    ship with a landing job (else False, nothing kept). Two inputs, both with LND1_RB_CALM_S s hysteresis:
+    bad = a bad or worsening land signal (_rb_bad_why); near = an important own unit with an enemy land unit within LND1_ABORT_FOE_M.
+    The land ratio (_land_ratio) decides how much they count: needed (under LND1_RB_NEED_R, hysteresis LND1_RB_NEED_LOW after a not
+    needed phase): land at once, wait only while bad, and with a ratio under LND1_RB_FAR_R (needed most) never wait but land far
+    (s["rb_cal"]["far"], read by pick and rb_far_ships). Not needed: wait while bad or near, hand over when calm. Logs each change
+    once. NEED off: the bad signals only (the first version). Never raises."""
+    s, now = state(tac), st["tick"]
+    c = s.setdefault("rb_cal", {"tick": -1, "hold": False, "far": False, "nn": False, "bad": None, "near": None, "key": None})
+    if c["tick"] == now:
+        return c["hold"]
+    c["tick"] = now
+    try:
+        if not (LND1_RB_CALM_ON and LND1_RULEB_ON) or not getattr(tac, "ship_hand", None) or rb_mode(tac, st)["mode"] != "r1":
+            c.update(hold=False, far=False)
+            return False
+        r, walls = _land_ratio(tac, st)
+        nn = False
+        if LND1_RB_NEED_ON and r is not None:
+            nn = r >= (LND1_RB_NEED_LOW if c["nn"] else LND1_RB_NEED_R)
+        far = bool(LND1_RB_NEED_ON and r is not None and not nn and r < LND1_RB_FAR_R)
+        c.update(nn=nn, far=far)
+        key = ("far" if far else "nn" if nn else "need") if LND1_RB_NEED_ON and r is not None else None
+        if key != c["key"] and key is not None:
+            c["key"] = key
+            tac.log("LND1 fix rule B: land ratio %.2f (walls x%.1f: %s): %s" % (r, LND1_RB_WALLS_K, "yes" if walls else "no", {
+                "far": "needed most, ships land far from the fight (no wait for calm)",
+                "nn": "not needed, ships land when calm",
+                "need": "needed, ships land at once (wait only while the situation is bad)"}[key]))
+        why = _rb_bad_why(tac, st)
+        if why:
+            c["bad"] = now
+        near = _rb_near(tac, st) if nn else ""
+        if near:
+            c["near"] = now
+        held_bad = c["bad"] is not None and now - c["bad"] < LND1_RB_CALM_S
+        held_near = nn and (bool(near) or (c["near"] is not None and now - c["near"] < LND1_RB_CALM_S))
+        hold = (held_bad and not far) or held_near
+        if hold and not c["hold"]:
+            tac.log("LND1 fix rule B: %s: ships wait at sea" % (
+                ("land situation bad (%s)" % why) if held_bad and not far else
+                ("land ratio %.2f, not needed, enemy near (%s)" % (r, near))))
+        elif c["hold"] and not hold:
+            tac.log("LND1 fix rule B: land situation calm again (no bad signal%s for %d s): hand-over" % (
+                " and no enemy near" if nn else "", LND1_RB_CALM_S))
+        c["hold"] = hold
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_calm: %r" % (e,))
+        c.update(hold=False, far=False)
+    return c["hold"]
+
+
+def rb_far_ships(tac, st):
+    """Fix 15.12. (owner 15.12.): the ratio is under LND1_RB_FAR_R (rb_calm's far): every own ship that has not handed over (stage sail,
+    or at sea waiting under TWAI) and did not get this once yet takes the beach farthest from the enemy land units (pick reads the
+    far flag; switch_beach far=True may keep its current beach if that is the farthest). A ship already in its last metre or with the
+    planner is not touched. Never raises."""
+    try:
+        s = state(tac)
+        if not (s.get("rb_cal") or {}).get("far"):
+            return
+        by = st.get("by_id") or {x["id"]: x for x in st["units"]}
+        for uid, j in sorted((getattr(tac, "ship_hand", None) or {}).items()):
+            u = by.get(uid)
+            o = j.get("own") or {}
+            if (u is None or u.get("kind") != "ship" or (u.get("men") or 0) <= 0 or j.get("far")
+                    or not (j.get("stage") == "sail" or (j.get("stage") == "self" and o.get("step") == "sea" and o.get("wait")))):
+                continue
+            j["far"] = True
+            switch_beach(tac, st, u, j, "lands far from the fight (land ratio under %.1f, needed most)" % LND1_RB_FAR_R, far=True)
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_far_ships: %r" % (e,))
+
+
+def rb_note_drift(tac, st, s, msgs):
+    """Fix 15.12. (LND1_RB_RESEND_ON), called by drift_seen with this tick's E503R drift msgs: while the busy window is open in rule B
+    R1 every drifted unit is kept in s["rb_drift"] (first drift tick); rb_resend sends it its order every tick. Never raises."""
+    try:
+        if not LND1_RB_RESEND_ON or not LND1_RULEB_ON or (s.get("busy") or {}).get("live") != st["tick"]:
+            return
+        if rb_mode(tac, st)["mode"] != "r1":
+            return
+        d = s.setdefault("rb_drift", {})
+        for m in msgs:
+            uid = str(m).split(" ", 1)[0]
+            if uid not in d:
+                d[uid] = st["tick"]
+                tac.log("LND1 fix rule B: %s drifted while the ships are with the planner: it gets its own order every tick "
+                        "until the busy window ends" % uid)
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_note_drift: %r" % (e,))
+
+
+def rb_resend(tac, ex, st, orders):
+    """Fix 15.12. (LND1_RB_RESEND_ON, owner 15.12.), after busy_run in the same hook (hold_all): while the busy window is open every
+    unit in s["rb_drift"] has its entry in ex.last dropped, so the executor sends its current order again this tick (as resend_all
+    does once). Not for a unit busy_run itself ordered this tick, a ship, a unit in hands_off, one with an enemy within LND1_BUSY_FOE_M
+    (a fight), or one without an order (keep, release). The set is cleared when the window ends. Never raises."""
+    try:
+        s = tac.__dict__.get("_lnd1")
+        if not LND1_RB_RESEND_ON or s is None or not s.get("rb_drift"):
+            return orders
+        if (s.get("busy") or {}).get("live") != st["tick"]:
+            tac.log("LND1 fix rule B: busy window over: %d drifted units got their order every tick (%d resends)" % (
+                len(s["rb_drift"]), s.get("rb_rs", 0)))
+            s.pop("rb_drift", None)
+            s["rb_rs"] = 0
+            return orders
+        by = st.get("by_id") or {x["id"]: x for x in st["units"]}
+        hands, hand = getattr(tac, "hands_off", None) or (), getattr(tac, "ship_hand", None) or {}
+        foes = [_p(x) for x in st["units"] if x.get("side") == "E" and (x.get("men") or 0) > 0]
+        last = getattr(ex, "last", None)
+        if last is None:
+            return orders
+        for uid in sorted(s["rb_drift"]):
+            u, o = by.get(uid), orders.get(uid)
+            if (u is None or o is None or o[0] in ("keep", "release") or (u.get("men") or 0) <= 0 or u.get("routing")
+                    or u.get("kind") == "ship" or uid in hands or uid in hand or o is BUSY_SENT.get(uid)
+                    or any(_d(_p(u), f) < LND1_BUSY_FOE_M for f in foes)):
+                continue
+            if last.pop(uid, None) is not None:
+                s["rb_rs"] = s.get("rb_rs", 0) + 1
+            (getattr(ex, "drift", None) or {}).pop(uid, None)   # E503R's drift record starts new
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_resend: %r" % (e,))
+    return orders
+
+
+def _busy_all(tac, ex, st, orders):
+    """Fix 15.12.: busy_run, then rb_resend (the same hook, hold_all's two exits)."""
+    return rb_resend(tac, ex, st, busy_run(tac, ex, st, orders))
+
+
+def rb_giveup(tac, st):
+    """Rule B case 5 (LND1_RB_WITHDRAW_ON), Tactician.step hook (groups, every tick): once the army gives up (tac.hopeless, sticky)
+    every own ship still afloat gets a withdraw due. A ship with the game AI planner leaves it first (the existing _plan_out
+    move), its withdraw is due one tick later. Log once per ship. Never raises."""
+    try:
+        if not LND1_RB_WITHDRAW_ON or not getattr(tac, "hopeless", False):
+            return
+        s, now = state(tac), st["tick"]
+        wd = s.setdefault("rb_wd", {})
+        for u in st["units"]:
+            uid = u["id"]
+            if u.get("side") != "A" or u.get("kind") != "ship" or (u.get("men") or 0) <= 0 or uid in wd or uid in LM.beached(tac):
+                continue   # fix 14.12.: a beached ship cannot withdraw any more
+            j = (getattr(tac, "ship_hand", None) or {}).get(uid) or {}
+            if uid in _plan_ships(tac):
+                _plan_out(tac, st, u, j, j["own"])
+                j["own"]["wait"] = True
+                wd[uid] = {"due": now + 1, "next": 0, "ho": False}
+                where = "with the game AI planner, leaves it first (one move to its water point)"
+            else:
+                wd[uid] = {"due": now, "next": 0, "ho": False}
+                where = "sailing to the beach" if j.get("stage") in ("sail", "wait", "near") else "at sea"
+            tac.log("LND1 fix rule B: give-up: ship %s withdraws, the army gave up (%s)" % (uid, where))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_giveup: %r" % (e,))
+
+
+def rb_wd_lines(tac, st, out):
+    """Rule B case 5, Commander.tick hook after the sea / port lines: `out` without any other line for a ship that withdraws, plus
+    its o=ID,withdraw line (first when due, then every LND1_RB_WD_RESEND_S s while it is still a ship). The ship goes into
+    hands_off. A unit that landed (kind no longer ship) leaves the list and hands_off: it is a land unit now. Never raises."""
+    try:
+        s = tac.__dict__.get("_lnd1")
+        wd = (s or {}).get("rb_wd")
+        if not LND1_RB_WITHDRAW_ON or not wd:
+            return out
+        now, by = st["tick"], st.get("by_id") or {x["id"]: x for x in st["units"]}
+        cap = getattr(tac, "cap", None)
+        mine = set()
+        for uid in sorted(wd):
+            e, u = wd[uid], by.get(uid)
+            if u is None or u.get("kind") != "ship" or (u.get("men") or 0) <= 0:
+                if e["ho"]:
+                    tac.hands_off.discard(uid)
+                wd.pop(uid)
+                if u is not None and (u.get("men") or 0) > 0:
+                    tac.log("LND1 fix rule B: give-up: %s landed, it is a land unit now and follows the army" % uid)
+                continue
+            if now >= e["due"]:
+                mine.add(uid)
+        if not mine:
+            return out
+        out = [l for l in out if l[2:].split(",", 1)[0] not in mine]
+        for uid in sorted(mine):
+            e = wd[uid]
+            if e["ho"] and now < e["next"]:
+                continue
+            if cap and not cap("withdraw"):
+                continue
+            out.append("o=%s,withdraw" % uid)
+            e.update(next=now + LND1_RB_WD_RESEND_S, ho=True)
+            tac.hands_off.add(uid)
+        return out
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_wd_lines: %r" % (e,))
+        return out
+
+
+def rb_role(tac, st, u, foes):
+    """The important role of own land unit u (what the commander board and the tactician call it), else None: the general,
+    the general's guard (roles guard, GE3 memory), line 1 (tac.roles), a wall, block, street or door holder or a unit on the
+    wall (twai_genabil.GA3_IMPORTANT_*, GA3's own list), a unit in melee (twai_detail.in_melee). Reserve, waiting riders and
+    skirmishers not in contact are not important. Never raises."""
+    try:
+        uid = u["id"]
+        if tac.is_general(u):
+            return "general"
+        r = (getattr(tac, "roles", None) or {}).get(uid)
+        if r in ("guard", "general") or uid in (getattr(tac, "ge3", None) or {}):
+            return "guard"
+        import twai_genabil as GA
+        if r in GA.GA3_IMPORTANT_ROLES:
+            return r
+        sr = (getattr(tac, "siege_roles", None) or {}).get(uid, ("",))[0]
+        if sr in GA.GA3_IMPORTANT_SIEGE:
+            return sr
+        if tac.elevated(u) is True:
+            return "wall"
+        import twai_detail as DET
+        if DET.in_melee(tac, st, u, foes):
+            return "melee"
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def rb_fighters(tac, st, trn):
+    """Owner 13.12. (LND1_RB_NO_RETRY_ON): after a final rule B abort the own war ships with a landing job (not the transports
+    `trn`, not one the planner holds) fight the player's ships: twai_seaport.led_ids adds them. Never raises."""
+    try:
+        if not (LND1_RULEB_ON and LND1_RB_NO_RETRY_ON and state(tac).get("rb_final")):
+            return set()
+        by = st.get("by_id") or {x["id"]: x for x in st["units"]}
+        return {x for x, j in (getattr(tac, "ship_hand", None) or {}).items()
+                if (by.get(x) or {}).get("kind") == "ship" and (by.get(x) or {}).get("men", 0) > 0 and x not in (trn or set())
+                and (j.get("own") or {}).get("step") != "planner"}
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix error: rb_fighters: %r" % (e,))
+        return set()
+
+
+def rb_abort_ids(tac, st, ids):
+    """Rule B for the pull guard: of the pulled land units `ids` the ones that abort the landing (R1 only: an important unit
+    with an enemy land unit within LND1_ABORT_FOE_M). The others get one log line per unit and reason: the landing goes on.
+    R2 and R3 never abort. Never raises."""
+    out = []
+    try:
+        c = rb_mode(tac, st)
+        by = st.get("by_id") or {x["id"]: x for x in st["units"]}
+        foes = _his(tac, st)
+        for uid in ids:
+            u = by.get(uid)
+            if u is None or (u.get("men") or 0) <= 0:
+                continue
+            if c["mode"] != "r1":
+                _rb_say(tac, "w:" + uid, "p" + uid, "%s pulled, main force on water: landing has priority, no abort: landing goes on" % uid)
+                continue
+            role = rb_role(tac, st, u, foes)
+            d = min((_d(_p(u), _p(e)) for e in foes), default=None)
+            if role and d is not None and d <= LND1_ABORT_FOE_M:
+                tac.log("LND1 fix rule B: abort, %s (%s) pulled with enemy %.0f m" % (uid, role, d))
+                out.append(uid)
+            else:
+                _rb_say(tac, "go:%s:%s" % (bool(role), d is not None and d <= LND1_ABORT_FOE_M), "p" + uid,
+                        "%s pulled, not important or no enemy within %.0f m: landing goes on" % (uid, LND1_ABORT_FOE_M))
+    except Exception as e:  # noqa: BLE001
+        tac.log("LND1 fix rule B error: rb_abort_ids: %r" % (e,))
+    return out
+
+
 def pull_check(tac, st):
     """Fix 08.12. (5), the pull guard (owner 08.12.: the planner must not send the land army to one spot, 20261208_111206):
     LND1_PULL_N or more own land units (ships and landed troops on their join walk not counted) drifted off their
@@ -1328,16 +2189,32 @@ def pull_check(tac, st):
     if s.get("pulled") or t0 is None:
         return
     _p0_rally(s, st)
+    if beach_back(tac, st):   # fix 14.12.: every ship with the planner has beached: nothing can leave, the guard is off
+        return
     skip = set(tac.ship_hand) | set(getattr(tac, "ship_join", None) or {})
     ids = sorted(x for x, k in (s.get("drift") or {}).items() if k > t0 and x not in skip
                  and not (LND1_PULL_OWN_ON and x in s.get("own_chg", ())))
     c = _probe_c()   # fix 08.12. (9): way C, the first drifting land unit is the pull, one retry
     if len(ids) < (LND1_PROBE_PULL_N if c else LND1_PULL_N):
         return
+    if _pull_free(tac, st):   # owner 12.12. (test only): log the pull, keep the ships with the planner
+        key = tuple(ids)
+        if s.get("pf_said") != key:
+            s["pf_said"] = key
+            tac.log("LND1 test: pull seen (%s drifted since the hand-over), guard off by %s: the ships stay with the planner"
+                    % (", ".join(ids), LND1_PULL_TEST_FILE))
+        return
+    if LND1_RULEB_ON:   # fix 13.12. rule B: only an important pulled unit near an enemy aborts, else the landing goes on
+        ids = rb_abort_ids(tac, st, ids)
+        if not ids:
+            return
     retry = c and s.get("c_pulls", 0) < LND1_PROBE_RETRY_N   # fix 08.12. (10): was one retry
+    if LND1_RULEB_ON and LND1_RB_NO_RETRY_ON:   # owner 13.12.: a rule B abort (important unit, enemy near) is final
+        retry, s["rb_final"] = False, True
     s["c_pulls"] = s.get("c_pulls", 0) + 1
     by = st.get("by_id") or {x["id"]: x for x in st["units"]}
-    jobs = [(x, j) for x, j in sorted(_plan_ships(tac).items()) if (by.get(x) or {}).get("kind") == "ship"]
+    bch = LM.beached(tac)   # fix 14.12.: a beached ship cannot leave (empty with LND1_BEACH_ON off)
+    jobs = [(x, j) for x, j in sorted(_plan_ships(tac).items()) if (by.get(x) or {}).get("kind") == "ship" and x not in bch]
     back = [_plan_out(tac, st, by[x], j, j["own"]) for x, j in jobs]
     tac.resend_at = st["tick"] + 1
     if retry:
@@ -1351,7 +2228,9 @@ def pull_check(tac, st):
     s["pulled"] = True
     tac.log("LND1p: army pulled: %d own land units left their unchanged TWAI targets (%s) since the planner hand-over: "
             "ship %s back to TWAI at its water point (no release), the land orders go out again, no ship goes to the "
-            "game AI planner again in this battle" % (len(ids), ", ".join(ids[:6]), ", ".join(back) or "(none left)"))
+            "game AI planner again in this battle%s" % (len(ids), ", ".join(ids[:6]), ", ".join(back) or "(none left)",
+                                                        " (rule B abort with an enemy near: final, owner 13.12.; war ships fight "
+                                                        "the player's ships if he has any)" if s.get("rb_final") else ""))
 
 
 def _say_hin(tac, uid, r, why=""):
@@ -1387,10 +2266,11 @@ def city_target(tac, st, u):
             return None
         if r.get("hin"):
             _say_hin(tac, u["id"], r)
-        tac.log("LND1: city ship %s picks the beach (%.0f, %.0f): %s, %.0f m walk, in all %.0f s, sea margin %s s, closest "
-                "enemy %.0f m beyond his reach (owner 09.12.)" % (
+        tac.log("LND1: city ship %s picks the beach (%.0f, %.0f): %s, %.0f m walk, in all %.0f s, sea margin %s s, %s "
+                "(owner 09.12.)" % (
                     u["id"], r["q"][0], r["q"][1], "safe" if r["safe"] else "no safe beach, the largest margin", r["walk"],
-                    r["t_total"], "none" if r["sea_s"] >= 1e8 else "%.0f" % r["sea_s"], r["margin"]))
+                    r["t_total"], "none" if r["sea_s"] >= 1e8 else "%.0f" % r["sea_s"], foe_txt(r["margin"], r["r"]) if
+                    LND1_FAR_BEACH_ON and r["margin"] >= 1e8 else "closest enemy %.0f m beyond his reach" % r["margin"]))
         if r.get("routed") and s.get("sea_f") is not None:   # fix 08.12. (12): sail_watch sends the route
             vias = [tuple(v) for v in (sea_route(s["sea_f"], r["off"]) or [])]
             s.setdefault("route", {})[u["id"]] = {"off": tuple(r["off"]), "vias": vias}
@@ -1408,10 +2288,27 @@ def city_target(tac, st, u):
         return None
 
 
+def gather_point(tac, st, uid):
+    """Fix 11.12. (LND1_GATHER_ON), Tactician.start_join hook: the gather point of a landed ship unit of an attack, or None."""
+    if not (LND1_GATHER_ON and LND1_ATT_ON and LND1_OWN_ON):
+        return None
+    import twai_landatt as LA
+    return LA.gather_point(tac, st, uid)
+
+
+def gather_step(tac, st, uid, r):
+    """Fix 11.12. (LND1_GATHER_ON), Tactician.join_groups hook: True = this landed unit leaves the gather and attacks."""
+    import twai_landatt as LA
+    return LA.gather_step(tac, st, uid, r)
+
+
 def attack(tac, st, foes, used):
     """Fix 08.12. (6), Tactician.siege_attack_finish hook (before SiegeAttack.step): the attacker's ships in a walled
     city (twai_landatt); their bridge lines leave through attack_lines()."""
     import twai_landatt as LA
+    rb_giveup(tac, st)   # fix 13.12. rule B case 5 (the siege attack path does not run groups)
+    rb_calm(tac, st)   # fix 15.12.: the land situation signals every tick (history for the ratio)
+    rb_far_ships(tac, st)   # fix 15.12.: land ratio under 1.0: the ships take the far beach
     return LA.groups(tac, st, foes, used, capture=True)
 
 
@@ -1423,10 +2320,13 @@ def attack_lines(tac):
 
 def groups(tac, st, foes, used):
     """Tactician.step hook (field path, after LATE1 roles, before REAR1): ship jobs for Z13z11b, its join groups."""
+    rb_giveup(tac, st)   # fix 13.12. rule B case 5: the army gave up, the own ships withdraw (planner ships leave the planner first)
+    rb_calm(tac, st)   # fix 15.12.: the land situation signals every tick (history for the ratio)
+    rb_far_ships(tac, st)   # fix 15.12.: land ratio under 1.0: the ships take the far beach
     if LND1_ATT_ON and (tac.battle or {}).get("ai") == "attacker":   # fix 08.12. (6): the attacker's ships (twai_landatt)
         import twai_landatt as LA
         return LA.groups(tac, st, foes, used)
-    if not LND1_ON:
+    if not LND1_ON:   # fix 11.12.: a switch gate (off = no state, no log, as before), not a branch that needs a log line
         return []
     try:
         return _groups(tac, st, used)
@@ -1476,6 +2376,9 @@ def keep_distance(tac, st, ships, s):
                 his_d = _d(_p(o), oj["off"]) if oj.get("off") else 0.0
                 if dd < (LND1_HOLD_FREE_M if j.get("hold") else LND1_SHIP_NEAR_M) and (mine, uid) > (his_d, o["id"]):
                     near.append((dd, o["id"]))
+        foe = (bool(near) or j.get("hold") is not None) and foe_near(tac, st, u)   # fix 13.12. (LND1_FOE_SHIPS_ON): no stop
+        if foe:                                                                  # under fire from enemy ships
+            near = []
         h = j.get("hold")
         if h is None:
             if near and now - j.get("hold_end", -10 ** 6) >= LND1_HOLD_MAX_S:
@@ -1489,7 +2392,8 @@ def keep_distance(tac, st, ships, s):
             j.pop("hold", None)
             j.update(n=0, hold_end=now, chk=now)
             tac.log("LND1s: ship %s keeps distance: %s, it sails on to the water point (%.0f, %.0f)" % (
-                uid, "gap is enough" if not near else "hold time over", j["off"][0], j["off"][1]))
+                uid, "enemy ships within %.0f m, no stop" % LND1_FOE_SHIP_M if foe else
+                "gap is enough" if not near else "hold time over", j["off"][0], j["off"][1]))
         else:
             j.update(n=max(1, j.get("n", 0)), chk=now, t=j["t"] + 1)   # no still check, no sail budget used up
 
@@ -1503,15 +2407,18 @@ def _groups(tac, st, used):
     if not ships and not tac.ship_hand:
         return []
     s = state(tac)
-    m = V.state(tac).get("model")
-    if m is None:
-        return []
+    m = MG.confirmed_model(tac, "LND1", st)   # VIL1 fix 15.12.: only VIL1's confirmed map (twai_mapgate)
+    if m is None:   # a map withdrawn while jobs ran (MG released them): they end without map data, no new job starts
+        return tac.ship_handover(st, used) if tac.ship_hand else []
     now = st["tick"]
     his = None
     for u in ships:
         uid = u["id"]
         j = tac.ship_hand.get(uid)
         if j is None:
+            if SPT.fight_on(tac, st):   # SEA port 12.12.: the ships fight first, no landing job starts
+                _say(tac, s, "nojob" + uid, "LND1: ship %s gets no landing job: port mode, the ships fight (SEA port)" % uid)
+                continue
             his = _his(tac, st) if his is None else his
             tk = _taken(tac, uid)
             r = pick(tac, st, m, _p(u), his, s, u, avoid=tk) or (pick(tac, st, m, _p(u), his, s, u) if tk else None)
@@ -1524,9 +2431,9 @@ def _groups(tac, st, used):
             tac.ship_hand[uid] = {"stage": "sail", "t": now, "q": r["q"], "off": r["off"], "land": r["land"],
                                   "p0": _p(u), "chk": now, "pc": _p(u), "n": 0, "far": 0.0, "up": 0}
             s["pick"][uid] = {"t": now, "n": 0}
-            tac.log("LND1: ship %s lands at the beach (%.0f, %.0f): %s, %.0f m walk to the army, closest enemy %.0f m beyond "
-                    "his reach of %.0f m" % (uid, r["q"][0], r["q"][1], "safe" if r["safe"] else
-                                             "no safe beach, the largest margin", r["walk"], r["margin"], r["r"])
+            tac.log("LND1: ship %s lands at the beach (%.0f, %.0f): %s, %.0f m walk to the army, %s" % (
+                uid, r["q"][0], r["q"][1], "safe" if r["safe"] else "no safe beach, the largest margin", r["walk"],
+                foe_txt(r["margin"], r["r"]))
                     + (" (in all %.0f s: sea %.0f, unload %.0f, walk; owner 09.12.)" % (
                         r["t_total"], _d(_p(u), r["off"]) / LND1_SHIP_V, LND1_UNLOAD_S) if LND1_TIME_ON else ""))
         elif j.get("stage") == "sail" and uid in s["pick"]:
@@ -1563,12 +2470,17 @@ def _groups(tac, st, used):
                 j["stage"] = "sail"
     for u in ships:   # owner 07.12.: at the water point 70 m off the coast the game AI lands them (no own beach run)
         j = tac.ship_hand.get(u["id"])
-        if j and u["id"] in s["pick"] and (j.get("stage") in ("wait", "near") or (
+        early = bool(j) and u["id"] in s["pick"] and early_ok(tac, st, m, u, j)   # fix 13.12.: hand over while it sails
+        if j and u["id"] in s["pick"]:
+            row_try(tac, st, u, j, s)   # fix 13.12. (LND1_ROW_ON): Row Hard before the hand-over
+        if j and u["id"] in s["pick"] and (j.get("stage") in ("wait", "near") or early or (
                 j.get("stage") == "sail" and _d(_p(u), j["off"]) <= reach_m)):
-            if LND1_PASS_ON and j.get("stage") != "wait" and near_coast(tac, st, u, j):
+            if LND1_PASS_ON and j.get("stage") != "wait" and not early and not foe_near(tac, st, u) and near_coast(tac, st, u, j):
                 continue
             his = _his(tac, st) if his is None else his
+            j["early"] = early   # own_start: no switch to a nearer beach, the way C text
             final(tac, st, m, u, j, his, s)
+            j.pop("early", None)
             continue
         if j and j.get("stage") == "game" and u["id"] in s["pick"]:
             watch(tac, st, u, j, s)

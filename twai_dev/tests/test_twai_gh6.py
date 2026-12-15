@@ -104,6 +104,9 @@ def names(out, uid):
 # the scenes test the hunt group alone: no CS1 sweep, no CMD4 group, no GE3 guard rescue (they take the riders first)
 __import__("twai_cavsweep").CS1_ON = False
 CMDC.CMD4_ON = False
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0). The scenes test GH6's leash and keep ratios with the old need of 2.0 (with 1.5
+# GH2 would mass the riders on E1.1 in 3b and 3d); the new default is covered by test_twai_cmd4*.py and test_twai_gh2.py.
+CMDC.CMD4_GEN_R = 2.0
 __import__("twai_genguard").GE3_ON = False
 
 print("--- 1. switch, values, hooks")

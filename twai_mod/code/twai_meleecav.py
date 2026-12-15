@@ -22,11 +22,7 @@ MCAV1_ON = True          # MCAV1 (owner 29.11.): False = melee cavalry cycles as
 ROLES = ("melee_cav",)   # json roles that stay in the melee (owner 29.11.: melee_cav is not shock cavalry)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def stays(tac, u):

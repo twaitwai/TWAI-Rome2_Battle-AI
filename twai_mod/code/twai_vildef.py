@@ -40,6 +40,7 @@ existing rule (CLAUDE.md rule 12), each behind its own switch:
       for the general (H5: free cavalry or missiles near).
     Not lost: the ride ends after VIL4H_RIDE_S without contact or when the target fails the rule; he rides back.
 Memory tac._vil4h. Log prefix "VIL4h:". Never raises (old behaviour on an error). No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -92,16 +93,13 @@ def _VS():
     return sys.modules.get("twai_vilsquare") or __import__("twai_vilsquare")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def mem(tac):
@@ -130,7 +128,7 @@ def _live(foes):
 def _bound(tac, e, own):
     """e is in melee with a living own unit (VIL1's fight distance)."""
     cm = _cm()
-    return any(not u.get("routing") and _d(_p(u), _p(e)) < cm for u in own)
+    return any(not TRIP.rt(u, "T01-587", "twai_vildef._bound") and _d(_p(u), _p(e)) < cm for u in own)
 
 
 def box_drop(tac, free):
@@ -263,7 +261,7 @@ def lender(tac, st, foes, rmem, used, u, e, now):
         for v in own:
             vid = v["id"]
             x = by_e.get(hold.get(vid))
-            if x is None or vid == u["id"] or vid in busy or v.get("routing") or tac.is_general(v):
+            if x is None or vid == u["id"] or vid in busy or TRIP.rt(v, "T01-588", "twai_vildef.lender") or tac.is_general(v):
                 continue
             if now - lm["rest"].get(vid, -10 ** 9) < VIL4H_REST_S or R2._resting(tac, rmem, vid, now):
                 continue
@@ -450,7 +448,7 @@ def _side(tac, st, m, g, foes):
                                                                                            round(VIL4H_GEN_NEAR_M)))
         return lm["side"]
     cm = _cm()
-    own = [u for u in tac.own(st) if u["id"] != g["id"] and not u.get("routing")]
+    own = [u for u in tac.own(st) if u["id"] != g["id"] and not TRIP.rt(u, "T01-590", "twai_vildef._side")]
     h1 = getattr(tac, "h1", None)
     fight = [u for u in own if _d(_p(u), _p(g)) <= VIL4H_RALLY_M and any(_d(_p(e), _p(u)) < cm for e in live)
              and h1 is not None and (h1.level(u["id"]) or 0) >= VIL4H_RALLY_LEVEL]   # it may need his rally
@@ -545,7 +543,7 @@ def _pick(tac, st, g, foes, own, mode, ents, skip=None):
 def _hammer(tac, st, s, m, g, foes, now):
     """(d) The general's hammer group over a free street, or None (VIL4e's place)."""
     lm = mem(tac)
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-591", "twai_vildef._hammer")]
     mode = _mode(tac)
     ents = _VS().entries(tac, st, s, m)
     job = lm["gen"]

@@ -16,6 +16,9 @@ import numpy as np
 sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
+LND.LND1_EARLY_ON = False   # LND1 fix 13.12.: these checks pin the hand-over at the turn point and the bundle wait (early hand-over: test_twai_lnd1ea.py)
+LND.LND1_LAST_ON = False   # LND1 fix 13.12.: these checks pin the way C hand-over at the turn point (the last metre: test_twai_lnd1lm.py)
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402
 

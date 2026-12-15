@@ -51,21 +51,27 @@ VIL4D_KNOT_WAYS_ON = True   # VIL4d fix 09.12. (owner): a lurk knot is any stree
 VIL4D_KNOT_MIN_WAYS = 3     # least this many streets or links (ways to ride out); off: every node as before
 VIL4D_KNOT_FIRE_ON = True   # VIL4d fix 09.12. (owner): no lurk knot within the range of a known enemy missile unit
 VIL4D_KNOT_FIRE_PAD_M = 15.0   # chosen: margin on top of his range (he steps forward a little before he shoots)
+VIL4D_PR_ON = True          # VIL4d fix 13.12. (owner, player report "withdrew before the attack"): the whole army's STR1
+VIL4D_MASS_PR = 1.3         # power counts too: mass at this power ratio (own / his garrison, every unit) or more units
+VIL4D_WD_ON = False         # owner 13.12.: no withdraw mode (the army withdraws only through GU1); True: the 09.12. rule
+VIL4D_WEAK_ON = True        # VIL4d fix 14.12. (owner game test 20261214_005304): the mass gap ranking counts how strong the
+VIL4D_WEAK_M = 300.0        # holders of each gap are (melee by stats power, missile units at VIL4D_WEAK_MSL): all of his foot
+VIL4D_WEAK_MSL = 0.25       # on one gap costs this much way (guessed: about the north way 137 against the east way 278 m plus
+                            # the walk), a missile-held gap costs a quarter of that. Off: twai_streets.vil_hold_m as before.
+VIL4D_WEAK_RIDER_ON = True  # VIL4d fix 14.12.: the riders lurk at the weakest held gap of the plan, not the nearest other gap
 REASON = {"mass": "as many or more melee units: several gaps",
-          "attrition": "fewer melee units, better or equal quality: one gap, relief by turns",
+          "attrition": "fewer melee units (13.12.: and army power under VIL4D_MASS_PR): one gap, relief by turns",
           "withdraw": "fewer melee units, worse quality: the army withdraws (hopeless path)"}
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
 def _v():
     return _m("twai_village")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _say(s, tac, key, text):
@@ -114,11 +120,17 @@ def attack_mode(tac, st, s):
     nh, mh, _, qh = side(tac, V._garrison(st))
     hy = V.VIL4D_HYST
     kn = hy if cur == "mass" else (1.0 / hy if cur in ("attrition", "withdraw") else 1.0)
-    if no * kn >= nh:
+    pr = None
+    if VIL4D_PR_ON:   # VIL4d fix 13.12.: the power of the whole army (missiles and riders too) against his garrison
+        ph = sum(V._power(tac, e) for e in V._garrison(st))
+        pr = (sum(V._power(tac, u) for u in own) / ph) if ph > 0 else 99.0
+    if no * kn >= nh or (pr is not None and pr * kn >= VIL4D_MASS_PR):
         mode = "mass"
     else:
         kq = hy if cur == "attrition" else (1.0 / hy if cur == "withdraw" else 1.0)
-        mode = "attrition" if qo * kq >= qh or s.get("va_nowd") else "withdraw"
+        wd_ok = VIL4D_WD_ON or not VIL4D_PR_ON   # VIL4d fix 13.12.: no withdraw mode (GU1 decides a withdraw)
+        mode = "attrition" if qo * kq >= qh or s.get("va_nowd") or not wd_ok else "withdraw"
+    s["va_pr"] = pr
     s["cpm"], s["men"] = (qo / qh if qh else 1.0), (mo, mh)
     s["va_units"], s["va_q"] = (no, nh), (qo, qh)
     if mode != cur:
@@ -131,9 +143,9 @@ def attack_mode(tac, st, s):
             s["said"].discard("amode")
             if cur == "attrition":
                 s.pop("va", None)
-        tac.log("VIL4d: mode %s: melee units %d vs %d, quality %.2f vs %.2f (%s; men %d vs %d%s%s)" % (
-            mode, no, nh, qo, qh, REASON[mode], mo, mh, ", was %s" % cur if cur else "",
-            ", after the go" if s.get("go") else ""))
+        tac.log("VIL4d: mode %s: melee units %d vs %d, quality %.2f vs %.2f%s (%s; men %d vs %d%s%s)" % (
+            mode, no, nh, qo, qh, ", army power ratio %.2f" % pr if pr is not None else "", REASON[mode], mo, mh,
+            ", was %s" % cur if cur else "", ", after the go" if s.get("go") else ""))
     s["amode"] = mode
     return mode
 
@@ -147,6 +159,69 @@ def gap(tac, his, near, mc):
     def held(g):
         return sum(V._power(tac, e) for e in his if _d(V._pos(e), g["pt"]) <= V.VIL1_QUIET_M)
     return min(near, key=lambda g: (held(g), _d(g["pt"], mc), g["name"]))
+
+
+def holders(tac, his, g, near_m):
+    """VIL4d fix 14.12.: (melee power, missile power) of his known foot within near_m of gap g (the gap holders _prep_hold
+    uses): stats power (tac.power), split by the json role. Known units only (visible or last seen), never a hidden
+    position. Never raises: (0, 0)."""
+    try:
+        V = _v()
+        mel = msl = 0.0
+        for e in his:
+            if _d(V._pos(e), g["pt"]) <= near_m:
+                p = V._power(tac, e)
+                if melee(tac, e):
+                    mel += p
+                else:
+                    msl += p
+        return mel, msl
+    except Exception:  # noqa
+        return 0.0, 0.0
+
+
+def weak_share(tac, his, g, near_m):
+    """VIL4d fix 14.12.: the share of his foot's stats power that holds gap g, missile units counted VIL4D_WEAK_MSL. 0 when
+    he has no known foot (an unseen gap is not a weak gap, it just costs nothing extra, as before)."""
+    try:
+        V = _v()
+        tot = sum(V._power(tac, e) for e in his) or 0.0
+        if tot <= 0.0:
+            return 0.0
+        mel, msl = holders(tac, his, g, near_m)
+        return min(1.0, (mel + VIL4D_WEAK_MSL * msl) / tot)
+    except Exception:  # noqa
+        return 0.0
+
+
+def weak_cost(tac, s, his, g, near_m):
+    """VIL4d fix 14.12.: extra way (m) of gap g in the mass ranking: VIL4D_WEAK_M x the weak_share, scaled by the share of
+    his garrison men that is known (s["men"][1]; fewer known units, less trust in an empty gap). Replaces
+    twai_streets.vil_hold_m (60 m at most, it never beat a 141 m way difference). Also kept in s["va"]["hold"]."""
+    try:
+        sh = weak_share(tac, his, g, near_m)
+        known = sum((e.get("men") or 0) for e in his)
+        gar = (s.get("men") or (0, 0))[1] or 0
+        trust = min(1.0, known / float(gar)) if gar > 0 else 1.0
+        s.setdefault("va", {}).setdefault("hold", {})[g["name"]] = sh
+        t = tac.__dict__.setdefault("_vil_hold", {})   # read by twai_siegecav._wait_entry (the riders' wait gap)
+        t[g["name"]] = sh
+        return VIL4D_WEAK_M * sh * trust
+    except Exception:  # noqa
+        return 0.0
+
+
+def rider_gap(s, gs, others, main):
+    """VIL4d fix 14.12.: the gap the riders lurk at: the weakest held of the gaps that have an own foot group (gs: the
+    plan's gaps, the share kept by weak_cost, missile-held counts a quarter), so the foot opens it for them (SCV1); ties
+    and no data: the old pick (the nearest other gap, others[0]). Never raises."""
+    try:
+        h = (s.get("va") or {}).get("hold") or {}
+        if not VIL4D_WEAK_RIDER_ON or not h or not gs or max(h.get(g["name"], 0.0) for g in gs) <= 0.0:
+            return others[0] if others else main   # no holder known on a planned gap: nothing to prefer
+        return min(gs, key=lambda g: (round(h.get(g["name"], 0.0), 3), gs.index(g)))
+    except Exception:  # noqa
+        return others[0] if others else main
 
 
 def mode_text(mode, gap):
@@ -304,6 +379,8 @@ def withdraw_now(tac, st, s):
             return False
         if s.get("va_wd"):
             return True
+        if not _m("twai_giveup").contact_ok(tac, st):   # GU2 (owner 13.12.): never before the first contact + 120 s
+            return False
         no = "the bridge has no withdraw" if not tac.cap("withdraw") else (
             "the give-up profile says hold" if _m("twai_giveup").hold_profile(tac) else None)
         if no:
@@ -339,19 +416,12 @@ def withdraw(tac, st, s, foes, used):
             uid = u["id"]
             if uid in used:
                 continue
-            c = tac.contacts(u, foes)
-            if uid in tac.withdrawn or GU.general_flees(tac, u) or not c or (
-                    not tac.surrounded(u, c) and GU.melee_may_go(tac)):
-                if uid not in tac.withdrawn:
-                    tac.withdrawn.add(uid)
-                    tac.log("VIL4d: withdraw: %s leaves the battlefield%s" % (uid, " (in melee, not surrounded)" if c else ""))
-                out.append(tac.wd_group(st, u, foes, "VIL4d: village attack given up"))
-            else:
-                e = min(c, key=lambda f: _d(V._pos(f), V._pos(u)))
-                out.append({"name": "Last stand %s" % uid, "units": [uid], "task": "attack", "target": e["id"],
-                            "on_target_lost": "nearest"})
-                tac.notes[uid] = "VIL4d: last stand against %s (cannot get away)" % e["id"]
-            used.add(uid)
+            g = (GU.unit_group(   # P2b M1: the hopeless per-unit branch (wd_group with WF1's check, last stand)
+                tac, st, u, foes, used, tac.contacts(u, foes), "VIL4d: village attack given up",
+                lambda uid, u, c: "VIL4d: withdraw: %s leaves the battlefield%s" % (uid, " (in melee, not surrounded)" if c else ""),
+                lambda f: _d(V._pos(f), V._pos(u)), "VIL4d: last stand against %s (cannot get away)"))
+            if g is not None:   # None: a phalanx without contact stays (owner 12.12.)
+                out.append(g)
         return out
     except Exception as ex:  # noqa
         _say(s, tac, "wderr2", "VIL4d: withdraw error %s: %s (no group this tick)" % (type(ex).__name__, ex))

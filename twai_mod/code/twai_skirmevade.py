@@ -43,6 +43,8 @@ twai_disengage._run (evading). Imports twai_tactics and twai_cavcycle lazily. Ne
 SV2 (twai_skirmintent, IN.SV2_ON): contact tasks instead of the ordered charge (skirmish off, no evade on hammer legs),
 the hammer abort on enemy cavalry (evade record kind "abort", group "Escape SV2"), the S4 evade target and re-sprint.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -97,26 +99,18 @@ def _CC():
     return sys.modules.get("twai_cavcycle") or __import__("twai_cavcycle")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
+from twai_unitq import say_every as _say_every   # P2b B say
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _charge_speed(tac, e):
@@ -128,21 +122,12 @@ def _charge_speed(tac, e):
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_sv1")
-    if m is None:
-        m = tac.__dict__["_sv1"] = {"ev": {}, "charge": {}, "said": {}, "err": False}
-    return m
+    return _mem_get(tac, "_sv1", lambda: {"ev": {}, "charge": {}, "said": {}, "err": False})
 
 
 def _say(tac, key, text, every=30):
     """tac.log once per key and every `every` seconds."""
-    mem, now = _mem(tac), getattr(tac, "tick", 0) or 0
-    if now - mem["said"].get(key, -9999) >= every:
-        mem["said"][key] = now
-        try:
-            tac.log(text)
-        except Exception:  # noqa: BLE001
-            pass
+    _say_every(tac, _mem(tac), key, getattr(tac, "tick", 0) or 0, text, every, safe=True)
 
 
 def ordered_charge(tac, u, g):
@@ -240,7 +225,7 @@ def threat(tac, u, foes, now, keep=False):
     T, f = _T(), (SV1_KEEP_F if keep else 1.0)
     here, best = _p(u), None
     for e in foes or ():
-        if e.get("side") != "E" or e.get("routing") or (e.get("men") or 0) <= 0 or e.get("visible") is False \
+        if e.get("side") != "E" or TRIP.rt(e, "T01-489", "twai_skirmevade.threat") or (e.get("men") or 0) <= 0 or e.get("visible") is False \
                 or e.get("kind") == "ship":
             continue
         d = _d(here, _p(e))
@@ -279,17 +264,7 @@ def evade_point(tac, st, u, e, foes, g=None):
     return (to[0], to[1]), "away from %s" % e["id"]
 
 
-def _put(groups, uid, new):
-    """Takes uid out of its group (an empty group is dropped) and adds the new single unit group."""
-    for g in list(groups):
-        us = g.get("units") or []
-        if uid in us:
-            g["units"] = [x for x in us if x != uid]
-            if g.get("positions"):
-                g["positions"] = [p for p in g["positions"] if p.get("unit") != uid]
-            if not g["units"]:
-                groups.remove(g)
-    groups.append(new)
+from twai_unitq import put_group as _put
 
 
 def _group(uid, to, face, prefix=GROUP_PREFIX):

@@ -91,12 +91,10 @@ def _err(tac, ex):
         tac.log(LBL + "error %s: %s, old behaviour" % (type(ex).__name__, ex))
 
 
-def _power(tac, us):
-    return sum(float(tac.power(u)) for u in us)
+from twai_citycmd import _power   # P2b T16 M1
 
 
-def _alive(u):
-    return u is not None and u.get("men", 0) > 0 and not u.get("routing")
+from twai_unitq import alive_get0 as _alive
 
 
 def _ground_in(tac, u):

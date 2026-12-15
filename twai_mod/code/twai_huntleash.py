@@ -24,14 +24,16 @@ Runs in Tactician.step before CMD4, JG1 and GH5's mates (a GN2 end inside JG1's 
 Logs "GH6: A1.5 stops the hunt on E1.1 (without the general ratio 0.7)", "GH6: A1.5 keeps the hunt on E1.1 without the
 general (ratio 1.8)", once per change. Never raises ("GH6 error" once per battle, old rule). No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 GH6_ON = True        # owner rule: new switches on; False = no leash events, no re-check (the old behaviour)
 GH6_WITH_S = 3       # chosen by us: our general counts as "with" a target this long after his last group or job on it
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import say_capped as _say_capped   # P2b B say
 
 
 def _mem(tac, now=None):
@@ -44,22 +46,11 @@ def _mem(tac, now=None):
 
 
 def _say(tac, key, text):
-    s = _mem(tac)["said"]
-    if s.get(key) != text:
-        if len(s) > 80:
-            s.clear()
-        s[key] = text
-        tac.log(text)
+    _say_capped(tac, _mem(tac)["said"], key, text)
 
 
 def _err(tac, ex):
-    m = _mem(tac)
-    if not m["err"]:
-        m["err"] = True
-        try:
-            tac.log("GH6 error: %s: %s, old rule" % (type(ex).__name__, ex))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, _mem(tac), "GH6 error: %s: %s, old rule", ex)
 
 
 def _r(v):
@@ -93,7 +84,7 @@ def beyond(tac, st, g):
         GR = _mod("twai_genradius")
         if not GR.GN2_ON or not GR._field(tac):
             return False
-        h = GR.home(tac, st)
+        h = GR.home(tac, st, g)
         return GR._d(h, (g["x"], g["z"])) > GR.GN2_RADIUS_M + GR.GN2_SLACK_M
     except Exception as ex:  # noqa: BLE001
         _err(tac, ex)
@@ -101,7 +92,7 @@ def beyond(tac, st, g):
 
 
 def _general(tac, st):
-    return next((u for u in tac.own(st) if tac.is_general(u) and not u.get("routing")
+    return next((u for u in tac.own(st) if tac.is_general(u) and not TRIP.rt(u, "T01-266", "twai_huntleash._general")
                  and (u.get("men") or 0) > 0), None)
 
 
@@ -160,7 +151,7 @@ def _apply(tac, st, groups, foes):
             continue
         _say(tac, ("ev", t), "GH6: our general %s is held back from %s (GN2 %s): his hunt group re-checks without him"
              % (g["id"], t, hit[t]))
-        own = [u for u in tac.own(st) if u["id"] != g["id"] and not u.get("routing")]
+        own = [u for u in tac.own(st) if u["id"] != g["id"] and not TRIP.rt(u, "T01-268", "twai_huntleash._apply")]
         _jg1(tac, st, g, e, own, foes, now)
         _mates(tac, st, g, e, own, foes, now)
         _cmd4(tac, st, g, e, foes, now)

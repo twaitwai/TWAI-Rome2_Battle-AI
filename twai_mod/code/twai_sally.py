@@ -39,7 +39,8 @@ SL_COLLAPSE = 0.4          # ... routing at least this share: the city fight col
 SL_MELEE_M = 35.0          # a rider this near an enemy is in melee (no sortie)
 CAV_K = 2.0                # per-man value factor of cavalry (horse mass and charge)
 SPEAR_K = 2.0              # spear or pike foot against cavalry
-TIRED_K = 0.1              # strength lost per fatigue level
+TIRED_K = 0.1              # strength lost per fatigue level (old formula, SALLY_STR1_ON off)
+SALLY_STR1_ON = True       # B-T06-2 fix 12.12.: the sally strength is the STR1 strength (tac.power), not an own formula
 MISSILE_FOOT, MISSILES = ("missile_inf", "javelin_inf"), ("missile_inf", "javelin_inf", "missile_cav")
 LBL = "Sally: "
 dist, pos = STR.dist, STR.pos
@@ -54,17 +55,29 @@ def _mem(tac):
     return tac._sally
 
 
-def _alive(u):
-    return u is not None and u.get("men", 0) > 0 and not u.get("routing")
+from twai_unitq import alive_get0 as _alive
 
 
 speed = STR.Spread.speed
 is_cav = lambda tac, u: _sc().is_foe_cav(tac, u)   # noqa: E731
 
 
+def str1_on(tac):
+    """B-T06-2 fix 12.12. (owner rule STR1 07.12.: every ratio from men, fatigue, morale and stats): True when the
+    strength comes from tac.power (twai_strength.unit_value). Off, no power or a stub without it: the old formula."""
+    try:
+        SM = __import__("twai_strength")
+        return bool(SALLY_STR1_ON and SM.STR1_ON and SM.STR1_GLOBAL_ON and callable(getattr(tac, "power", None)))
+    except Exception:  # noqa
+        return False
+
+
 def value(tac, u, own=False):
-    """Combat strength: men x (melee attack + defence + charge / 2) x hp / 70 x (1 + armour / 100), cavalry x CAV_K;
-    own: x (1 - TIRED_K x fatigue level); enemy spear or pike (against cavalry) x SPEAR_K."""
+    """Combat strength: STR1 (tac.power: stats, men, DeI fatigue table, morale, rider share) with SALLY_STR1_ON; else
+    men x (melee attack + defence + charge / 2) x hp / 70 x (1 + armour / 100), cavalry x CAV_K, own x (1 - TIRED_K x
+    fatigue level). An enemy spear or pike (against cavalry) x SPEAR_K in both."""
+    if str1_on(tac):
+        return float(tac.power(u)) * (1.0 if own else (SPEAR_K if CA.is_spear(tac, u) else 1.0))
     d, fat = tac.db.get(u["type"]) or {}, getattr(tac, "fatigue", None)
     v = (d.get("melee_attack") or 8) + (d.get("melee_defence") or 8) + 0.5 * (d.get("charge") or 15)
     v *= u["men"] * (d.get("hp") or 70) / 70.0 * (1.0 + (d.get("armour") or 20) / 100.0) * (CAV_K if is_cav(tac, u) else 1.0)
@@ -226,6 +239,7 @@ def plan(tac, st, m):
             total = 2.0 * t_out + SL_KILL_S + 30.0 / max(ratio, 0.1)
             if ratio >= need and not (sd and prio == 0 and sd.sortie_veto(tac, st, t, [x[3] for x in team], False)):
                 break
+        _ku1(tac, st, team[0][3], t, ratio, ratio >= need, need, own)   # W2.1: KU1 shadow, log only
         if ratio < need:
             _say(tac, m, now, t["id"], "no sortie to %s: ratio %.1f (%.1f needed) with %s%s" % (
                 nm, ratio, need, ", ".join(x[1] for x in team),
@@ -238,6 +252,17 @@ def plan(tac, st, m):
             continue   # SD1 (owner 19.11. W1): out only on the W1a general hunt, measured with the real team
         launch(tac, st, m, t, words, gate, team, ratio, join, L)
         return
+
+
+def _ku1(tac, st, u, t, ratio, go, need, own):
+    """W2.1 KU1 shadow: the lead rider of the sortie team against its target with SL's own ratio, its ratio gate (the
+    SD1 veto and the time limit stay SL's) and its threshold. Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE == "shadow":
+            KU.shadow(tac, st, "SL", u, t, KU.kind_of(tac, st, u, t, False, own), ratio, go, need)
+    except Exception as e:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
 
 
 def launch(tac, st, m, t, words, gate, team, ratio, join, L):

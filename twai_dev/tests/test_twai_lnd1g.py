@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_exec as X  # noqa: E402
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402
 

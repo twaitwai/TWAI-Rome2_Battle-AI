@@ -546,13 +546,7 @@ class MoraleMem:
         return MOR1_WEIGHT * (100.0 - pct) + (1.0 - MOR1_WEIGHT) * est
 
 
-def _log(tac, text):
-    lg = getattr(tac, "log", None)
-    if callable(lg):
-        try:
-            lg(text)
-        except Exception:  # noqa
-            pass
+from twai_unitq import log_safe as _log
 
 
 def update(tac, st):

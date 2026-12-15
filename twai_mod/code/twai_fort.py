@@ -97,16 +97,13 @@ def _S():
     return VIL._S()
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _add(p, v, k=1.0):
-    return (p[0] + v[0] * k, p[1] + v[1] * k)
+from twai_unitq import add_scaled1 as _add
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
 def _sub(a, b):
@@ -216,11 +213,13 @@ class FortModel(VIL.VillageModel):
         return "\n".join(L)
 
 
-def fort_gaps(m):
+def fort_gaps(m, game=None, snap=None):
     """Openings between neighbouring wall pieces of the main lines (also at a corner), VIL1 gap fields plus lat,
     screen (metres out to the screen wall or None), ways (one point round each end of the screen, or one in front)
-    and side (the wall name)."""
+    and side (the wall name). game(u, v) turns frame numbers into a game point (default S.to_game) and snap(vector) cleans the
+    lateral vector (default none): twai_fort2 passes its fitted frame."""
     S = _S()
+    to_game = S.to_game if game is None else game
     step = m.step
     raw = []
     for sd in m.sides:
@@ -232,14 +231,14 @@ def fort_gaps(m):
             if b - a <= FORT1_GAP_K * step:
                 continue
             mid = (a + b) / 2.0
-            pt = S.to_game(mid, l["c"]) if l["horiz"] else S.to_game(l["c"], mid)
+            pt = to_game(mid, l["c"]) if l["horiz"] else to_game(l["c"], mid)
             out = sd["out"]
-            lat = (out[1], -out[0])
+            lat = (out[1], -out[0]) if snap is None else snap((out[1], -out[0]))
             screen, lats = None, []
             for sc in m.screens:
                 if sc["horiz"] != l["horiz"]:
                     continue
-                qs = [S.to_game(v, sc["c"]) if sc["horiz"] else S.to_game(sc["c"], v) for v in sc["vals"]]
+                qs = [to_game(v, sc["c"]) if sc["horiz"] else to_game(sc["c"], v) for v in sc["vals"]]
                 so = _dot(_sub(qs[0], pt), out)
                 sl = [_dot(_sub(q, pt), lat) for q in qs]
                 if so > 1.0 and min(sl) - step < (b - a) and max(sl) + step > -(b - a):

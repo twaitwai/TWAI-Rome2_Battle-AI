@@ -68,13 +68,10 @@ CAV_WIDTH_M = 30.0        # width when the state has none: cavalry (as the old p
 FOOT_WIDTH_M = 40.0       # ... foot and others (as twai_exec DEFAULT_WIDTH)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing(a, b):
-    """Bearing like the bridge (0 = +z, atan2(dx, dz)) from a to b."""
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
 def half_width(u):

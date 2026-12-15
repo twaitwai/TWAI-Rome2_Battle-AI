@@ -75,10 +75,10 @@ t = field_tac({"A1.1": "general", "A1.2": "line1", "A1.3": "line1", "A1.4": "mis
 G = un("A1.1", "Rom_General", 0, 700, 40, kind="cav")
 SUR = un("A1.2", "Rom_Principes", 0, 300, 100)          # enemies left and right
 ONE = un("A1.3", "Rom_Principes", 200, 300, 100)        # one enemy in front
-HAU = un("A1.4", HA, -300, 450, 60, kind="cav", ammo=300.0, rng=130)
+HAU = un("A1.4", HA, -300, 450, 60, kind="cav", ammo=300.0, rng=85)   # database range 85 m counts (owner 12.12.)
 FRE = un("A1.5", "Rom_Principes", 300, 500, 100)        # out of melee
 FO = [un("E1.1", "Rom_Hastati", -20, 300), un("E1.2", "Rom_Hastati", 20, 300), un("E1.3", "Rom_Hastati", 200, 320),
-      un("E1.4", "Rom_Hastati", -300, 360)]
+      un("E1.4", "Rom_Hastati", -300, 380)]
 
 
 def step(units, k, foes=FO):
@@ -99,7 +99,7 @@ check("the general flees", g["A1.1"]["task"] == "withdraw", g["A1.1"])
 print("--- 2. missile cavalry")
 h = g["A1.4"]
 check("an enemy in range: shoots at it with keep_range (fire mode), not a flight", h["task"] == "attack" and h["target"] == "E1.4"
-      and h.get("keep_range_m") == 104, h)
+      and h.get("keep_range_m") == 68, h)
 check("skirmish mode on, once", "o=A1.4,skirmish,1" in ex and "A1.4" not in t.withdrawn, ex)
 g2, ex2 = step([G, SUR, ONE, dict(HAU, x=-300, z=560), FRE], 101)
 check("next tick no second skirmish line", "o=A1.4,skirmish,1" not in ex2, ex2)
@@ -115,7 +115,7 @@ g5, _ = step([G, SUR, ONE, dict(HAU, ammo=0.0), FRE], 104)
 check("no ammunition: routs", g5["A1.4"]["task"] == "withdraw", g5["A1.4"])
 t.withdrawn.discard("A1.4")
 t.hcav = T.HCAV.HopelessCav()
-g6, _ = step([G, SUR, ONE, dict(HAU, x=-300, z=340), FRE], 105)
+g6, _ = step([G, SUR, ONE, dict(HAU, x=-300, z=360), FRE], 105)   # 20 m from E1.4
 check("in melee (not surrounded): routs", g6["A1.4"]["task"] == "withdraw", g6["A1.4"])
 t.withdrawn.discard("A1.4")
 t.hcav = T.HCAV.HopelessCav()

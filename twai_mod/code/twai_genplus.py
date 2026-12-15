@@ -4,6 +4,7 @@ hunt of a lone router > old H5, rescue, shadow, "behind the line". Ratio: F2._po
 the target against target and free helpers. (c) reach_lost and st["gn1_through"] (PA1: no detour round own units).
 (e) f5_leave: on spears or pikes SP2's 5 s win over F5's "no back turned". (f) the general on pikes only while pinned,
 one strike, else refused. H5: skip_id. Never raises. Lazy imports (import cycles with tactics, exec, support)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -11,6 +12,7 @@ import twai_genclaude as GC   # GW3
 import twai_huntchain as HC   # GH5
 import twai_genescape as GE   # GE1: worn general starts nothing, fresh pinned map for the pike rule
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 GN1_ON = True             # GN1 (owner 18.11.: new switches on): the general's extra jobs and the repairs round him
 GN1_DUEL_R = 1.2          # owner: (b) after the mate left, the general stays alone only at this ratio (start: FC)
@@ -68,7 +70,7 @@ def gang(tac, g, x, foes, own, extra=()):
     """Power ratio (F2._power: cost x men share, the same measure on both sides) of the general, the units in extra
     and own units in melee with x, against x and its free helpers (within GN1_MATE_M, not in melee). 1.0 = even."""
     _load()
-    hl = [f for f in foes if f["id"] != x["id"] and not f.get("routing") and _d(f, x) <= GN1_MATE_M
+    hl = [f for f in foes if f["id"] != x["id"] and not TRIP.rt(f, "T01-224", "twai_genplus.gang") and _d(f, x) <= GN1_MATE_M
           and not NR.touching(f, own)]
     team = [g] + [m for m in own if m["id"] != g["id"] and not m.get("routing")
                   and (m["id"] in extra or tac.contacts(m, [x]))]
@@ -78,9 +80,9 @@ def gang(tac, g, x, foes, own, extra=()):
 def _in_fire(tac, p, foes):
     """Point p inside the range of an enemy missile unit with ammunition (unknown ammunition counts as some)."""
     for e in foes:
-        if e.get("routing") or not (_T(tac).is_missile(tac.db.role_of(e)) or e.get("kind") == "ranged"):
+        if TRIP.rt(e, "T01-226", "twai_genplus._in_fire") or not (_T(tac).is_missile(tac.db.role_of(e)) or e.get("kind") == "ranged"):
             continue
-        rng = e.get("range") or ((tac.db.get(e["type"]) or {}).get("missile") or {}).get("range") or GN1_MISSILE_M
+        rng = db_range(tac.db, e) or e.get("range") or GN1_MISSILE_M
         if (e.get("ammo") is None or e["ammo"] > 0) and _d(e, p) < rng:
             return True
     return False
@@ -130,7 +132,7 @@ def _pick_cav(tac, st, g, foes, own):
 
 def _pick_duel(tac, st, g, foes, own):
     """(a): (enemy general, in melee with an own unit, ratio) when the general has the advantage, else None."""
-    e = next((x for x in foes if tac.is_general(x) and _alive(x) and not x.get("routing")), None)
+    e = next((x for x in foes if tac.is_general(x) and _alive(x) and not TRIP.rt(x, "T01-230", "twai_genplus._pick_duel")), None)
     if e is None or not _reach(tac, g, e):
         return None
     pinned = bool(tac.contacts(e, [m for m in own if m["id"] != g["id"] and not m.get("routing")]))   # in melee
@@ -158,9 +160,11 @@ def needed(tac, st, g, foes, own, now):
 def _pick_hunt(tac, st, g, foes, own, now):
     """(d): (router, gap to the fight) for the nearest lone router, or None."""
     T = _T(tac)
+    if not __import__("twai_pursuit2").chase_ok(tac, st):   # PU2 fix 14.12. (owner): no hunt of routers before the player is hopeless
+        return None
     if needed(tac, st, g, foes, own, now):
         return None
-    fight = [u for u in own if u["id"] != g["id"] and NR.touching(u, foes)] + [e for e in foes if not e.get("routing")]
+    fight = [u for u in own if u["id"] != g["id"] and NR.touching(u, foes)] + [e for e in foes if not TRIP.rt(e, "T01-232", "twai_genplus._pick_hunt")]
     prey = [e for e in VI.vis_units(tac, st) if e.get("side") == "E" and e.get("routing") and e.get("kind") != "ship"
             and _alive(e) and _d(e, g) <= GN1_HUNT_R_M]
     if getattr(T, "F3_ON", False) and getattr(T, "GNG", None) is not None:

@@ -50,12 +50,10 @@ BACKEND_FACTORY = None       # tests: callable(cmd) -> backend with start(), ask
 
 # ---------------------------------------------------------------- summary
 
-def _pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _pos
 
 
-def _dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dist
 
 
 def _cent(us):

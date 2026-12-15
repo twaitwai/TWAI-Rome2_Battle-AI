@@ -37,6 +37,7 @@ import os
 import re
 import struct
 import sys
+from twai_unitq import point_in_poly   # P2b T12 M1
 
 PACKS = ("tiles4_rome2.pack", "tiles4.pack")
 # Z13z6: names of the ai_hint polyline types (enum BMD_AI_HINT_TYPE, string table in empire.retail.dll, display names in
@@ -57,6 +58,63 @@ def to_game(x, y):
 def to_map(x, z):
     """Game coordinate (x, z) -> map point."""
     return (x + 1024.0) / 2.0, (1024.0 - z) / 2.0
+
+
+def xf_norm(xf):
+    """VIL1 fix 15.12. (rotated village maps): a battle transform (angle deg, ox, oz) rounded (0.1 deg, 0.1 m), the angle in
+    (-180, 180]; None for no transform or the identity."""
+    if not xf:
+        return None
+    a = round(float(xf[0]), 1) % 360.0
+    a = a - 360.0 if a > 180.0 else a
+    ox, oz = round(float(xf[1]), 1), round(float(xf[2]), 1)
+    if abs(a) < 0.05 and abs(ox) < 0.05 and abs(oz) < 0.05:
+        return None
+    return a, ox, oz
+
+
+def xf_game(xf, x, z):
+    """Game point (x, z) of the unturned map -> battle point of the map placed with xf: R(angle) (x, z) + (ox, oz)."""
+    a = math.radians(xf[0])
+    ca, sa = math.cos(a), math.sin(a)
+    return ca * x - sa * z + xf[1], sa * x + ca * z + xf[2]
+
+
+def turn_city(city, xf):
+    """VIL1 fix 15.12. (owner test 20261214_160005: the game placed barbarian_minor_port_b turned by 180 degrees): a copy of
+    the loaded City whose map coordinates are those of the battle when the tile lies turned by xf = (angle deg, ox, oz),
+    battle (x, z) = R(angle) to_game(map) + (ox, oz). Buildings (and their direction), house blocks, cliffs, go outlines,
+    capture points, deployment zones and hint polylines are turned, so every reader of city data (the village model with
+    its gaps, plaza, houses and zones, LND1's beach lines, VIL2g's heights, the hint map tool) sees the battle geometry
+    through the plain to_game / to_map. The city itself stays unchanged. The radar picture is not turned (minor maps have
+    none): water_grid refuses a turned city."""
+    import copy
+    xf = xf_norm(xf)
+    c = copy.copy(city)
+    c.xf = xf
+    if xf is None:
+        return c
+
+    def f(x, y):
+        return to_map(*xf_game(xf, *to_game(x, y)))
+
+    def poly(p):
+        return [f(x, y) for x, y in p]
+
+    c.buildings = []
+    for b in getattr(city, "buildings", None) or []:
+        nb = dict(b)
+        nb["x"], nb["y"] = f(b["x"], b["y"])
+        if "dir" in b:
+            nb["dir"] = b["dir"] - xf[0]   # map picture angle (y down): the game angle is -dir
+        c.buildings.append(nb)
+    for k in ("blocks", "cliffs", "go"):
+        setattr(c, k, [poly(p) for p in getattr(city, k, None) or []])
+    c.capture = [dict(p, x=f(p["x"], p["y"])[0], y=f(p["x"], p["y"])[1]) for p in getattr(city, "capture", None) or []]
+    c.deploy = {al: [poly(q) for q in qs] for al, qs in (getattr(city, "deploy", None) or {}).items()}
+    c.hints = {fn: (nm, [[poly(pl) for pl in grp] for grp in out], types)
+               for fn, (nm, out, types) in (getattr(city, "hints", None) or {}).items()}
+    return c
 
 import struct
 
@@ -169,17 +227,6 @@ class ESF:
             size, o = cauleb(b, o)
             return ("array", t, b[o:o+size]), o+size
         raise ValueError("unknown type %02x at %d" % (t, o-1))
-
-def _hdr(b):
-    # two UTF-16 names with lengths; return offset after second name + its 12 byte tail
-    o = 0; names = []
-    for _ in range(2):
-        n = struct.unpack_from("<H", b, o)[0]; o += 2
-        names.append(b[o:o+2*n].decode("utf-16-le")); o += 2*n
-        if len(names) == 1:
-            o += 12 + 4 + 4 + 4 + 16  # see dump: zeros, id, 1,1, zeros
-            o -= 0
-    return names, o
 
 def _bytes(path):
     """HINT1: the parsers take a file path or the file bytes (field tiles are read from the game packs)."""
@@ -327,6 +374,8 @@ def water_grid(city, cell=2.0):
     (walk_grid's water; LND1 fix 08.12. (12) routes the ships over it)."""
     import numpy as np
     from PIL import Image, ImageFilter
+    if getattr(city, "xf", None):   # VIL1 fix 15.12.: the radar picture is not turned with the map (minor maps have none)
+        raise ValueError("no radar water for a turned map")
     n = int(round(1024 / cell))
     a = np.asarray(Image.open(city.file("loading_screen_radar.jpg")).convert("RGB").resize((n, n)), dtype=int)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
@@ -768,16 +817,7 @@ class CityModel:
             s -= L
         return tuple(line[-1])
 
-    @staticmethod
-    def _pip(x, z, poly):
-        ins = False
-        n = len(poly)
-        for k in range(n):
-            x1, z1 = poly[k]
-            x2, z2 = poly[(k + 1) % n]
-            if (z1 > z) != (z2 > z) and x < (x2 - x1) * (z - z1) / ((z2 - z1) or 1e-9) + x1:
-                ins = not ins
-        return ins
+    _pip = staticmethod(point_in_poly)   # P2b T12 M1
 
     def node_at(self, x, z, near_m=0.0):
         """Z13z7: id of the street-graph node whose outline holds (x, z) (the smallest one), else the nearest node centre

@@ -33,8 +33,7 @@ SB2_STEPS_MAX = 20000    # search steps per entry knot (safety)
 SB2_FB_SQUARE_M = 25.0   # a fall back line at least this far from the square (as fallback_line)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _k(e):
@@ -45,8 +44,7 @@ def _w(e):
     return e["width"] if e.get("width") is not None else SB2_NO_WIDTH_M
 
 
-def _ang(a, b):
-    return abs((a - b + 180.0) % 360.0 - 180.0)
+from twai_unitq import ang_diff as _ang
 
 
 def _adj(c):

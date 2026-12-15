@@ -57,8 +57,7 @@ PKW2C_FLOOR_K = 0.5       # brief 06.12.: never below this x the db phalanx walk
 PKW2C_LOG_DV = 0.15       # m/s: a march speed change of at least this is logged ("PKW2c:")
 
 
-def _mod(name):
-    return __import__(name)
+from twai_unitq import mod_import as _mod
 
 
 def _mem(tac, now):

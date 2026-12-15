@@ -113,6 +113,9 @@ def has(lg, s):
 
 OLD = (C4.CMD4_ON, C4.CMD4B_ON, CS.CMD4C_ON)
 C4.CMD4_ON = C4.CMD4B_ON = True
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0). This test checks the stay in melee with the ratio bands of the game scene (the
+# keep value 1.7, checks 12 and 14 fall back under it), so it runs with the old need of 2.0; check 21 names the default.
+GEN_DEFAULT, C4.CMD4_GEN_R = C4.CMD4_GEN_R, 2.0
 
 print("--- 1. the scene: the general helps A1.5 in melee, far from his place")
 st0 = scene(500)
@@ -248,9 +251,10 @@ check("20b full step, A1.5 bleeds to 45 men (ratio between 1.7 and 2.0, no CMD4b
       and not has(lgb, "cavalry group falls back") and not has(lgb, "(CMD4 group fall)") and not has(lgb, "CMD4c error"),
       ([x for x in lgb if x.startswith(("CMD4", "CMD8", "GN2", "SU1", "GE", "GN1"))], [o.get("name") for o in outb],
        tb._cmd4.get("r")))
-check("21 defaults: CMD4C_ON on, CMD4C_HELP_M 80 m, CMD4 thresholds unchanged",
-      OLD == (True, True, True) and CS.CMD4C_HELP_M == 80.0 and C4.CMD4_GEN_R == 2.0 and C4.CMD4_KEEP_D == 0.3, OLD)
+check("21 defaults: CMD4C_ON on, CMD4C_HELP_M 80 m, CMD4 thresholds unchanged (CMD4_GEN_R 1.5, owner 15.12.)",
+      OLD == (True, True, True) and CS.CMD4C_HELP_M == 80.0 and GEN_DEFAULT == 1.5 and C4.CMD4_KEEP_D == 0.3, OLD)
 
 C4.CMD4_ON, C4.CMD4B_ON, CS.CMD4C_ON = OLD
+C4.CMD4_GEN_R = GEN_DEFAULT
 print("CMD4c: %d checks, %d fails" % (count[0], len(fails)))
 raise SystemExit(len(fails))

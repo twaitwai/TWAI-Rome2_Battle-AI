@@ -38,6 +38,7 @@ the braced unit (same lateral; a halt when already there). A free member (no ene
 moves included. All ends when the brace record ends. Logs "BR1b: A1.4 halts beside the braced A1.3", "BR1b: A1.5 held
 to 15 m ahead of the braced A1.3". Hook: twai_spearwait._apply (end).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -63,24 +64,20 @@ REFORM = "steady_retreat"
 PHALANX = ("dylans_test_2", "form_hoplite_phalanx", "form_pike_wall", "form_pike_phalanx")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _SW():
     return _mod("twai_spearwait")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing(a, b):
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
 def _signed(a, b):
@@ -88,11 +85,7 @@ def _signed(a, b):
     return (b - a + 180.0) % 360.0 - 180.0
 
 
-def _say(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import log as _say
 
 
 # ---------------------------------------------------------------- definitions
@@ -153,7 +146,7 @@ def threat(tac, m, u, foes, now):
     SW = _SW()
     here, best, b = _p(u), None, u.get("bearing")
     for e in foes:
-        if e.get("routing") or (e.get("men") or 0) <= 0 or e.get("visible") is False:
+        if TRIP.rt(e, "T01-027", "twai_bracecharge.threat") or (e.get("men") or 0) <= 0 or e.get("visible") is False:
             continue
         k = label(tac, e)
         if k is None or not SW.free(m, e, u["id"]):
@@ -353,7 +346,7 @@ def _block(tac, st, groups, foes, m):
     dep = lambda p: p[0] * fwd[0] + p[1] * fwd[1]   # noqa: E731
     sid = lambda p: p[0] * lat[0] + p[1] * lat[1]   # noqa: E731
     hw = _mod("twai_patharound").half_width
-    live = [e for e in foes if not e.get("routing")]
+    live = [e for e in foes if not TRIP.rt(e, "T01-030", "twai_bracecharge._block")]
     braced = {u["id"] for u in brace}
     halt, cap = {}, {}
     for b in brace:
@@ -406,8 +399,7 @@ def _block(tac, st, groups, foes, m):
     mem["held"] = held | {k for k in mem["held"] if k[1] in braced}
 
 
-def _group(groups, uid):
-    return next((x for x in groups if uid in (x.get("units") or ())), None)
+from twai_unitq import group_with as _group   # P2b T15 M4
 
 
 def _ahead(u, fwd):

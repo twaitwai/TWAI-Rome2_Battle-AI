@@ -29,12 +29,10 @@ ROLES = ("shock_cav", "melee_cav", "general")   # as the old wedge branch in Tac
 CYCLE_GROUPS = ("F5 out", "SP2 wait")            # group names of a running cycle that are moves, not attacks
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac):
@@ -67,11 +65,7 @@ def attack_of(tac, st, u, g):
     return False, None, ""
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:
-        pass
+from twai_unitq import log as _log
 
 
 def owns(tac, st, u, g, on, key, foes):

@@ -48,16 +48,14 @@ FD2_WIDTH_M = 32.0         # teleport width at most (the forest ring of the wait
 
 # ---------------------------------------------------------------- helpers
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _err(tac, e):
@@ -67,18 +65,12 @@ def _err(tac, e):
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_fd2")
-    if m is None:
-        m = tac.__dict__["_fd2"] = {"home": {}, "sent": {}, "team": None, "plans": 0, "next": 0, "said": set(),
-                                    "plan_id": None, "handed": False, "forest": {}, "last": None, "bad": set(),
-                                    "off": False, "ever": set(), "droles": None}
-    return m
+    return _mem_get(tac, "_fd2", lambda: {"home": {}, "sent": {}, "team": None, "plans": 0, "next": 0, "said": set(),
+                                          "plan_id": None, "handed": False, "forest": {}, "last": None, "bad": set(),
+                                          "off": False, "ever": set(), "droles": None})
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def _his(tac, st):

@@ -46,27 +46,16 @@ def _mt():
     return __import__("twai_missiletarget")   # MTP1: his general a little in the fallback pick
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
 
 
-def _role(u, st):
-    db = (st or {}).get("pj2_db")   # the tactician's unit data (twai_pilanow.mark), None when unknown
-    try:
-        return db.role_of(u) if db is not None else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role_pj2 as _role
 
 
 def _foe_ok(e):

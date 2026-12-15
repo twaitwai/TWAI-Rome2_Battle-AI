@@ -53,6 +53,7 @@ CS1d (scene runner IV3 scene 1, switch CS1D_ON): a non-general rider whose group
 60), so CS1 takes the rider back only after SU1's group is gone. Before, CS1 took A1.8 from its SU1 relief whenever it
 was out of contact with its hunted rider and skipped it on contact (CH._touch), a hunt / relief flip every 1 to 2 s.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import sys
 
@@ -63,6 +64,7 @@ import twai_linekeep as LK
 import twai_spearring as SR   # SR1: riders keep away from enemy spears (SR.SR1_ON)
 import twai_cavexit as CX   # CX1: the ride-ahead point out of his riders' and spears' reach (CX.CX1_ON)
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
+import twai_genhome as GH   # GE4 fix 14.12.: the cover point of each general (his own line or gap group)
 import twai_ridehold as CPP   # CPP1: CS1 proof for ARB7b, no ride ahead on an old spot, wing hysteresis, GEN3 guard
 
 CS1_ON = True                # owner 22.11.: new switches on; False = the engine exactly as before
@@ -99,16 +101,13 @@ GEN_KEEP = ("General", "Guard general", "Escape")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac, now):
@@ -123,10 +122,7 @@ def _say(tac, m, uid, key, text):
     if m["u"].get(uid) == key:
         return
     m["u"][uid] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def want(r0, r1):
@@ -136,6 +132,25 @@ def want(r0, r1):
     if r1 >= CS1_WITH_GEN_R:
         return "B"
     return None
+
+
+def _ku1(tac, st, ctx, mode, r0, r1):
+    """W2.1 KU1 shadow: one representative pair (first own non-general rider, nearest free enemy rider) with the ratio
+    the sweep decided on (mode B: with the general, else without him) and its answer (sweep on). Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE != "shadow":
+            return
+        us = [u for u in ctx.own if CH.rider(tac, u) and not CH._general(tac, u)]
+        if not us or not ctx.free:
+            return
+        u = us[0]
+        e = min(ctx.free, key=lambda f: _d(_p(f), _p(u)))
+        b = mode == "B"
+        KU.shadow(tac, st, "CS1", u, e, KU.kind_of(tac, st, u, e, False, ctx.own), r1 if b else r0, mode is not None,
+                  CS1_WITH_GEN_R if b else CS1_SOLO_R)
+    except Exception as ex:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
 
 
 def _txt(mode, r0, r1):
@@ -391,6 +406,7 @@ def _apply(tac, st, groups, m, now):
     if CS1B_ON:
         _b_brk(tac, m, now)
     mode, r0, r1, started = _state(tac, st, m, now, bool(ctx.free), left)
+    _ku1(tac, st, ctx, mode, r0, r1)   # W2.1: KU1 shadow, log only
     if mode is None:
         return
     if CS1B_ON:
@@ -431,6 +447,8 @@ def _apply(tac, st, groups, m, now):
                 continue
             if not gen and CMDH.refuse(tac, st, u, "CS1"):   # CMD5a: the loan book
                 continue
+            if not gen and _mod("twai_wingpic").cover(tac, st, u):   # REPLY1 fix 15.12.: a rider of a "cover" wing
+                continue   # (outnumbered there) is no hunter
             ok, why = SR.hunter_ok(tac, st, u, now)   # SR1: wavering, under half its men, no ammunition, recovers
             if not ok:
                 gen_txt = ("; general %s stays (%s)" % (uid, why)) if gen else gen_txt
@@ -645,6 +663,7 @@ def _cover(ctx, m, u, g):
                 "run": True, "on_target_lost": "halt"}
     c = _centre(ctx)
     to = (c[0] - ctx.fwd[0] * CH.CH1_WAIT_M, c[1] - ctx.fwd[1] * CH.CH1_WAIT_M)
+    to = (GH.point(ctx.tac, ctx.st, u) if GH.GE4_MULTI_ON else None) or to   # GE4 fix 14.12.: behind his own group
     _say(ctx.tac, m, u["id"], ("cover",), "CS1: general %s covers %d m behind the line centre" % (
         u["id"], CH.CH1_WAIT_M))
     return _move(PREFIX + "cover " + u["id"], u, to, (to[0] + ctx.fwd[0] * 100.0, to[1] + ctx.fwd[1] * 100.0))

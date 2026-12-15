@@ -39,41 +39,30 @@ SLOT = "Line 1 OS1 %s"
 HOLD = "OS1 holds %s"
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _unit(v):
-    n = math.hypot(v[0], v[1])
-    return (v[0] / n, v[1] / n) if n > 1e-6 else None
+from twai_unitq import unit_vec as _unit
 
 
 def _ang(a, b):
     return _m("twai_tactics").angle_between(a, b)
 
 
-def _median(v):
-    v = sorted(v)
-    n = len(v)
-    return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
+from twai_lineintact import _median   # P2b T15 M9
+from twai_unitq import say_every as _say_every   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_os1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_os1"] = {"said": {}, "tick": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_os1", now, lambda: {"said": {}, "tick": None})
 
 
 def _say(tac, m, key, now, text):
-    if m["said"].get(key) is None or now - m["said"][key] >= OS1_SAY_S:
-        m["said"][key] = now
-        tac.log(text)
+    _say_every(tac, m, key, now, text, OS1_SAY_S)
 
 
 def holder_losing(tac, h, foes, now):
@@ -111,13 +100,7 @@ def _pick(c, e, u, first, taken):
     return None
 
 
-def _block(tac, st):
-    out = set(st.get("lh1_line") or ())
-    try:
-        out |= set(_m("twai_pikewall").block_ids(tac, st))
-    except Exception:  # noqa
-        pass
-    return out
+from twai_unitq import closed_line_members as _block
 
 
 def _slot_group(tac, st, u, members):

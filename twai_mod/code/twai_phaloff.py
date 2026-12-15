@@ -37,6 +37,7 @@ until it is more than PH5B_OFF_M away again. A holder (need at most FORM_MOVE_M)
 PH5 siege gate (villages count as sieges there); field battles and walled cities never reach it. One "PH5b:" log line
 per unit and change. State tac._ph5b. Switch PH5B_ON (False: as before).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 PH5_ON = True
@@ -74,11 +75,7 @@ def _mem(tac):
     return m
 
 
-def _role(tac, e):
-    try:
-        return tac.db.role_of(e)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role   # P2b T07 s8
 
 
 def light(tac, e):
@@ -130,7 +127,7 @@ def _rule(tac, u, g, foes, st):
         a = ang(e)
         return a is None or a <= T.FORM_FRONT_DEG
 
-    live = sorted((e for e in foes if not e.get("routing") and (e.get("men") or 0) > 0 and PH._alt_ok(u, e)),
+    live = sorted((e for e in foes if not TRIP.rt(e, "T01-362", "twai_phaloff._rule") and (e.get("men") or 0) > 0 and PH._alt_ok(u, e)),
                   key=lambda e: (d(e), e["id"]))
     contact = [e for e in live if d(e) < T.CONTACT]
     if contact:   # rule 4, the only one in melee
@@ -189,7 +186,7 @@ def threat(tac, u, foes):
     T, PH = _T(), _PH()
     here = T.pos(u)
     for e in foes:
-        if e.get("routing") or (e.get("men") or 0) <= 0 or not PH._alt_ok(u, e):
+        if TRIP.rt(e, "T01-363", "twai_phaloff.threat") or (e.get("men") or 0) <= 0 or not PH._alt_ok(u, e):
             continue
         dd = T.dist(T.pos(e), here)
         if dd < T.CONTACT or (dd <= PH5_MISSILE_GUARD_M and not shooter(tac, e)):
@@ -212,7 +209,7 @@ def adjust(tac, S, u, g, foes, st, wish, why):
 
 
 def _adjust(tac, S, u, g, foes, st, wish, why):
-    if (st.get("phase") == "deploy" or u.get("routing") or u["id"] in (getattr(tac, "hands_off", None) or ())
+    if (st.get("phase") == "deploy" or TRIP.rt(u, "T01-364", "twai_phaloff._adjust") or u["id"] in (getattr(tac, "hands_off", None) or ())
             or (getattr(tac, "battle", None) or {}).get("kind") == "naval" or S.belief.get(u["id"]) == "unknown"):
         return wish, why
     if PH5B_ON and wish != "off":
@@ -313,7 +310,7 @@ def _vil_dist(tac, c, u, g, foes, st):
     """(metres, enemy id, by street) to the attack target or the nearest enemy (the smaller), or None (no enemy)."""
     T = _T()
     here = T.pos(u)
-    live = [e for e in foes if not e.get("routing") and (e.get("men") or 0) > 0]
+    live = [e for e in foes if not TRIP.rt(e, "T01-365", "twai_phaloff._vil_dist") and (e.get("men") or 0) > 0]
     cand = sorted(live, key=lambda e: (T.dist(T.pos(e), here), e["id"]))[:PH5B_NEAREST]
     tgt = (st.get("by_id") or {}).get((g or {}).get("target") or "")
     if tgt is not None and tgt in live and tgt not in cand:
@@ -339,7 +336,7 @@ def _village(tac, S, u, g, foes, st, wish, why):
         if m["said"].get(uid) != key:
             m["said"][uid] = key
             tac.log("PH5b: %s %s" % (uid, text))
-    if any(T.dist(T.pos(e), here) < T.CONTACT for e in foes if not e.get("routing") and PH._alt_ok(u, e)):
+    if any(T.dist(T.pos(e), here) < T.CONTACT for e in foes if not TRIP.rt(e, "T01-366", "twai_phaloff._village") and PH._alt_ok(u, e)):
         m["armed"][uid] = True
         return None
     r = _vil_dist(tac, c, u, g, foes, st)

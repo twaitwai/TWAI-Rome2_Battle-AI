@@ -23,6 +23,7 @@ Switch CYC1_ON (False: today's out points, no resend, GEN3 rest counted from the
 Never raises: on an error the callers get None (the old rule).
 """
 import math
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 CYC1_ON = True
 CYC1_OUT_M = 80.0         # guessed: F5_OUT_M, also for the general
@@ -35,14 +36,10 @@ CYC1_FRONT_DEG = 45.0     # guessed: a charge within this of head-on into the ta
 
 
 def _mem(tac):
-    m = tac.__dict__.get("cyc1")
-    if m is None:
-        m = tac.__dict__["cyc1"] = {"a": {}}
-    return m
+    return _mem_get(tac, "cyc1", lambda: {"a": {}})
 
 
-def _xy(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _xy
 
 
 def approach(tac, uid, here, now):

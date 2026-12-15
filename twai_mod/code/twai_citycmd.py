@@ -31,6 +31,7 @@ the quiet ones; enemies at or through a gap, the street fronts of those deeper i
 gap sector are the holders on its way to the square (twai_vilcity.cover) and those near it; a gap with enemies and no
 holder on its way is a rear threat ("rear yes"). Goals: "hold the ring" (no enemy at the village), "cover the rear",
 "hold the square" (VIL4e holds the square's street entries), "hold the blockades"; never "the walls"."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import importlib
 import sys
 
@@ -79,7 +80,7 @@ def _power(tac, us):
 
 def _ground_in(tac, u):
     c = tac.city
-    return u.get("men", 0) > 0 and not u.get("routing") and c.is_inside(u["x"], u["z"]) is True \
+    return u.get("men", 0) > 0 and not TRIP.rt(u, "T01-062", "twai_citycmd._ground_in") and c.is_inside(u["x"], u["z"]) is True \
         and tac.elevated(u) is not True
 
 

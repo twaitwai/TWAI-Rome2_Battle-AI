@@ -32,8 +32,7 @@ def _DG():
     return sys.modules.get("twai_disengage") or __import__("twai_disengage")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _place(o):

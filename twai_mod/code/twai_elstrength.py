@@ -35,8 +35,7 @@ BAD = ("never",) + LOSE
 GRADES = ("wins clearly", "wins", "even", "loses", "loses clearly", "never")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def score(tac, a, e):

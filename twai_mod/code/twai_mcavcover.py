@@ -30,12 +30,15 @@ Log lines (once per change): "MC1: A1.4 covers missile cavalry A1.5 against E1.6
 "MC1: A1.5 stays within 60 m of the line: no cover against E1.6", "MC1: A1.5 in a fire attack: no cover against
 E1.1, skirmish mode evades", "MC1: cover A1.4 over (...)". Never raises.
 """
+from twai_unitq import first_group_of   # P2b T15 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
 import twai_arbclaim as AC
 import twai_cavhold as CH  # CH1: the cover attack asks CH1 (cavalry outnumbered)
 import twai_cmdhelp as CMDH   # CMD5a: a unit on another writer's loan is no cover
+import twai_linekeep as LK   # P2b T15 M3
 import twai_cavrisk as CR     # CAV2: the cover attacks only at the CMD4 value, ends with the rider's job
 from twai_arbiter import owner_of
 
@@ -67,30 +70,21 @@ def _SV():
     return sys.modules.get("twai_skirmevade") or __import__("twai_skirmevade")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_mc1")
-    if m is None:
-        m = tac.__dict__["_mc1"] = {"cov": {}, "pull": set(), "err": False}
-    return m
+    return _mem_get(tac, "_mc1", lambda: {"cov": {}, "pull": set(), "err": False})
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def speed(tac, u):
@@ -103,8 +97,7 @@ def speed(tac, u):
         return None
 
 
-def _gname(g):
-    return str((g or {}).get("name") or "")
+from twai_unitq import group_name as _gname
 
 
 def _cls(g):
@@ -126,12 +119,7 @@ def _in_melee(u, units, side):
                and _d(_p(u), _p(x)) <= C for x in units)
 
 
-def _spent(u):
-    """True when the ammunition is known and spent: the rider is melee cavalry then (karte missile.4, SV2 C9)."""
-    try:
-        return u.get("ammo") is not None and float(u["ammo"]) <= 0
-    except (TypeError, ValueError):
-        return False
+from twai_unitq import ammo_spent as _spent
 
 
 def line_front(tac, st, own, fwd):
@@ -174,7 +162,7 @@ def dangers(tac, u, foes, own_units):
     first."""
     T, mine, out = _T(), speed(tac, u), []
     for e in foes or ():
-        if e.get("side") != "E" or e.get("routing") or (e.get("men") or 0) <= 0 or e.get("visible") is False:
+        if e.get("side") != "E" or TRIP.rt(e, "T01-323", "twai_mcavcover.dangers") or (e.get("men") or 0) <= 0 or e.get("visible") is False:
             continue
         if not (T.is_cav(_role(tac, e)) or e.get("kind") == "cav"):
             continue
@@ -204,17 +192,7 @@ def _move(name, uid, to, face, run):
 
 def _put(groups, uid, new):
     """Moves uid out of its groups (copies, empty ones dropped) into the new group (no claim)."""
-    for i in range(len(groups) - 1, -1, -1):
-        g = groups[i]
-        if uid not in (g.get("units") or []):
-            continue
-        ng = dict(g, units=[x for x in g["units"] if x != uid])
-        if g.get("positions"):
-            ng["positions"] = [p for p in g["positions"] if p.get("unit") != uid]
-        if ng["units"]:
-            groups[i] = ng
-        else:
-            del groups[i]
+    LK.take_out(groups, uid)   # P2b T15 M3: the same loop
     groups.append(new)
 
 
@@ -280,7 +258,7 @@ def contact(tac, st, u, g):
 
 def _candidate(tac, st, u, g, busy, all_units, now):
     uid = u["id"]
-    if uid in busy or u.get("kind") != "cav" or u.get("routing") or (u.get("men") or 0) <= 0:
+    if uid in busy or u.get("kind") != "cav" or TRIP.rt(u, "T01-324", "twai_mcavcover._candidate") or (u.get("men") or 0) <= 0:
         return False
     if tac.is_general(u) or _role(tac, u) not in COVER_ROLES:
         return False
@@ -323,10 +301,7 @@ def _apply(tac, st, groups, foes):
     if front is None:
         return _end_all(tac, mem, "no own line")
     units = st.get("units") or []
-    gof = {}
-    for g in groups:
-        for x in g.get("units") or []:
-            gof.setdefault(x, g)
+    gof = first_group_of(groups)   # P2b T15 M1
     riders = []
     for uid in sorted(own):
         u = own[uid]

@@ -47,21 +47,16 @@ SIDE = {-1: "left", 1: "right"}
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd9berr"):
-            tac.__dict__["_cmd9berr"] = True
-            tac.log("CMD9b error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd9berr", "CMD9b error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -77,9 +72,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD9B_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD9b: " + text)
+    _say_every(tac, m, key, now, "CMD9b: " + text, CMD9B_SAY_S)
 
 
 # ---------------------------------------------------------------- decision (once per tick)

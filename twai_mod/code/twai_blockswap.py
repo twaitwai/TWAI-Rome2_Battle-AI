@@ -40,16 +40,12 @@ SWAP = "Line 1 BO2 swap %s"
 SHIFT = "Line 1 BO2 to slots"
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_bo2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_bo2"] = {"tick": None, "swap": None, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_bo2", now, lambda: {"tick": None, "swap": None, "said": {}})
 
 
 def _frame(tac):

@@ -38,12 +38,10 @@ RGL1_REST_S = 30          # TWAI guess: a returned holder lends no more for this
 LBL = "RGL1: "
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def mem(tac):

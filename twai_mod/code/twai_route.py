@@ -40,12 +40,10 @@ RT_VIA_NEAR_M = 120.0     # Claude's "via" point belongs to the street knot with
 RT_VIA_MAX = 8
 
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 def _line_pts(line, step):

@@ -65,6 +65,8 @@ A1.z)", "VIS1e: general strike (A1.x) takes hidden shooter E1.y", "VIS1e: A1.x s
 Hook: Tactician.step right before SF.apply (after the last group writer). Works where VIS1d works (RK.active: VIS1D_ON,
 VIS1C_ON, VIS1_ON, field path). No import of twai_tactics. Never raises.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+from twai_unitq import first_group_of   # P2b T15 M1
 import math
 import sys
 
@@ -105,23 +107,17 @@ def _T():
     return sys.modules.get("twai_tactics")
 
 
-def _now(st):
-    try:
-        return int(st.get("tick") or 0)
-    except (TypeError, ValueError):
-        return 0
+from twai_unitq import now_tick as _now
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"]))
+from twai_unitq import dist_xz_float as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _fresh(now):
@@ -141,20 +137,11 @@ def _say(tac, m, key, now, text):
     if last is not None and now - last < VIS1E_LOG_S:
         return
     m["said"][key] = now
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _err(tac, e):
-    try:
-        m = tac.__dict__.setdefault("_vis1e", _fresh(0))
-        if not m.get("err"):
-            m["err"] = True
-            tac.log("VIS1e error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, tac.__dict__.setdefault("_vis1e", _fresh(0)), "VIS1e error: %s: %s", e)
 
 
 def active(tac):
@@ -427,10 +414,7 @@ def _apply(tac, st, groups, foes):
     fid = {e["id"]: e for e in foes}
     vis = [e for e in foes if e.get("visible") is not False]
     own = tac.own(st)
-    gm = {}
-    for g in groups:
-        for x in g.get("units") or ():
-            gm.setdefault(x, g)
+    gm = first_group_of(groups)   # P2b T15 M1
     T = _T()
     max_gen = int(getattr(T, "STRIKE_COMMIT_MAX_S", 45) or 45)
     others = {}

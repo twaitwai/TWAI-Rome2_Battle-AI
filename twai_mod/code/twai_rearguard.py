@@ -30,6 +30,7 @@ import twai_cavroute as CR
 import twai_streetcav as SC
 import twai_streets as STR
 import twai_rearlend as RGL   # RGL1: a quiet blockade holder is lent when no free spear is there
+from twai_unitq import ammo_spent   # owner 12.12.: 0 ammunition is dry (unknown is not)
 
 RG_ON = True              # switch RG1. EXCEPTION (owner 16.11.): on by default for his next game test G-RG1
 RG_REAR_M = 80.0          # an enemy this near a blockade unit and more than RG_REAR_DEG off its front is behind it
@@ -318,7 +319,7 @@ def missiles(tac, st, v, e, own, foes, taken, out):
         uid = u["id"]
         if uid in taken or u.get("kind") in ("cav", "ship") or not _ground(tac, u) or _melee(u, foes):
             continue
-        if tac.eff_role(u) not in CD.MISSILE_ROLES or _role(tac, u) in ("wall", "game_ai") or (u.get("ammo") or 1) <= 0                 or uid in (getattr(tac, "hands_off", None) or ()) or dist(pos(u), pos(e)) > tac.unit_range(u):
+        if tac.eff_role(u) not in CD.MISSILE_ROLES or _role(tac, u) in ("wall", "game_ai") or ammo_spent(u)                 or uid in (getattr(tac, "hands_off", None) or ()) or dist(pos(u), pos(e)) > tac.unit_range(u):
             continue
         out[uid] = _g(uid, "attack", target=e["id"], on_target_lost="halt")
         tac.notes[uid] = "Rear guard: shoots %s" % e["id"]

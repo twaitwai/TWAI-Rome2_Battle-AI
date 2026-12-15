@@ -284,6 +284,11 @@ def relief_cost(tac, uid):
     return RELIEF_PENALTY_M * fat.level(uid, 0.0)
 
 
+def group_tired(fat, ids):
+    """True when at least WALK_SHARE of the units are above WALK_ABOVE_LEVEL (owner 12.12.: then the group walks)."""
+    return sum(1 for i in ids if fat.level(i, 0.0) > WALK_ABOVE_LEVEL) >= WALK_SHARE * len(ids)
+
+
 def calm_groups(tac, st, groups, foes):
     """Walk instead of run: a group with "run" True and at least WALK_SHARE of its units above
     WALK_ABOVE_LEVEL gets "run" False when every unit is farther than WALK_FAR_M from every visible
@@ -299,8 +304,7 @@ def calm_groups(tac, st, groups, foes):
         ids = [i for i in (g.get("units") or []) if i in by]
         if not ids:
             continue
-        tired = sum(1 for i in ids if fat.level(i, 0.0) > WALK_ABOVE_LEVEL)
-        if tired < WALK_SHARE * len(ids):
+        if not group_tired(fat, ids):
             continue
         near = False
         for i in ids:

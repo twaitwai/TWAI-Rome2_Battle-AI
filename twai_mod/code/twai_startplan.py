@@ -1,6 +1,6 @@
 """twai_startplan.py - Package S (2026-11-10): Claude sets the battle order at the start of a field battle.
 
-Behind twai_tactics.STARTPLAN_ON (default False; level easy never uses it). Parts:
+Behind twai_tactics.STARTPLAN_ON (default True; level easy never uses it). Parts:
   1. Prompt: one system prompt per battle type and side from rules_common.md + strategy_<type>.md (build_system_prompt).
   2. Start briefing: START PLAN DATA (enemy general, facing, forces by arm, both lines left to right, matchup table,
      default plan) - start_text.
@@ -11,6 +11,7 @@ Behind twai_tactics.STARTPLAN_ON (default False; level easy never uses it). Part
 The module gets the tactician as an argument (no import of twai_tactics: no cycle).
 """
 
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import copy
 import math
 import os
@@ -24,6 +25,7 @@ import twai_streetnet as SNN   # SN3b: street net prompt note and schema (via kn
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_grouporder as GO   # ADV7c: group answer schema (switch GO.ADV7_ON)
 import twai_groupprompt as GPR   # ADV7p: group system prompt (switch twai_grouporder.ADV7_ON)
+import twai_promptnum as PN   # P3: engine constants written as {{NAME}} in the prompt files
 
 FIELD_KINDS = (None, "field", "ambush", "settlement")
 HUNTS = ("missiles", "cavalry_first", "none")
@@ -116,7 +118,7 @@ def build_system_prompt(level, battle, here):
             lines = _no_empty_titles([l for l in lines if l not in seen])
         seen.update(l for l in lines if l.startswith("- "))
         parts += lines
-    text = SNN.adapt_prompt(RW.adapt_prompt("\n".join(parts) + "\n"), kind)   # RW1: withdraw only; SN3b: streets
+    text = SNN.adapt_prompt(RW.adapt_prompt(PN.fill("\n".join(parts) + "\n")), kind)   # RW1: withdraw only; SN3b: streets
     return GPR.adapt_prompt(text, battle, here), files   # ADV7p: group prompt (twai_grouporder.ADV7_ON)
 
 
@@ -132,8 +134,10 @@ def _no_escort(tac, u):
 
 
 def is_field(tac):
-    """Start plan only in field-like battles (field, ambush, settlement without walls, unknown); not in sieges."""
-    return (tac.battle or {}).get("kind") in FIELD_KINDS and not (tac.siege_known_def() or tac.siege_known_att())
+    """Start plan only in field-like battles (field, ambush, unknown); not in sieges and villages (a village is a village,
+    kind siege or settlement alike, owner 12.12.; the prompt files still follow the kind, see strategy_files)."""
+    return ((tac.battle or {}).get("kind") in FIELD_KINDS and not (tac.siege_known_def() or tac.siege_known_att())
+            and not __import__("twai_engineposture").village_kind(tac))
 
 
 # ---------------------------------------------------------------- helpers (no import of twai_tactics)
@@ -144,12 +148,10 @@ def _T(tac):
     return sys.modules[type(tac).__module__]
 
 
-def _pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _pos
 
 
-def _dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dist
 
 
 def _norm(dx, dz):
@@ -174,8 +176,7 @@ def frame(tac, st):
     return mc, fwd, (fwd[1], -fwd[0])
 
 
-def lat_of(p, mc, right):
-    return (p[0] - mc[0]) * right[0] + (p[1] - mc[1]) * right[1]
+from twai_unitq import lat_of as lat_of   # P2b T15 M6
 
 
 def arm(tac, u):
@@ -504,7 +505,7 @@ def _escort(tac, st, foes):
     if cav and __import__("twai_plantask").field(tac):   # fix 18.11. (owner, field): no job while his cavalry is
         own, now = tac.own(st), st.get("tick") or 0      # bound in melee, routs or is gone (free for H2b, SU1, line 2)
         by = __import__("twai_plantask").binders(tac, own)   # fix 19.11.: a rider only on the general is not bound
-        free = [e for e in cav if not e.get("routing") and not tac.contacts(e, by)]
+        free = [e for e in cav if not TRIP.rt(e, "T01-506", "twai_startplan._escort") and not tac.contacts(e, by)]
         h = tac.__dict__.setdefault("_esc_h", {"off": False, "t": now})   # hysteresis: released?, since when steady
         if bool(free) != h["off"]:
             h["t"] = now     # the current state still holds

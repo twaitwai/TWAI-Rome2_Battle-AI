@@ -20,11 +20,16 @@ Field battles only (sieges unchanged). Switch HC1_ON (False = everything as befo
 Hooks: twai_throwfirst.mode, twai_spearguard.apply, twai_tactics (hammer_groups, flank_order: bound, soft, chasers,
 attack), twai_cavcycle.closing_cav, twai_cavspear.chance. Imports no tactics or cavcycle at module level. Never raises.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 HC1_ON = True             # HC1 (owner 18.11.): fire on the run-in, committed charges, early hammer start
 HC1B_ON = True            # HC1 fix 25.11. (iv3 I4 after SV3b): no hammer attack into a spear or pike front (raw angle)
+HC1D_ON = True            # HC1 fix 12.12. (game test 20261212_192130, village): a charge dropped for a spear front is not
+                          # resumed at the raw edge (70 deg flip every 5 s while the rider circled), see HC_DROP_*
+HC_DROP_MARGIN_DEG = 10.0  # ... it is resumed only this far beyond the front edge (spear 70, pike block 90 deg) ...
+HC_DROP_KEEP_S = 20       # ... for this long after the last real drop (then the raw edge counts again)
 
 HC_MELEE_M = 60.0         # owner 05.12. (was 40 m, owner 18.11.): melee mode this close to the target (centres)
 HC_STALL_S = 8            # in throwing range and not HC_CLOSE_M nearer for this long: melee (as twai_throwfirst.STALL_S)
@@ -46,23 +51,17 @@ HAMMERS = ("hammer_left", "hammer_right")
 _LOG = {"f": None}        # the tactician's log for the executor side (set by mark)
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
 
 
-def _live(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _live
+from twai_unitq import say_once_safe as _say_once_safe   # P2b B say
 
 
 def _log(text):
@@ -78,17 +77,12 @@ def _mem(tac):
     m = tac.__dict__.get("_hc1")
     if m is None:
         m = tac._hc1 = {"att": {}, "said": set()}
+    m.setdefault("drop", {})
     return m
 
 
 def _say(tac, key, text):
-    mem = _mem(tac)
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        try:
-            tac.log(text)
-        except Exception:  # noqa
-            pass
+    _say_once_safe(tac, _mem(tac), key, text)
 
 
 def field(tac):
@@ -262,11 +256,31 @@ def front_drop(tac, st, u, target, now):
             return None
         ang = SPG._angle(f, (u["x"] - target["x"], u["z"] - target["z"]))
         if not SPG.no_charge(tac, target, ang):
+            if _band(tac, u, target, ang, now):   # HC1 fix 12.12.: just dropped, still inside the margin: no flip back
+                _say(tac, ("band", u["id"], target["id"], (now or 0) // 30), "HC1: %s keeps off %s until it is %.0f deg "
+                     "past the spear front (%.0f deg off his facing now)" % (u["id"], target["id"], HC_DROP_MARGIN_DEG, ang))
+                return ang
             return None
+        _mem(tac)["drop"][u["id"]] = {"tid": target["id"], "t": now}
         _drop_say(tac, u, target, ang, now)
         return ang
     except Exception:  # noqa
         return None
+
+
+def _band(tac, u, target, ang, now):
+    """HC1 fix 12.12.: the rider u dropped its charge on this target (a real front_drop) within HC_DROP_KEEP_S and its raw
+    angle is still below the front edge plus HC_DROP_MARGIN_DEG: the drop stays, the rider goes on round. Never raises."""
+    try:
+        if not HC1D_ON or now is None:
+            return False
+        r = _mem(tac)["drop"].get(u["id"])
+        if r is None or r["tid"] != target["id"] or now - r["t"] > SPD.window(tac, HC_DROP_KEEP_S):
+            return False
+        import twai_spearguard as SPG
+        return bool(SPG.no_charge(tac, target, ang - HC_DROP_MARGIN_DEG))
+    except Exception:  # noqa
+        return False
 
 
 def committed(tac, st, u, now):

@@ -30,16 +30,13 @@ CAV2_FREE_M = 150.0   # chosen by us (finding 3): his free riders this close to 
 ROLE_CLS = ("role", "other")   # group classes that are no job (role defaults, unknown names)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _say(tac, key, text):

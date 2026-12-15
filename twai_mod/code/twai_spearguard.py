@@ -21,6 +21,7 @@ executor, which has no unit database, sees it in the same tick.
 Hooks: twai_tactics (import, apply after H2, flank_order condition), twai_exec (import, nearest retarget, attack
 return), twai_throwfirst (import, applies). This module imports neither twai_tactics nor twai_exec. Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_hammercharge as HC   # HC1: hammer missile cavalry throws on the run-in (no module level imports back)
@@ -42,36 +43,33 @@ HAMMER_ROLES = ("hammer_left", "hammer_right")
 SPEAR_ROLES = ("spear_inf", "pike_inf")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
+from twai_unitq import facing_vec   # P2b T08 M1
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing_to(a, b):
-    """Bearing like the bridge (0 = +z, atan2(dx, dz)) from a to b."""
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing_to
 
 
 def _face(t):
-    b = t.get("bearing")
-    if b is None:
-        return None
-    r = math.radians(b)
-    return (math.sin(r), math.cos(r))
+    return facing_vec(t.get("bearing"))   # P2b T08 M1
 
 
-def _angle(f, v):
-    n = math.hypot(*v)
-    if f is None or n < 1e-6:
-        return 180.0
-    c = max(-1.0, min(1.0, (f[0] * v[0] + f[1] * v[1]) / n))
-    return math.degrees(math.acos(c))
+from twai_unitq import angle_to_front as _angle   # P2b T08 M5
+from twai_unitq import say_once_m as _say_once_m   # P2b B say
 
 
 # ---------------------------------------------------------------- spear detection
+
+def _unk_spear():
+    """W0.2: UNK1_SPEAR_ON (twai_tactics, read through sys.modules: no import cycle), True when not loaded."""
+    import sys
+    T = sys.modules.get("twai_tactics")
+    # Fix 14.12.: no gate while UNK1_ON is off (no guessed role), so both switches off is the state before W0.2
+    return bool(getattr(T, "UNK1_SPEAR_ON", True) or not getattr(T, "UNK1_ON", True)) if T is not None else True
+
 
 def spear_db(tac, e):
     """Spear or pike by the bridge flag, the json (spear flag, role) and phalanx abilities. Cached per type."""
@@ -84,7 +82,7 @@ def spear_db(tac, e):
     ok = False
     try:
         d = tac.db.get(typ) or {}
-        ok = bool(d.get("spear")) or tac.db.role_of(e) in SPEAR_ROLES
+        ok = bool(d.get("spear")) or (tac.db.role_of(e) in SPEAR_ROLES and (bool(d) or _unk_spear()))   # W0.2
         if not ok:
             import twai_phalanx as PH   # lazy: only the tactician side needs the abilities json
             ok = bool(PH.phal_keys(tac.db, typ))
@@ -207,7 +205,7 @@ def _block(u, t, foes, st):
     dx, dz = (tp[0] - here[0]) / d, (tp[1] - here[1]) / d
     best = None
     for e in foes:
-        if e["id"] == t["id"] or e.get("routing") or e.get("visible") is False or not spear(e, st):
+        if e["id"] == t["id"] or TRIP.rt(e, "T01-496", "twai_spearguard._block") or e.get("visible") is False or not spear(e, st):
             continue
         rx, rz = e["x"] - here[0], e["z"] - here[1]
         along = rx * dx + rz * dz
@@ -260,10 +258,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text):
-    mem = _mem(tac)
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        tac.log(text)
+    _say_once_m(tac, _mem(tac), key, text)
 
 
 def _kind(st, uid):

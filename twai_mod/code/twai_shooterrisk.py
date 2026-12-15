@@ -22,6 +22,8 @@ danger_zones. Logs (one line per unit and kind per SEEK1_LOG_S): "VIS1d: A1.x br
 danger zone at (x, z) r m for s s", "VIS1d: A1.x (missile) stops at d m and shoots E1.y", "VIS1d: danger zone at
 (x, z) ended: <reason>". No import of twai_tactics; twai_seek and twai_shooterfoe are imported lazily. Never raises.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+from twai_unitq import first_group_of   # P2b T15 M1
 import math
 
 import twai_arbclaim as AC
@@ -55,31 +57,20 @@ def _SF():
     return SF
 
 
-def _now(st):
-    try:
-        return int(st.get("tick") or 0)
-    except (TypeError, ValueError):
-        return 0
+from twai_unitq import now_tick as _now
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _seg(p, a, b):
-    """Distance of point p from the segment a-b."""
-    vx, vz = b[0] - a[0], b[1] - a[1]
-    n = vx * vx + vz * vz
-    t = 0.0 if n < 1e-9 else max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / n))
-    return _d(p, (a[0] + t * vx, a[1] + t * vz))
+from twai_unitq import seg_dist as _seg   # P2b T11 M1
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _fresh(now):
@@ -99,20 +90,11 @@ def _say(tac, m, key, now, text):
     if last is not None and now - last < _SK().SEEK1_LOG_S:
         return
     m["said"][key] = now
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _err(tac, e):
-    try:
-        m = tac.__dict__.setdefault("_vis1d", _fresh(0))
-        if not m.get("err"):
-            m["err"] = True
-            tac.log("VIS1d error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, tac.__dict__.setdefault("_vis1d", _fresh(0)), "VIS1d error: %s: %s", e)
 
 
 def active(tac):
@@ -354,10 +336,7 @@ def _after(tac, st, groups, chase, end):
             _say(tac, m, (uid, "shoot"), now, "VIS1d: %s (missile) stops at %d m and shoots %s" % (
                 uid, round(_d(_p(u), _p(e))), e["id"]))
     m["walk"] = live
-    gm = {}
-    for g in groups:
-        for x in g.get("units") or ():
-            gm.setdefault(x, g)
+    gm = first_group_of(groups)   # P2b T15 M1
     for uid, b in sorted(m["back"].items()):
         u = by.get(uid)
         if not _alive(u) or now - b["t0"] > VIS1D_BACK_S or _d(_p(u), b["to"]) <= VIS1D_BACK_DONE_M \

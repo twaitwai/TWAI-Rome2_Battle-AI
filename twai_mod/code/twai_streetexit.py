@@ -37,8 +37,7 @@ SX1_ON = True             # owner 04.12.2026 (A9: rider and general exits in str
 SX1_TRAIL_N = 8           # chosen: street knots remembered per rider (the street it came by)
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
 def _T(tac):   # the tactician's module (tests load it under other names, not always in sys.modules)
@@ -46,36 +45,23 @@ def _T(tac):   # the tactician's module (tests load it under other names, not al
     return sys.modules.get(type(tac).__module__) or importlib.import_module("twai_tactics")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_sx1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle: fresh memory
-        m = tac.__dict__["_sx1"] = {"tick": None, "trail": {}, "ep": {}, "gen": {}, "said": set(), "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_sx1", now, lambda: {"tick": None, "trail": {}, "ep": {}, "gen": {}, "said": set(), "err": False})
 
 
 def _err(tac, e):
-    m = tac.__dict__.get("_sx1") or {}
-    if not m.get("err"):
-        m["err"] = True
-        try:
-            tac.log("SX1 error: %s: %s (today's siege orders)" % (type(e).__name__, e))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, tac.__dict__.get("_sx1") or {}, "SX1 error: %s: %s (today's siege orders)", e)
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def _move(uid, p, name=None):
@@ -95,8 +81,7 @@ def _free(tac, st, u):
     return not (dv and len(dv) > 1 and dv[1] is not None and dv[1] >= st["tick"])
 
 
-def _alive(u):
-    return (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive_plain as _alive
 
 
 def is_rider(tac, u):

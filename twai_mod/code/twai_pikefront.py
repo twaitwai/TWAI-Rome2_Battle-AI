@@ -33,6 +33,7 @@ Hooks (each behind PIKE1_ON):
 Log lines "PIKE1: ...", at most one per kind and unit every PIKE1_SAY_S (executor lines are buffered and written by the
 next update). No import of twai_tactics at load time (no cycle). Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -75,12 +76,10 @@ _SAID = {}
 
 # ---------------------------------------------------------------- small helpers
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def _d(a, b):
@@ -91,9 +90,7 @@ def _d(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
-def _fv(b):
-    r = math.radians(float(b))
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit_f as _fv   # P2b T08 M1
 
 
 def _hw(u):
@@ -335,7 +332,7 @@ def update(tac, st):
 
 def _build(tac, st, now):
     PK, PP, FL = _m("twai_pikes"), _m("twai_pikepin"), _m("twai_flankrule")
-    foes = [e for e in tac.foes(st) if not e.get("routing") and (e.get("men") or 0) > 0 and e.get("kind") != "ship"]
+    foes = [e for e in tac.foes(st) if not TRIP.rt(e, "T01-372", "twai_pikefront._build") and (e.get("men") or 0) > 0 and e.get("kind") != "ship"]
     pikes = [e for e in foes if e.get("bearing") is not None and e.get("visible") is not False
              and PK.pike(tac.db, e.get("type"))]
     walls = _walls(pikes)
@@ -354,7 +351,7 @@ def _build(tac, st, now):
             end["cover"] = [e["id"] for e in others if _d(end["pt"], e) <= PIKE1_COVER_M
                             and end["s"] * ((e["x"] - w["c"][0]) * w["l"][0] + (e["z"] - w["c"][1]) * w["l"][1] - lo)
                             >= -end["hw"]]
-    own = [u for u in tac.own(st) if not u.get("routing") and (u.get("men") or 0) > 0]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-373", "twai_pikefront._build") and (u.get("men") or 0) > 0]
     for u in own:
         if _cav(tac, u) and any(_d(u, z) < PIKE1_TOUCH_M and PK._front(_as_unit(z), u) for z in zones):
             d["touch"].add(u["id"])
@@ -406,6 +403,9 @@ def prey(tac, st, units, pool):
 
 def hammer_pool(tac, st, u, pool):
     """flank_order pick(): reachable targets only; while a non-pike one is left, the pikes are left out."""
+    CS = _m("twai_cavspear")
+    if CS.SP2_FIELD_ON:   # SP2 fix 15.12.: no spears the SP2 cycle just threw a rider out of (spear gate)
+        pool = [e for e in pool if CS.spear_ok(tac, st, u, e, (), "HM")[0]]
     d = _data(st, tac)
     if not d or not d["walls"] or not pool:
         return pool
@@ -433,6 +433,10 @@ def drop_kept(tac, st, u, target, foes):
     """flank_order, every tick: drop the kept hammer target when no way reaches it without crossing a pike front, or
     when it is a wall pike while a bound or easy non-pike target is reachable (at most once per target and
     PIKE1_KEEP_S; never in contact, never for a rider already in the pike's flank)."""
+    CS = _m("twai_cavspear")
+    if CS.SP2_FIELD_ON and target is not None and not tac.contacts(u, [target]) and not CS.spear_ok(
+            tac, st, u, target, (), "HM")[0]:
+        return True   # SP2 fix 15.12.: F5 rode the rider back into spears it was thrown out of: another target
     d = _data(st, tac)
     if not d or not d["walls"] or target is None or tac.contacts(u, [target]):
         return False
@@ -515,7 +519,7 @@ def missile_pen(tac, st, u, e, rng):
     if not d or e["id"] not in d["member"]:
         return 0.0
     reach = float(rng or 120) + PIKE1_MISSILE_REACH_M
-    alt = [x for x in tac.foes(st) if x["id"] not in d["member"] and not x.get("routing") and _d(u, x) <= reach]
+    alt = [x for x in tac.foes(st) if x["id"] not in d["member"] and not TRIP.rt(x, "T01-375", "twai_pikefront.missile_pen") and _d(u, x) <= reach]
     return PIKE1_MISSILE_PEN_M if alt else 0.0
 
 
@@ -525,7 +529,7 @@ def missile_target(tac, st, u, t, rng):
     if not d or t is None or t["id"] not in d["member"]:
         return t
     reach = float(rng or 120) + PIKE1_MISSILE_REACH_M
-    alt = [x for x in tac.foes(st) if x["id"] not in d["member"] and not x.get("routing") and _d(u, x) <= reach]
+    alt = [x for x in tac.foes(st) if x["id"] not in d["member"] and not TRIP.rt(x, "T01-376", "twai_pikefront.missile_target") and _d(u, x) <= reach]
     if not alt:
         return t
     n = min(alt, key=lambda x: _d(u, x))
@@ -596,10 +600,6 @@ def _end(d, eid):
     if clear:
         return clear[0]
     return None if d["others"] else min(ends, key=lambda e: len(e["cover"]))
-
-
-def end_of(tac, eid, st=None):
-    return _end(_data(st, tac), eid)
 
 
 def flank_side(tac, P, s, lat):

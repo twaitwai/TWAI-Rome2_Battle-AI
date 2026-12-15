@@ -4,6 +4,9 @@ on and off, CMD7b off with and without the slinger A1.8 as PA1 blocker, the tie 
 bypassed; scenes 1 to 5).
 Start: python twai_dev\\tests\\test_twai_la1c.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavspear").SP2_FIELD_ON = False   # SP2 fix 15.12. pin: the field spear gate changes the scene 6 off control (the bug picture of LA1C)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import sys
 
 import twai_scene as S   # first: sets a temp TWAI_GAME before the runtime imports

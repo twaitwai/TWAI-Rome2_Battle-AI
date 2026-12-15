@@ -232,9 +232,9 @@ check("SN5b sortie to skirmishers vetoed: no ride out, 'SD1: no sortie to E1.7: 
       and any(s.startswith("SD1: no sortie to E1.7: W1, SN5b rides out in melee") for s in log), sd1(log))
 U = [GEN, dict(R2), dict(R3), dict(HO), dict(EG), dict(HELP), dict(EFAR)]
 td, log = tactician(U)
-check("SN5b with free spears E1.6 near the general: no sortie (SN5b's own ratio 1.1 stops first, its 'not alone' gate is "
+check("SN5b with free spears E1.6 near the general: no sortie (SN5b's own ratio 1.2 stops first, its 'not alone' gate is "
       "off under W1a)", not any("ride out" in s for s in log) and not td.sally
-      and any("no sortie to E1.1 (the enemy general): ratio 1.1 (1.5 needed)" in s for s in log)
+      and any("no sortie to E1.1 (the enemy general): ratio 1.2 (1.5 needed)" in s for s in log)   # STR1 strength, B-T06-2 fix 12.12.
       and not any("not alone" in s for s in log), [s for s in log if "Sally" in s or "SD1" in s])
 U = [GEN, dict(R2), dict(R3), dict(HO), dict(EG), dict(EFAR)]
 td, log = tactician(U)

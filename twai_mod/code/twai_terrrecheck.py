@@ -36,19 +36,13 @@ MX5_ON = True             # game test 07.12.: TERR2b asked again when the map at
 MAP_SRC = ("game map files", "Claude's preview map")   # twai_position.source labels of a map source
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _cent(us):
-    us = list(us)
-    if not us:
-        return None
-    return (sum(u["x"] for u in us) / len(us), sum(u["z"] for u in us) / len(us))
+from twai_unitq import centre_of_units as _cent
 
 
 def update(tac, st):

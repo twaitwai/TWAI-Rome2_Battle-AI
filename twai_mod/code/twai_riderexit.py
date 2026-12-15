@@ -47,26 +47,19 @@ INF = float("inf")
 CYC1_WHY = "another enemy near the way in (CYC1)"
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _norm(v):
-    n = math.hypot(v[0], v[1])
-    return (v[0] / n, v[1] / n) if n > 1e-6 else None
+from twai_unitq import unit_vec as _norm
 
 
-def _off(a, b):
-    """Angle in degrees between the unit vectors a and b."""
-    return math.degrees(math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))))
+from twai_unitq import ang_unit as _off
 
 
 def _alive(u):

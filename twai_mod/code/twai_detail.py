@@ -14,6 +14,7 @@ before the line lists): groups() returns "DD1 delay <id>" / "DD1 hold" groups, t
    a directive, a reliever, retreating, withdrawn, the general, an elephant. "DD1 " is in twai_front2.KEEP_PREFIX
    and twai_pikes.NO_RECRUIT. Log lines "DD1:". Details: Nachtrag_DD1.md.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import twai_plantask as PT
 import twai_detail2 as D2
@@ -80,11 +81,7 @@ def field(tac):
     return (getattr(tac, "battle", None) or {}).get("kind") in FIELD
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
 def _full(tac, u):
@@ -169,7 +166,7 @@ def _block_near(tac, st, foes):
         return set(), None, None
     T, by = _T(), st.get("by_id") or {}
     mem = [by[i] for i in ids if i in by]
-    foot = [e for e in foes if not e.get("routing") and not (T.is_cav(tac.db.role_of(e)) or e.get("kind") == "cav")]
+    foot = [e for e in foes if not TRIP.rt(e, "T01-126", "twai_detail._block_near") and not (T.is_cav(tac.db.role_of(e)) or e.get("kind") == "cav")]
     if not mem or not foot:
         return set(), None, None
     dd, e = min(((min(_d(_p(e), _p(u)) for u in mem), e) for e in foot), key=lambda x: x[0])
@@ -194,7 +191,7 @@ def _cands(tac, st, foes, busy):
     skipped, never = [], []
     for u in tac.own(st):
         r = tac.db.role_of(u)
-        if (u["id"] in busy or tac.is_general(u) or r in NO_UNIT_ROLES or u.get("routing")
+        if (u["id"] in busy or tac.is_general(u) or r in NO_UNIT_ROLES or TRIP.rt(u, "T01-127", "twai_detail._cands")
                 or in_melee(tac, st, u, foes)):
             continue
         if u["id"] in blk:
@@ -390,7 +387,7 @@ def _rejoin(tac, s, P, foes, lead, oc):
     of the near group's bearing from our army (until DD1B_LEAVE_DEG): no holding line then."""
     if P.get("joined"):
         return True
-    nf = [e for e in foes if e["id"] in P["near"] and not e.get("routing")]
+    nf = [e for e in foes if e["id"] in P["near"] and not TRIP.rt(e, "T01-131", "twai_detail._rejoin")]
     if not nf:
         return False
     pl, nc = _p(lead), _c(nf)

@@ -24,6 +24,7 @@ their back to the own army. Without line 2 and reserve, or when a unit is hit fr
 4. Log, with every battle state line: "LF2: line 1 facing spread 12 deg, rear threats taken by A1.8 (E1.3)".
 Switch LF2_ON. Never raises (one "LF2 error" line). Field battle only. No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -50,20 +51,18 @@ NOT_FROM = ("hammer", "general", "missiles", "artillery")
 FOOT_ROLES = ("melee_inf", "spear_inf", "pike_inf", "special")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _deg(f, v):
@@ -75,39 +74,21 @@ def _deg(f, v):
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_lf2")
-    if m is None:
-        m = tac.__dict__["_lf2"] = {}
-    return m
+    return _mem_get(tac, "_lf2", lambda: {})
 
 
 def _err(tac, e):
-    m = _mem(tac)
-    if m.get("err"):
-        return
-    m["err"] = True
-    try:
-        tac.log("LF2 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "LF2 error: %s: %s", e)
 
 
-def _alive(tac, u):
-    try:
-        return bool(tac.alive(u))
-    except Exception:  # noqa: BLE001
-        return (u.get("men") or 0) > 0
+from twai_unitq import alive_tac as _alive
 
 
 def _roles(tac):
     return getattr(tac, "roles", None) or {}
 
 
-def _fwd(tac):
-    try:
-        return tac.axes()
-    except Exception:  # noqa: BLE001
-        return (0.0, 1.0), (1.0, 0.0)
+from twai_unitq import axes as _fwd
 
 
 # ---------------------------------------------------------------- shared tick facts
@@ -344,7 +325,7 @@ def _taken(tac, st, groups, foes, threats):
         if roles.get(uid) != "line1" and a:
             out.add(a[0])
     own = [u for u in st.get("units") or () if u.get("side") == "A" and roles.get(u["id"]) != "line1"
-           and _alive(tac, u) and not u.get("routing")]
+           and _alive(tac, u) and not TRIP.rt(u, "T01-347", "twai_onefront._taken")]
     for e, _k in threats:
         if any(_d(_p(e), _p(v)) <= LF2_TAKEN_M for v in guards) or any(LK.melee(v, [e]) for v in own):
             out.add(e["id"])
@@ -404,9 +385,9 @@ def _cover(tac, st, groups, foes, fr, jobs, now, m):
     roles = _roles(tac)
     LK = _mod("twai_linekeep")
     threats = []
-    mine = [u for u in st.get("units") or () if u.get("side") == "A" and _alive(tac, u) and not u.get("routing")]
+    mine = [u for u in st.get("units") or () if u.get("side") == "A" and _alive(tac, u) and not TRIP.rt(u, "T01-348", "twai_onefront._cover")]
     for e in foes:
-        if e.get("routing") or e.get("kind") == "ship" or not _alive(tac, e) or any(LK.melee(v, [e]) for v in mine):
+        if TRIP.rt(e, "T01-349", "twai_onefront._cover") or e.get("kind") == "ship" or not _alive(tac, e) or any(LK.melee(v, [e]) for v in mine):
             continue   # an enemy already in melee is the fight of the unit it hit (it may turn), not a coming threat
         k = threat_kind(fr, _p(e))
         if k:

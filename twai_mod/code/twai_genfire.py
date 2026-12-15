@@ -26,39 +26,49 @@ range, UNLESS those shooters will soon be attacked by him or by other own units.
 Hooks (one call each, switch GE1_FIRE_ON, off = no change at all): Tactician.step late in the field step (field, village,
 fort), Tactician.siege_finish (walled siege defence), Tactician.siege_attack_finish (walled siege attack).
 The values GF_* are guesses (owner to tune after a game test). Log prefix "GE1:". State: tac._gefire."""
+from twai_unitq import clamp_pt   # P2b T16 M5
 import math
 import sys
 
 GE1_FIRE_ON = True
 GF_PAD_M = 15.0          # a shooter counts within its range + this
 GF_AWAY_M = 20.0         # the escape point lies this far beyond the range of every hitting shooter (owner)
-GF_LOSS_S = 10           # damage window (tac.losses span)
-GF_LOSS_MEN = 3          # clear damage: this many men in the window ...
-GF_LOSS_SHARE = 0.02     # ... or this share of his start men (the larger of the two)
+GF_LOSS_S = 30           # damage window (tac.losses span); owner 13.12.: 10 -> 30 (small losses are no reason)
+GF_LOSS_MEN = 8          # clear damage: this many men in the window ... (owner 13.12.: 3 -> 8)
+GF_LOSS_SHARE = 0.08     # ... or this share of his start men (the larger of the two) (owner 13.12.: 0.02 -> 0.08)
 GF_ARRIVE_S = 15.0       # "soon attacked": an own unit arrives within this many seconds (owner ~15 s)
-GF_STRIKE_S = 6.0        # a running strike of his that hits within this is not broken ...
-GF_HARD_MEN = 6          # ... unless he lost this many men ...
-GF_HARD_SHARE = 0.04     # ... or this share of his start men in the window
+GF_STRIKE_S = 25.0       # a running strike of his that hits within this is not broken ... (owner 13.12.: 6 -> 25)
+GF_HARD_MEN = 15         # ... unless he lost this many men ... (owner 13.12.: 6 -> 15)
+GF_HARD_SHARE = 0.15     # ... or this share of his start men in the window (owner 13.12.: 0.04 -> 0.15)
 GF_HOLD_S = 6            # a strike of his is only spared after the job ran this long (no flip-flop at the start)
-GF_MAX_S = 60            # ... and at most this long, then a cool down
+GF_MAX_S = 30            # ... and at most this long, then a cool down (owner 13.12.: 60 -> 30)
 GF_COOL_S = 10           # no new job this long after one ended by time
 GF_FOE_M = 80.0          # the escape point keeps this from other (not routing) enemies
 GF_FOE_CAV_M = 150.0     # ... and this from free enemy riders
 GF_RING_M = (40.0, 80.0, 120.0, 180.0, 260.0)   # candidate distances on the ring round him (16 directions)
 GF_NODE_M = 320.0        # settlement: street nodes within this of him are candidates
 GF_KEEP_M = 12.0         # a new point must be this far from the kept one before a new order goes out
+GE1_FIRE_V2_ON = True    # GE1 fix 13.12. (owner, player report "the general stays out of the battle"): a strike of his on
+#                          a shooter that hits him is kept (unless hard damage); the escape point stays within
+GF_HOME_M = 150.0        # this of his place (twai_genradius.home, as GEN3_RADIUS_M) when such a point exists, so
+#                          that GEN3 / H5 strikes stay in reach. Off: exactly as 09.12. (the old values below)
+GF_V1 = {"GF_LOSS_S": 10, "GF_LOSS_MEN": 3, "GF_LOSS_SHARE": 0.02, "GF_STRIKE_S": 6.0, "GF_HARD_MEN": 6,
+         "GF_HARD_SHARE": 0.04, "GF_MAX_S": 60}   # the 09.12. values, used while GE1_FIRE_V2_ON is off
+
+
+def _c(name):
+    """GE1 fix 13.12.: a GF_* value, the 09.12. one (GF_V1) while GE1_FIRE_V2_ON is off."""
+    return globals()[name] if GE1_FIRE_V2_ON else GF_V1.get(name, globals()[name])
 
 
 def _T(tac):
     return sys.modules.get(type(tac).__module__) or __import__("twai_tactics")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def _mem(tac, now):
@@ -76,8 +86,7 @@ def _say(tac, m, key, text):
     tac.log("GE1: " + text)
 
 
-def _live(e):
-    return (e.get("men") or 0) > 0 and not e.get("routing")
+from twai_unitq import alive_e as _live
 
 
 def _shooter(tac, e):
@@ -115,16 +124,16 @@ def _init(tac, g):
 
 
 def _loss(tac, g, now):
-    return tac.losses(g["id"], now, GF_LOSS_S)
+    return tac.losses(g["id"], now, _c("GF_LOSS_S"))
 
 
 def hit(tac, g, now):
     """True: clear damage (men lost in the window)."""
-    return _loss(tac, g, now) >= max(GF_LOSS_MEN, GF_LOSS_SHARE * _init(tac, g))
+    return _loss(tac, g, now) >= max(_c("GF_LOSS_MEN"), _c("GF_LOSS_SHARE") * _init(tac, g))
 
 
 def _hard(tac, g, now):
-    return _loss(tac, g, now) >= max(GF_HARD_MEN, GF_HARD_SHARE * _init(tac, g))
+    return _loss(tac, g, now) >= max(_c("GF_HARD_MEN"), _c("GF_HARD_SHARE") * _init(tac, g))
 
 
 def _eta(tac, st, groups, e):
@@ -151,8 +160,7 @@ def free(tac, st, groups, e, own, g):
     return t is None or t > GF_ARRIVE_S
 
 
-def _his(groups, gid):
-    return next((x for x in groups if gid in (x.get("units") or ())), None)
+from twai_unitq import group_with as _his   # P2b T15 M4
 
 
 def _strike_keep(tac, st, groups, g, foes, now):
@@ -161,7 +169,9 @@ def _strike_keep(tac, st, groups, g, foes, now):
     if grp is None or grp.get("task") != "attack" or _hard(tac, g, now):
         return False
     e = next((f for f in foes if f["id"] == grp.get("target")), None)
-    return e is not None and _d(_p(e), _p(g)) / _speed(tac, g) <= GF_STRIKE_S
+    if e is not None and GE1_FIRE_V2_ON and _shooter(tac, e) and _in_range(tac, e, g):
+        return True   # GE1 fix 13.12.: he rides at a shooter that hits him: that is the answer, not an escape
+    return e is not None and _d(_p(e), _p(g)) / _speed(tac, g) <= _c("GF_STRIKE_S")
 
 
 def _net(tac, g):
@@ -226,17 +236,26 @@ def _point(tac, st, g, shooters, foes, own, net, old):
     for ring in ((False, True) if net is not None else (True,)):   # a settlement: the street nodes first, then the ring
         pts = []
         for p in _cands(tac, g, net, ring):
-            try:
-                p = tuple(tac.clamp_to_map(p))
-            except Exception:  # noqa: BLE001
-                pass
+            p = clamp_pt(tac, p)   # P2b T16 M5
             if _zone_ok(tac, p, shooters):
                 pts.append(p)
+        home = _home(tac, st, g) if GE1_FIRE_V2_ON else None
         for lvl in (0, 1, 2):
             ok = [p for p in pts if clear(p, lvl)]
+            if home is not None:   # GE1 fix 13.12.: near his place behind the centre first (strikes stay in reach)
+                ok = [p for p in ok if _d(p, home) <= GF_HOME_M] or ok
             if ok:
                 return min(ok, key=lambda p: (_d(p, fc) if fc else 0.0) + 0.4 * _d(p, g0))
     return None
+
+
+def _home(tac, st, g=None):
+    """GE1 fix 13.12.: his place behind the centre of line 1 = twai_genradius.home (the same place GN2 and GEN3 use;
+    no second definition). None on an error or without living units to measure from."""
+    try:
+        return tuple((sys.modules.get("twai_genradius") or __import__("twai_genradius")).home(tac, st, g))
+    except Exception as e:  # noqa: BLE001
+        return __import__("twai_diag").swallow(getattr(tac, "log", None), "GE1", e, None)   # W0
 
 
 def _group(g, pt, wps):
@@ -273,17 +292,7 @@ def _dest(grp, tac, foes):
     return None
 
 
-def _take(groups, gid, new):
-    """Replace his place in the groups with the new group (others of a shared group stay)."""
-    for x in list(groups):
-        us = x.get("units") or []
-        if gid in us:
-            x["units"] = [u for u in us if u != gid]
-            if x.get("positions"):
-                x["positions"] = [q for q in x["positions"] if q.get("unit") != gid]
-            if not x["units"]:
-                groups.remove(x)
-    groups.append(new)
+from twai_unitq import put_group as _take   # P2b T07 s8
 
 
 def apply(tac, st, groups, foes, used=None):
@@ -319,13 +328,13 @@ def _one(tac, st, groups, foes, own, g, m, now):
             return
         job = m["job"] = {"t0": now, "ids": {e["id"] for e in live}, "pt": None, "sent": None}
         tac.log("GE1: general %s is hit by missile units %s and lost %d men in %d s: he leaves their range (owner "
-                "09.12.)" % (g["id"], ", ".join(sorted(job["ids"])), _loss(tac, g, now), GF_LOSS_S))
+                "09.12.)" % (g["id"], ", ".join(sorted(job["ids"])), _loss(tac, g, now), _c("GF_LOSS_S")))
     by = {e["id"]: e for e in foes}
     for e in hits:                       # a new shooter in range while the job runs joins it
         if e["id"] not in job["ids"] and free(tac, st, groups, e, own, g):
             job["ids"].add(e["id"])
     live = [by[i] for i in job["ids"] if i in by and _shooter(tac, by[i]) and free(tac, st, groups, by[i], own, g)]
-    if not live or now - job["t0"] >= GF_MAX_S:
+    if not live or now - job["t0"] >= _c("GF_MAX_S"):
         m["job"] = None
         if live:
             m["cool"] = now + GF_COOL_S

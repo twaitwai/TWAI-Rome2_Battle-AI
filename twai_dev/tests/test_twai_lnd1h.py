@@ -15,7 +15,11 @@ sys.path.insert(0, os.path.join(_twaipath.TESTS, "testtools"))
 import twai_proxyfight as PF  # noqa: E402
 import twai_landatt as LA  # noqa: E402
 import twai_landing as LND  # noqa: E402
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
 LND.LND1_PROBE_SKIP_ON = False   # fix 09.12. (15): these checks pin the probe path; way C at once: test_twai_lnd1n.py
+LND.LND1_HARB_NOWAIT_ON = False   # fix 11.12.: these checks pin the old walled "wait for the wall fall" mode; the new one: test_twai_lnd1q.py
+LND.LND1_NOW_ON = False   # fix 11.12.: (the village checks pin the old few / none rule)
+LND.LND1_GATHER_ON = False   # fix 11.12.: (the old join to the army point)
 import twai_siege as SG  # noqa: E402
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402

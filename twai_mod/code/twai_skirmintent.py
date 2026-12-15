@@ -1,7 +1,7 @@
 """twai_skirmintent.py - SV2 (owner 19.11., Entscheidungen_MissileCav S1 to S5, C1, C2, C8, C9): the skirmish mode of
 missile cavalry follows the intent, a hammer stops for enemy cavalry, and an evade never stands still.
 
-Used only by twai_skirmevade (SV1) inside SV.apply, the last field group writer: no hook in twai_tactics.
+Used only by twai_skirmevade (SV1) inside SV.apply (later field writers: SW1, MX2, CMD1, ARB5): no hook in twai_tactics.
 1. Contact task (contact_task, the one place later packages extend): skirmish OFF from the moment a contact task
    starts, no SV1 evade on its legs (SollIst conflict 2): SV1's ordered charge (melee flag, attack_from, HC1/SP1 mark,
    attack of hammer riders, "F5 out" = C8 pull out to form up again), the hammer approach legs "Hammer <id>" (a move
@@ -66,12 +66,10 @@ def _HC():
     return sys.modules.get("twai_hammercharge") or __import__("twai_hammercharge")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _away(here, e, pt):
@@ -79,8 +77,7 @@ def _away(here, e, pt):
     return (pt[0] - here[0]) * (e["x"] - here[0]) + (pt[1] - here[1]) * (e["z"] - here[1]) < 0
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
 def hammer_leg(tac, u, g):

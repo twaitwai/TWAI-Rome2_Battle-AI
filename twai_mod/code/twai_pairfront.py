@@ -49,8 +49,7 @@ PR1B_ON = True           # fix 02.12.2026 (game test 20261202_003728): a block m
 FRONTAL = ("Pair", "Line 1", "Flank", "others")   # role groups whose line units advance frontally before contact
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
 
 
 def _mem(tac, now):
@@ -80,11 +79,7 @@ def contact_pairs(tac):
     return dict(m.get("pairs") or {}) if owns(tac) and m.get("contact") else None
 
 
-def _missile(tac, u):
-    try:
-        return LK.T().is_missile(tac.eff_role(u))
-    except Exception:  # noqa
-        return False
+from twai_linekeep import is_missile_unit as _missile   # P2b T05 M1
 
 
 def _phalanx(tac, u):

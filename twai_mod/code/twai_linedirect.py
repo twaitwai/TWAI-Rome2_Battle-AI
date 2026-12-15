@@ -24,18 +24,10 @@ KEY = "pa2_direct"
 GOAL_M = 2.0       # the walk goal is the target itself (PA1 attack and FL1 frontal paths), not a flank point
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def members(tac, st):
-    """Closed line members: the LH1 line (only set while it is closed) and the PKW1 phalanx block."""
-    out = set(st.get("lh1_line") or ())
-    try:
-        out |= set(_m("twai_pikewall").block_ids(tac, st))
-    except Exception:  # noqa
-        pass
-    return out
+from twai_unitq import closed_line_members as members
 
 
 def in_front(tac, u, e):

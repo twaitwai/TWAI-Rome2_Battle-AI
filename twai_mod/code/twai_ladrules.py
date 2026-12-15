@@ -62,8 +62,7 @@ N5_PAIRS = (
 )
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def on(st):
@@ -82,11 +81,7 @@ def _mem(tac, now):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _err(tac, where, e):
@@ -149,8 +144,7 @@ def rx(tac, uid, now=None):
 
 # ---------------------------------------------------------------- post check (twai_ladder.run, log only)
 
-def _d(u, e):
-    return math.hypot(float(u["x"]) - float(e["x"]), float(u["z"]) - float(e["z"]))
+from twai_unitq import dist_xz_float as _d   # P2b T07 s8
 
 
 def _rider(e):

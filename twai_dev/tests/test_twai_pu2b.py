@@ -4,6 +4,8 @@ on a router with 40 men or more (twai_genguard._give_way via twai_pursuit2.chase
 a braced spear or pike front (twai_meleerepeat, RP1B_ON). Frames of test_twai_pu2.py and test_twai_rp1.py.
 Synthetic states: line 1 at z 0, fwd +z, lat +x. Start: python twai_dev/tests/test_twai_pu2b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import copy
 import os
 

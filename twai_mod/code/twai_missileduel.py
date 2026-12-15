@@ -21,6 +21,8 @@ and back out again if a task leads it in. lost() makes PT1 (twai_plancheck.faile
 back to its role, Claude asked. Hooks: twai_skirmevade._apply (judge, threat), twai_plancheck.failed (lost).
 Never raises (SV.apply catches). Log lines start with "MD1:".
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -49,28 +51,23 @@ def _SV():
     return sys.modules.get("twai_skirmevade") or __import__("twai_skirmevade")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_md1")
-    if m is None:
-        m = tac.__dict__["_md1"] = {"duel": {}, "lost": {}, "ban": {}, "said": {}}
-    return m
+    return _mem_get(tac, "_md1", lambda: {"duel": {}, "lost": {}, "ban": {}, "said": {}})
 
 
 def _rng(tac, u):
-    """Missile range (state field "range", else unit data), 0 when none."""
+    """Missile range (unit data first, owner 12.12., else state field "range"), 0 when none."""
     try:
-        r = float(u.get("range") or 0)
-        if r > 0:
-            return r
-        return float(((tac.db.get(u.get("type")) or {}).get("missile") or {}).get("range") or 0)
+        r = db_range(tac.db, u) or float(u.get("range") or 0)
+        return r if r > 0 else 0.0
     except Exception:  # noqa: BLE001
         return 0.0
 
@@ -104,7 +101,7 @@ def _shooter(tac, x):
 
 def _free(x, others):
     T = _T()
-    return (x.get("men") or 0) > 0 and not x.get("routing") and x.get("visible") is not False and not any(
+    return (x.get("men") or 0) > 0 and not TRIP.rt(x, "T01-333", "twai_missileduel._free") and x.get("visible") is not False and not any(
         _d(_p(x), _p(o)) < T.CONTACT for o in others)
 
 
@@ -147,10 +144,7 @@ def _say(tac, key, text):
     m = _mem(tac)
     if key not in m["said"]:
         m["said"][key] = True
-        try:
-            tac.log(text)
-        except Exception:  # noqa: BLE001
-            pass
+        _ulog(tac, text)   # P2b T17 M1
 
 
 def _lose(tac, u, shots, now, text):

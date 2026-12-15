@@ -30,6 +30,8 @@ battle (hopeless, verdict lost, GU1 give-up), the endgame flight, every other un
 Hooks: twai_retreat.directives (A), twai_genfight.decides (B keeps_alone; C last_resort where decides said False),
 twai_genfight.escape and help_groups (C orders: escape, help_groups).
 Never raises (an error = the old rule). No import of twai_tactics."""
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -47,8 +49,7 @@ GW2_HOPELESS_R = None   # C (d): the counter-charge is hopeless under this forec
 GW2_CATCH_K = 0.95   # C: an enemy catches him at this share of his speed_run or in contact (as Tactician.general_withdraw)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _log_once(tac, key, text):
@@ -56,15 +57,13 @@ def _log_once(tac, key, text):
     if key in said:
         return
     said.add(key)
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def lost(tac):
     """True when the battle is lost for the general: hopeless, verdict lost, or the endgame flight."""
     v = getattr(tac, "verdict", None)
+    TRIP.check("T03-R3", "verdict.level lost but verdict.lost false", lambda: getattr(v, "level", None) == "lost" and not getattr(v, "lost", False), tac)
     return bool(getattr(tac, "hopeless", False) or getattr(v, "lost", False) or getattr(v, "level", None) == "lost"
                 or getattr(tac, "endgame", None) == "flight")
 
@@ -95,7 +94,7 @@ def keeps_move(tac, u, d, own, foes):
         to = (float(d["x"]), float(d["z"]))
         wd = getattr(tac, "withdrawn", None) or ()
         mates = [a for a in own if a["id"] != u["id"] and a["id"] not in wd and (a.get("men") or 0) > 0
-                 and not a.get("routing")]
+                 and not TRIP.rt(a, "T01-245", "twai_genstay.keeps_move")]
         if not mates:
             return False
         m = min(mates, key=lambda a: _d((a["x"], a["z"]), to))
@@ -166,8 +165,7 @@ def _mods():   # lazy: twai_genfight imports this module
     return GE, GG, GX, FC, NR
 
 
-def _ud(a, b):
-    return math.hypot(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"]))
+from twai_unitq import dist_xz_float as _ud
 
 
 def _pt(p):

@@ -38,6 +38,7 @@ Switch VIL3_ON (default False since the proxy comparison, Nachtrag_VIL3) False: 
 stays None, rider_go True (today's orders). Never raises
 ("VIL3 error: ..." once). State tac._vil3. No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -54,16 +55,14 @@ NOT_HELD = ("riders ", "general ")   # VIL1 claim reasons that CMD8a does not ho
 FREE_WRITERS = ("PT1",)              # Claude's plan tasks keep priority over a VIL1 group (as before VIL3)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _mem(tac):
@@ -74,13 +73,7 @@ def _mem(tac):
 
 
 def _err(tac, e):
-    try:
-        m = _mem(tac)
-        if not m["err"]:
-            m["err"] = True
-            tac.log("VIL3 error: %s: %s (as before VIL3)" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "VIL3 error: %s: %s (as before VIL3)", e)
 
 
 # ---------------------------------------------------------------- 1. the village gate
@@ -91,7 +84,7 @@ def on(tac):
         return False
     try:
         b = getattr(tac, "battle", None) or {}
-        if b.get("kind") != "siege":
+        if b.get("kind") not in ("siege", "settlement"):   # owner 12.12.: a village is a village, kind siege or settlement
             return False
         c = getattr(tac, "city", None)
         if c is not None and getattr(c, "walled", False):
@@ -101,9 +94,9 @@ def on(tac):
         m = _mem(tac)
         if "on" not in m["said"]:
             m["said"]["on"] = 0
-            tac.log("VIL3: village battle (%s, kind siege, no wall): the commander board, goals, leaders, the cavalry "
+            tac.log("VIL3: village battle (%s, kind %s, no wall): the commander board, goals, leaders, the cavalry "
                     "leader, CH1 and PS1 run as in a field battle; VIL1 groups keep priority, VIL1 riders strike only "
-                    "after the force check" % (b.get("battle_type") or "?"))
+                    "after the force check" % (b.get("battle_type") or "?", b.get("kind")))
         return True
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
@@ -152,13 +145,12 @@ def stays(tac, uid, now):
 
 # ---------------------------------------------------------------- 3. the rider force check (SCV1 rule)
 
-def _contact():
-    return float(getattr(sys.modules.get("twai_tactics"), "CONTACT", 25.0))
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
 def _pinners(tac, st, e):
     """Ids of own foot (kind inf, not routing, as SCV1's _foot) within VIL3_PIN_M of e: they pin it."""
-    return {o["id"] for o in tac.own(st) if o.get("kind") == "inf" and not o.get("routing")
+    return {o["id"] for o in tac.own(st) if o.get("kind") == "inf" and not TRIP.rt(o, "T01-585", "twai_vilcmd._pinners")
             and _d(_p(o), _p(e)) <= VIL3_PIN_M}
 
 

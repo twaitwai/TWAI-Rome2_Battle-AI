@@ -31,16 +31,14 @@ ARM_SHORT = {"spears and pikes": "spear/pike", "melee foot": "melee foot", "miss
 DROP = ("ENEMY FACING", "LINES left to right", "MATCHUP (", "DEFAULT PLAN")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _mem(tac, now=None):
@@ -54,13 +52,7 @@ def _mem(tac, now=None):
 
 
 def _err(tac, e):
-    try:
-        m = _mem(tac)
-        if not m["err"]:
-            m["err"] = True
-            tac.log("ADV7b error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "ADV7b error: %s: %s", e)
 
 
 def on(tac):

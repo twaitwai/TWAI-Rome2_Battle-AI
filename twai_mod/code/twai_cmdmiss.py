@@ -40,8 +40,11 @@ no field battle, the unit is no member or has no ammunition; never raise):
 Log: "CMD7: A1.10 shoots E1.4 (relieve left, weak 0.55)", "CMD7: A1.10 refuses E1.2 (own A1.3 in the line of fire),
 to the flank", "CMD7: focus right (main, strong 1.8)" on a change and every CMD7_LOG_S; one line per key per
 CMD7_SAY_S; one "CMD7 error" line ever. No import of twai_tactics (looked up in sys.modules). Switch CMD7A_ON."""
+from twai_unitq import sector_of_units   # P2b T15 M5
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
+import twai_cmdeleph as CE   # P2b T10: the shared hysteresis hold()
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_skirmfoot as SKF   # SK2: missile foot held in game skirmish mode is no CMD7 member
 
@@ -70,29 +73,22 @@ LIVE_BF1 = ("binding", "flanking")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _r(x, f="%.2f"):
-    return f % x if isinstance(x, (int, float)) else "-"
+from twai_unitq import fmt_num as _r
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd7err"):
-            tac.__dict__["_cmd7err"] = True
-            tac.log("CMD7 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd7err", "CMD7 error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -109,9 +105,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD7_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD7: " + text)
+    _say_every(tac, m, key, now, "CMD7: " + text, CMD7_SAY_S)
 
 
 def _clear(m):
@@ -121,21 +115,7 @@ def _clear(m):
 # ---------------------------------------------------------------- decision (once per tick)
 def _hold(m, raw, now, has_line1):
     """Focus hysteresis (CMD6a rule). Returns (used focus, changed)."""
-    used, since = m["used"]
-    lost = used is not None and not has_line1(used)
-    if lost:
-        used, since = None, None
-        m["used"] = [None, None]
-    if raw == used:
-        m["cand"] = None
-        return used, lost
-    c = m["cand"]
-    if c is None or c[0] != raw:
-        c = m["cand"] = [raw, now]
-    if now - c[1] >= CMD7_FOCUS_S and (used is None or since is None or now - since >= CMD7_KEEP_S):
-        m["used"], m["cand"] = [raw, now], None
-        return raw, True
-    return used, lost
+    return CE.hold(m, raw, now, has_line1, CMD7_FOCUS_S, CMD7_KEEP_S)   # P2b T10 M1
 
 
 def _members(tac, st, board):
@@ -184,10 +164,7 @@ def _decide(tac, st, board, m, now):
     if members and (changed or m["last_log"] is None or now - m["last_log"] >= CMD7_LOG_S):
         m["last_log"] = now
         tac.log("CMD7: focus %s" % ("%s (%s)" % (focus, why) if focus else "none"))
-    sec = {}
-    for s in SECTORS:
-        for uid in list((secs.get(s) or {}).get("own") or ()) + list((secs.get(s) or {}).get("enemy") or ()):
-            sec[uid] = s
+    sec = sector_of_units(secs, SECTORS)   # P2b T15 M5
     l1w = [uid for uid, v in ((forms.get("line1") or {}).get("units") or {}).items()
            if (v or {}).get("sector") in weak]
     soft = set()
@@ -295,11 +272,7 @@ def _threat(tac, st, snap, u, now, where, radius):
     return best[1] if best else None
 
 
-def _rng(tac, u, rng=None):
-    if rng:
-        return float(rng)
-    d = tac.db.get(u["type"]) or {}
-    return float((d.get("missile") or {}).get("range") or u.get("range") or 120)
+from twai_unitq import missile_range as _rng
 
 
 def _mtype(tac, u):
@@ -412,7 +385,7 @@ def relieve_open(tac, st, u, spot, foes, rng, center=None):
         l1w = [by[a] for a in snap["l1w"] if a in by and tac.alive(by[a])]
         rest, shot = _resting(tac, m, uid, now), _shot(tac, m, uid, now)
         for e in foes:
-            if e.get("visible") is False or e.get("routing") or e.get("men", 1) <= 0 or e["id"] in rest:
+            if e.get("visible") is False or TRIP.rt(e, "T01-110", "twai_cmdmiss.relieve_open") or e.get("men", 1) <= 0 or e["id"] in rest:
                 continue
             if not (_d(_p(e), spot) < rng + 60 or (flank_free and _d(_p(e), _p(u)) < rng + 120)):
                 continue

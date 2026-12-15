@@ -29,6 +29,8 @@ for rally and inspire; rally on the H1 morale of important units (line 1, on the
 inspire when 2+ units in melee need it; never rally and inspire on the same units within 60 s.
 """
 
+from twai_unitq import read_json_or   # P2b T17 M6
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import json
 import math
 import os
@@ -132,12 +134,11 @@ GA3S_ON = True
 GA3S_RING_IN_M = 10.0       # TWAI guess: in a village or fort the step spot stays this far inside the nearest holder slot
 
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
+from twai_unitq import LogTailBase as _LogTailBase   # P2b B logtail
 
 
 def commander_abilities(pb_lines, eff):
@@ -317,7 +318,7 @@ class GenAbil:
         nearest N own units (all own units count for the ranking, needy or not)."""
         n = GA3_INSPIRE_TARGETS.get(key, GA3_INSPIRE_TARGETS_DEFAULT)
         R = self.inspire_reach(key)
-        allu = sorted((u for u in tac.own(st) if u["id"] != g["id"] and not u.get("routing") and u["men"] > 0),
+        allu = sorted((u for u in tac.own(st) if u["id"] != g["id"] and not TRIP.rt(u, "T01-202", "twai_genabil.GenAbil.inspire_cover") and u["men"] > 0),
                       key=lambda u: dist(pos(u), p))
         got = {u["id"] for u in allu[:n] if dist(pos(u), p) <= R}
         return [u for u in cands if u["id"] in got]
@@ -695,7 +696,7 @@ class GenAbil:
         if k is None or (GA3_ON and c and now - c[0] < GA3_ACTIVE_S):
             return None
         gp, R = pos(g), self.inspire_reach(k)
-        needy = [u for u in tac.own(st) if u["id"] != g["id"] and not u.get("routing")
+        needy = [u for u in tac.own(st) if u["id"] != g["id"] and not TRIP.rt(u, "T01-204", "twai_genabil.GenAbil.inspire_step")
                  and dist(pos(u), gp) <= STEP_MAX_M and any(dist(pos(e), pos(u)) < 45.0 for e in foes)
                  and (self.ga3_important(tac, u) or self.ga3_low(tac, u, foes, now, GA3_INSPIRE_AT))]
 
@@ -830,11 +831,7 @@ def read_prebattle(game_dir, effects_path=None, max_age=1800):
     """(lines of a fresh twai_prebattle.txt or None, effects dict)."""
     eff = {}
     if effects_path:
-        try:
-            with open(effects_path, "r", encoding="utf-8") as f:
-                eff = json.load(f)
-        except (OSError, ValueError):
-            eff = {}
+        eff = read_json_or(effects_path, {})   # P2b T17 M6
     p = os.path.join(game_dir, "twai_prebattle.txt")
     try:
         if max_age is not None and time.time() - os.path.getmtime(p) > max_age:
@@ -848,11 +845,11 @@ def read_prebattle(game_dir, effects_path=None, max_age=1800):
 # Z13z5: the bridge logs "order A1.1,ability,com_rally: ability failed: ..." (without "o="; G13w4: no refusal was ever
 # seen with the old pattern); every key is read, report() keeps com_* and the tactician the others
 FAIL_RE = re.compile(r"order (?:o=)?([A-Z]\d+\.\d+),ability,([\w]+): (.*)$")
-OK_RE = re.compile(r"\] ability ([A-Z]\d+\.\d+) (com_\w+)\s*$")
+OK_RE = re.compile(r"\] ability ([A-Z]\d+\.\d+) (com_\w+|hard_\w+)\s*$")   # LND1 fix 13.12.: hard_* = a ship's Row Hard (twai_landing.row_seen)
 
 
 def parse_log_line(line):
-    """(unit, key, ok, text) for a bridge log line about an ability order (refused: every key; accepted: com_*), else None."""
+    """(unit, key, ok, text) for a bridge log line about an ability order (refused: every key; accepted: com_* and hard_*), else None."""
     m = FAIL_RE.search(line)
     if m:
         return m.group(1), m.group(2), False, m.group(3)
@@ -862,38 +859,8 @@ def parse_log_line(line):
     return None
 
 
-class LogTail:
+class LogTail(_LogTailBase):
     """Reads new lines of twai_log.txt (the bridge writes the result of every refused order there)."""
 
-    def __init__(self, path, every_s=3.0):
-        self.path = path
-        self.every = every_s
-        self.t = 0.0
-        self.pos = None
-
-    def poll(self, now=None):
-        now = time.time() if now is None else now
-        if now - self.t < self.every:
-            return []
-        self.t = now
-        try:
-            size = os.path.getsize(self.path)
-        except OSError:
-            return []
-        if self.pos is None or size < self.pos:
-            self.pos = size if self.pos is None else 0
-            if self.pos == size:
-                return []
-        out = []
-        try:
-            with open(self.path, "rb") as f:
-                f.seek(self.pos)
-                data = f.read(size - self.pos)
-            self.pos = size
-        except OSError:
-            return []
-        for line in data.decode("utf-8", errors="replace").splitlines():
-            r = parse_log_line(line)
-            if r:
-                out.append(r)
-        return out
+    def parse(self, line):
+        return parse_log_line(line)

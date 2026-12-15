@@ -28,6 +28,7 @@ writer before ARB0). Logs "IR1: <unit> idle 15 s: hammer on <E> (bound with <own
 round behind the line to <E>". Switch IR1_ON (False: the engine exactly as before). State tac._ir1. Never raises.
 No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import copy
 import math
 import sys
@@ -48,6 +49,8 @@ IR1_END_R = 1.0            # guessed (inv): a rider fight job ends under this lo
 IR1_WP_M = 30.0            # guessed: the round ride turns in this close to its last waypoint
 IR1_ROUND_MAX_M = 800.0    # guessed: no round ride longer than this (route length; B3 flanks lay 400 m apart)
 IR1_RETRY_S = 5            # guessed: an idle rider without a job looks again after this long
+IR1_VIL_ON = True          # IR1 fix 14.12. (owner game test 20261214_005304): in a village attack no hammer on a spear unit that
+                           # twai_cavapproach.unfit still refuses (SCV1's gate: own foot pins it long enough); off: as before
 IR1_NO_S = 15              # guessed: a target whose job ended softly is not taken again by that rider this long
 ROLES = ("shock_cav", "melee_cav")
 PREFIX = "IR1 "
@@ -58,16 +61,13 @@ PAUSE = ("F5 ", "SP2 ")    # parts of the charge cycle: the job waits, it is not
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _seg(p, a, b):
@@ -89,11 +89,7 @@ def _mem(tac, now):
     return m
 
 
-def _say(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import log as _say
 
 
 def candidate(tac, u):
@@ -207,6 +203,14 @@ def hammer_pick(ctx, u, rec, spears, now):
         prio = 0 if (mounted or CH._general(tac, e)) and any(CH.rider(tac, o) for o in mates) else 1
         cands.append((prio, dd, e["id"], e, mates))
     for _, _, _, e, mates in sorted(cands, key=lambda c: c[:3]):
+        why_no = _vil_no(tac, ctx.st, e) if IR1_VIL_ON else None   # IR1 fix 14.12.: SCV1's spear gate in a village attack
+        if why_no:
+            vs = rec.setdefault("vsay", {})
+            if now - vs.get(e["id"], -INF) >= 30:   # one line per rider and target every 30 s
+                vs[e["id"]] = now
+                _say(tac, "IR1: %s does not hammer %s: village attack, a spear unit not pinned yet (%s)" % (
+                    uid, e["id"], why_no))
+            continue
         if SR.ring(tac, ctx.st, _p(e), 0.0, spears) is not None or not _spear_free(ctx, _p(u), _p(e), spears):
             continue
         if CH.rider(tac, e):
@@ -219,6 +223,15 @@ def hammer_pick(ctx, u, rec, spears, now):
         if ok:
             return e, mates, why
     return None
+
+
+def _vil_no(tac, st, e):
+    """IR1 fix 14.12.: SCV1's reason why the spear e is no rider target yet in a village attack, or None. Never raises."""
+    try:
+        SC = sys.modules.get("twai_siegecav") or __import__("twai_siegecav")
+        return SC.vil_spear_no(tac, st, e)
+    except Exception:  # noqa
+        return None
 
 
 def _clear(ctx, a, b, skip_at=None):
@@ -236,7 +249,7 @@ def _clear(ctx, a, b, skip_at=None):
 def route(ctx, u, e, spears):
     """([A, B] rounded waypoints, min clearance, length) behind the own line to e, or None."""
     tac, st = ctx.tac, ctx.st
-    line = [o for o in tac.with_role(st, "line1") if LK.foot(tac, o) and not o.get("routing")
+    line = [o for o in tac.with_role(st, "line1") if LK.foot(tac, o) and not TRIP.rt(o, "T01-275", "twai_idlerider.route")
             and (o.get("men") or 0) > 0]
     if not line:
         return None

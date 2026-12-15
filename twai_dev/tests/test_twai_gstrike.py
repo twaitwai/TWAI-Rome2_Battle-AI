@@ -4,6 +4,8 @@ A strike on missile foot is carried through (no STRIKE_S timer, no re-check on t
 target, 10 s after the impact the strike ends. Free enemy cavalry still sends him away; other strikes keep the old rules.
 Run: PYTHONPATH=. python3 test_twai_gstrike.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import math
 import os
 import sys

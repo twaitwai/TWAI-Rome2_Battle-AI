@@ -40,8 +40,7 @@ WD_NOTE = ("LEAVING THE FIELD: the engine takes units off the field alive with t
            "fight on and do not withdraw.")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def on(battle):

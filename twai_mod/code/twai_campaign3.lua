@@ -1,4 +1,7 @@
 -- twai_campaign3.lua
+-- Version 3f (2026-12-15, PB1 fix, player report): an AI vs AI pending battle (end turn) writes no prebattle; attacker,
+--   defender, military_force and region are read only behind has_attacker/has_defender/has_military_force/has_region
+--   (a call on an empty interface crashes the engine, pcall cannot catch it).
 -- Version 3e (2026-11-29, GT1 and PACK2c): panel_opened() is exported. twai_boot.lua hands it a pre-battle window that opened
 --   before the campaign UI (a save loaded at the pre-battle screen opens it before UICreated, so this file, loaded on
 --   UICreated, missed it: game test 20261129_163307 wrote no prebattle).
@@ -147,14 +150,48 @@ local CHAR_CALLS = {
 local ATTRIBUTE_KEYS = {"authority", "cunning", "zeal", "character_attribute_authority",
 	"character_attribute_cunning", "character_attribute_zeal"}
 
+-- PB1 fix 15.12. (player report): a method called on an empty interface (no attacker, a character without a force or
+-- a region) crashes the engine itself, pcall cannot catch it. has(o, m) is true only when the has_ method m exists on o
+-- and returns true; a missing method (old API) counts as false, so the guarded read is skipped.
+local function has(o, m)
+	if not o then return false end
+	local ok, v = pcall(function()
+		local f = o[m]
+		if type(f) ~= "function" then return false end
+		return f(o)
+	end)
+	return ok and v == true
+end
+
+-- PB1 fix 15.12.: one side of a pending battle ("attacker" or "defender"), read only after pb:has_attacker() or
+-- pb:has_defender(); nil without one.
+local function pb_side(pb, side)
+	if not has(pb, "has_" .. side) then return nil end
+	return obj(function() return pb[side](pb) end)
+end
+
+-- PB1 fix 15.12.: true when the character belongs to a human faction.
+local function char_human(c)
+	if not c then return false end
+	return val(function() return c:faction():is_human() end) == "true"
+end
+
 local function describe_char(out, prefix, c)
 	if not c then out[#out + 1] = prefix .. "=none"; return end
 	for _, m in ipairs(CHAR_CALLS) do
 		out[#out + 1] = prefix .. "." .. m .. "=" .. val(function() return c[m](c) end)
 	end
 	out[#out + 1] = prefix .. ".faction=" .. val(function() return c:faction():name() end)
-	out[#out + 1] = prefix .. ".region=" .. val(function() return c:region():name() end)
-	out[#out + 1] = prefix .. ".units=" .. val(function() return c:military_force():unit_list():num_items() end)
+	if has(c, "has_region") then
+		out[#out + 1] = prefix .. ".region=" .. val(function() return c:region():name() end)
+	else
+		out[#out + 1] = prefix .. ".region=-"
+	end
+	if has(c, "has_military_force") then
+		out[#out + 1] = prefix .. ".units=" .. val(function() return c:military_force():unit_list():num_items() end)
+	else
+		out[#out + 1] = prefix .. ".units=-"
+	end
 	for _, k in ipairs(ATTRIBUTE_KEYS) do
 		out[#out + 1] = prefix .. ".attr(" .. k .. ")=" .. val(function() return c:attribute(k) end)
 		out[#out + 1] = prefix .. ".trait_points(" .. k .. ")=" .. val(function() return c:trait_points(k) end)
@@ -206,10 +243,15 @@ local function battle_key(pb)
 	if not pb then return nil end
 	local parts, known = {}, 0
 	for _, side in ipairs({"attacker", "defender"}) do
-		local c = obj(function() return pb[side](pb) end)
+		local c = nil
+		if has(pb, "has_" .. side) then c = obj(function() return pb[side](pb) end) end
 		local cqi = c and val(function() return c:cqi() end) or "-"
 		if cqi ~= "-" and cqi ~= "nil" then known = known + 1 end
-		parts[#parts + 1] = cqi .. "/" .. (c and val(function() return c:military_force():unit_list():num_items() end) or "-")
+		local n = "-"
+		if c and has(c, "has_military_force") then
+			n = val(function() return c:military_force():unit_list():num_items() end)
+		end
+		parts[#parts + 1] = cqi .. "/" .. n
 	end
 	if known == 0 then return nil end
 	parts[#parts + 1] = val(function() return pb:seige_battle() end)
@@ -220,10 +262,31 @@ local last_write = -1000
 local last_key = nil   -- RG2: key of the pending battle of the last prebattle write
 local seen_key = nil   -- RG2: key of the pending battle looked at last (written or held back); a fight belongs to it
 
+local last_skip_log = -1000   -- PB1 fix 15.12.: time of the last "prebattle skipped" log line
+
+-- PB1 fix 15.12. (player report): true when a human faction fights in the pending battle. Attacker and defender are
+-- read only behind has_attacker()/has_defender(). The Rome II pending battle has no secondary attacker or defender list
+-- (empire.retail.dll holds no such name), and the PendingBattle context has no character (context_character=none in
+-- every logged prebattle). A pre-battle window ("Panel ...") opens only on the player's screen, also when he joins as a
+-- reinforcement, so a panel event always counts as human.
+local function human_involved(event, pb)
+	if string.sub(tostring(event), 1, 6) == "Panel " then return true end
+	if not pb then return false end
+	return char_human(pb_side(pb, "attacker")) or char_human(pb_side(pb, "defender"))
+end
+
 local function write_prebattle(event, context)
 	local now = now_s()
 	local pb = obj(function() return context:pending_battle() end)
 	if not pb then pb = obj(function() return scripting.game_interface:model():pending_battle() end) end
+	-- PB1 fix 15.12.: AI vs AI pending battles (end turn) are not written; nothing of them is read beyond the human check
+	if not human_involved(event, pb) then
+		if since(last_skip_log, now) >= 30 then
+			last_skip_log = now
+			log("prebattle skipped: no human faction (AI vs AI)")
+		end
+		return
+	end
 	local key = nil
 	if RG2_ON then
 		local okk, k = pcall(battle_key, pb)
@@ -249,15 +312,21 @@ local function write_prebattle(event, context)
 	out[#out + 1] = "pending_battle=" .. (pb and "ok" or "-")
 	if RG2_ON then out[#out + 1] = "rg2_key=" .. tostring(key) end
 	if pb then
+		local both = has(pb, "has_attacker") and has(pb, "has_defender")
 		for _, m in ipairs(PB_CALLS) do
-			out[#out + 1] = "pb." .. m .. "=" .. val(function() return pb[m](pb) end)
+			-- PB1 fix 15.12.: side values (attacker_is_stronger, percentage_of_...) only with both sides present
+			if both or string.sub(m, 1, 4) == "has_" or not (string.find(m, "attacker") or string.find(m, "defender")) then
+				out[#out + 1] = "pb." .. m .. "=" .. val(function() return pb[m](pb) end)
+			else
+				out[#out + 1] = "pb." .. m .. "=-"
+			end
 		end
 		if val(function() return pb:seige_battle() end) == "true" then
 			siege_pending_t = now
 			out[#out + 1] = "siege_pending=true"
 		end
-		local att = obj(function() return pb:attacker() end)
-		local def = obj(function() return pb:defender() end)
+		local att = pb_side(pb, "attacker")
+		local def = pb_side(pb, "defender")
 		describe_char(out, "attacker", att)
 		describe_char(out, "defender", def)
 		local okp, errp = pcall(probe_char, out, "attacker", att)
@@ -430,7 +499,8 @@ local function on_panel_closed()
 	log("callback PanelClosedCampaign" .. (ok and " registered" or (" failed: " .. tostring(err))))
 end
 
-log("twai_campaign3.lua loaded (version 3e 2026-11-29: GT1 pre-battle window of a loaded save; 3d RG2 write gap "
+log("twai_campaign3.lua loaded (version 3f 2026-12-15: prebattle only with a human faction, has_ guards (player report); "
+	.. "version 3e 2026-11-29: GT1 pre-battle window of a loaded save; 3d RG2 write gap "
 	.. "per battle on " .. clock_name
 	.. (RG2_ON and "" or " (off: twai_rg2_off.txt)") .. "; 3c PB1 not fought mark, siege trigger, battle script 4f, keys "
 	.. (KEYS and "loaded" or "MISSING") .. ")")

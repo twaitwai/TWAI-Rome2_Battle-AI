@@ -21,6 +21,7 @@ Rules (field battles, phase engage or pursuit, not hopeless; hook after GE4/GE3 
    below MX1_NEED_RATIO times his power within the contact reach of the target).
 Logs "MX1: ...". State tac._mx1. Switch MX1_ON (off: no change). Never raises. No import of twai_tactics.
 """
+from twai_unitq import first_group_of   # P2b T15 M1
 import math
 import sys
 
@@ -39,30 +40,22 @@ IDLE_NAMES = ("Line 2", "others")
 GUARD = "Spear guard SP3b"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import err_always as _err_always   # P2b B err
 
 
 def _err(tac, e):
-    try:
-        tac.log("MX1 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_always(tac, "MX1 error: %s: %s", e)
 
 
 def _cav(tac, u):
     return tac.db.role_of(u) in CAV
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
 def _side_m():
@@ -72,11 +65,9 @@ def _side_m():
         return 300.0
 
 
-def _field(tac):
-    try:
-        return _mod("twai_pikepin").field(tac)
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import pikepin_field as _field
+from twai_unitq import say_once_m as _say_once_m   # P2b B say
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def guard_idle(tac, u, foes, own):
@@ -125,17 +116,11 @@ def flank_pool(tac, st, u, pool, kind):
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_mx1")
-    if m is None:
-        m = tac.__dict__["_mx1"] = {"idle": {}, "jobs": {}, "melee": {}, "said": set()}
-    return m
+    return _mem_get(tac, "_mx1", lambda: {"idle": {}, "jobs": {}, "melee": {}, "said": set()})
 
 
 def _say(tac, key, text):
-    m = _mem(tac)
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+    _say_once_m(tac, _mem(tac), key, text)
 
 
 def apply(tac, st, groups, foes):
@@ -164,10 +149,7 @@ def _apply(tac, st, groups, foes):
             fighters[a["id"]] = a
         else:
             m["melee"].pop(a["id"], None)
-    first = {}
-    for g in groups:
-        for x in g.get("units") or ():
-            first.setdefault(x, g)
+    first = first_group_of(groups)   # P2b T15 M1
     served = set()
     for u in sorted(own, key=lambda a: a["id"]):
         uid = u["id"]

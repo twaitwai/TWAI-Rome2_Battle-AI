@@ -25,6 +25,7 @@ b. HC1C_SHOCK_ON: a shock or melee rider (json role shock_cav or melee_cav, not 
    is HC_REARM_M and 30 m beyond its switch point away (a new run-up throws again, as HC1).
 Hook: twai_tactics Tactician.step (late). State tac._hc1c.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import sys
 
@@ -35,12 +36,11 @@ SHOCK_ROLES = ("shock_cav", "melee_cav")
 F5_STAY = "F5: stays in the melee"
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import say_once_safe as _say_once_safe   # P2b B say
 
 
 def _mem(tac):
@@ -51,13 +51,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text):
-    mem = _mem(tac)
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        try:
-            tac.log(text)
-        except Exception:  # noqa
-            pass
+    _say_once_safe(tac, _mem(tac), key, text)
 
 
 def _err(tac, where, e):
@@ -74,11 +68,7 @@ def _live(e):
     return e is not None and (e.get("men") or 0) > 0 and not e.get("routing") and not e.get("ghost")
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
 
 
 def rider(tac, u):

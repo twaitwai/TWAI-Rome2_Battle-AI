@@ -45,12 +45,10 @@ HAMMERS = {"hammer_left": -1, "hammer_right": 1}
 MISSILE_ROLES = ("missile_inf", "missile_cav", "artillery", "javelin_inf")   # twai_tactics.is_missile
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def _new():

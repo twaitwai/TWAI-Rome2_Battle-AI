@@ -25,6 +25,8 @@ SK1's fallback pick; MS1 (twai_mcover): cover list, MC_COVER_M, ARB2 claims, the
 Log "MTP1: A1.10 shoots the missile rider E1.7 (60 m, in range)", "MTP1: A1.10 has no own foot within 70 m of its
 firing place (nearest A1.4 140 m): stays near A1.4"; one line per key per MTP1_SAY_S; one "MTP1 error" line per battle.
 State tac._mtp1. Switch MTP1_ON (False: every hook returns its input). Never raises. No import of twai_tactics."""
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -40,12 +42,11 @@ MTP1_SAY_S = 30            # one line per key per this many seconds
 PLAN_HUNTS = ("missiles", "cavalry_first")   # twai_startplan.HUNTS that give his general HUNT_MISSILE_M already
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _mem(tac):
@@ -60,38 +61,21 @@ def _say(tac, m, key, now, text):
     if last is not None and 0 <= now - last < MTP1_SAY_S:
         return
     m["said"][key] = now
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _err(tac, e):
-    try:
-        m = _mem(tac)
-        if not m["err"]:
-            m["err"] = True
-            tac.log("MTP1 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_mem(tac, _mem(tac), "MTP1 error: %s: %s", e)
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _empty(u):
     return u.get("ammo") is not None and u["ammo"] <= 0
 
 
-def _rng(tac, u, rng=None):
-    if rng:
-        return float(rng)
-    d = tac.db.get(u["type"]) or {}
-    return float((d.get("missile") or {}).get("range") or u.get("range") or 120)
+from twai_unitq import missile_range as _rng
 
 
 def _general(tac, e):
@@ -124,7 +108,7 @@ def _riders(tac, st, u, foes, rng):
            and (a.get("men") or 0) > 0 and not a.get("routing")]
     out = []
     for e in foes:
-        if e.get("visible") is False or e.get("routing") or (e.get("men") or 0) <= 0 or _role(tac, e) != "missile_cav":
+        if e.get("visible") is False or TRIP.rt(e, "T01-338", "twai_missiletarget._riders") or (e.get("men") or 0) <= 0 or _role(tac, e) != "missile_cav":
             continue
         if _d(_p(e), _p(u)) <= reach and not any(_d(_p(e), _p(a)) < melee for a in own):
             out.append(e)
@@ -237,7 +221,7 @@ def _cover(tac, st, groups, by_unit, u, g, sp, cover_units, foes, reach):
     uid, now = u["id"], st.get("tick") or 0
     m = _mem(tac)
     pool = [a for a in cover_units if a["id"] != uid]
-    if not pool or any(_d(_p(u), _p(e)) < reach for e in foes if not e.get("routing")):
+    if not pool or any(_d(_p(u), _p(e)) < reach for e in foes if not TRIP.rt(e, "T01-339", "twai_missiletarget._cover")):
         m["cov"].pop(uid, None)
         return False   # no cover units, or in melee: it fights where it stands
     c = min(pool, key=lambda a: (_d(_p(a), sp), a["id"]))

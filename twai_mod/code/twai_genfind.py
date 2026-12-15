@@ -9,6 +9,10 @@ Decision per army (parse_state, once per battle: cached by the army's unit list)
   a. a unit with the bridge general flag, json role "general" or "general" in its key: that unit is the general;
   b. else every unit key starts with GAR_ (any case): the army has NO general (owner rule: by key prefix, no json rebuild);
   c. else the old fallback: unit X.1 is the general.
+NG1 fix 14.12. (b): when the state line has the cap gen_sa (the bridge's can_perform_special_ability check for
+com_rally / com_inspire_unit answered in this battle), the bridge flag alone (u["gen_flag"]) is the proof: an army gets
+exactly its flagged units (several allowed, e.g. a reinforcement general A1.9 next to A1.1), an army without one gets
+none ("no rally/inspire ability"); a, b and c are skipped. Without gen_sa (old pack, check off) a, b, c run as before.
 Each decided unit gets "gen_set" = True; twai_tactics.is_general then trusts its "general" flag instead of guessing X.1.
 When the TWAI army has no general: no general role, no general abilities, no endgame mode of the general, no personality
 text, the briefing line BRIEF_LINE, verdict "general in the fight none", prompt text about unit 1 made conditional.
@@ -21,6 +25,7 @@ import os
 NOGEN_ON = True     # NG1 switch for the whole package (owner 12.11.: on for his game test)
 
 GAR_PREFIX = "gar_"
+ABIL_CAP = "gen_sa"   # NG1 fix 14.12. (b): cap= token, the bridge's rally/inspire check works in this battle
 BRIEF_LINE = "NO GENERAL: settlement garrison only; no general role, no general abilities."
 PROMPT_NOTE = ("NO GENERAL: your army is a settlement garrison without a general in this battle. No unit gets the role "
                "general, there are no general abilities and no endgame mode of the general; rules about your own general "
@@ -73,8 +78,20 @@ def _role_general(u):
         return False
 
 
-def decide(key, us, raw):
-    """(set of general ids, how) for one army; raw = bridge/name general flag by id (before this module touched it)."""
+def _unum(gid):
+    try:
+        return int(gid.rsplit(".", 1)[1])
+    except (IndexError, ValueError):
+        return 10 ** 6
+
+
+def decide(key, us, raw, abil=None):
+    """(set of general ids, how) for one army; raw = bridge/name general flag by id (before this module touched it).
+    abil (NG1 fix 14.12. (b)): bridge flag alone by id when the bridge's rally/inspire check works in this battle
+    (cap gen_sa); then that flag is the proof: exactly the flagged units, none without one (no X.1 fallback)."""
+    if abil is not None:
+        gens = {u["id"] for u in us if abil.get(u["id"])}
+        return gens, ("rally/inspire ability" if gens else "no rally/inspire ability")
     gens = {u["id"] for u in us if raw.get(u["id"]) or "general" in u["type"].lower() or _role_general(u)}
     if gens:
         return gens, "general unit"
@@ -86,17 +103,24 @@ def decide(key, us, raw):
 
 def _note(key, us, gens, how):
     if not gens:
-        _say("General: %s has none (%s)" % (key, "settlement garrison only" if how == "garrison" else "no unit 1"))
+        why = {"garrison": "settlement garrison only", "no rally/inspire ability": "no rally/inspire ability"}
+        _say("General: %s has none (%s)" % (key, why.get(how, "no unit 1")))
         return
     by = {u["id"]: u for u in us}
-    gid = key + ".1" if key + ".1" in gens else sorted(gens)[0]
-    _say("General: %s = %s (%s; %s)" % (key, gid, by[gid]["type"], how))
+    ids = sorted(gens, key=_unum)   # by unit number: A1.9 before A1.10
+    if len(ids) == 1:
+        _say("General: %s = %s (%s; %s)" % (key, ids[0], by[ids[0]]["type"], how))
+    else:
+        _say("General: %s = %s; %s" % (key, ", ".join("%s (%s)" % (g, by[g]["type"]) for g in ids), how))
 
 
 def mark(st):
     """Hook twai_exec.parse_state (instead of the X.1 fallback): sets "general" and "gen_set" on every unit and
     st["nogen_armies"] (army keys without a general)."""
     raw = st.setdefault("gen_raw", {u["id"]: bool(u.get("general")) for u in st["units"]})
+    abil = None
+    if ABIL_CAP in (st.get("caps") or ()):   # NG1 fix 14.12. (b): the ability flag is the proof
+        abil = st.setdefault("gen_abil", {u["id"]: bool(u.get("gen_flag", raw.get(u["id"]))) for u in st["units"]})
     if _now[0] != id(st):
         _now[:] = [id(st), set()]
     armies = {}
@@ -105,9 +129,10 @@ def mark(st):
     none = set()
     for key, us in armies.items():
         sig = tuple((u["id"], u["type"], raw.get(u["id"], False)) for u in us)
+        sig += (None if abil is None else tuple(abil.get(u["id"], False) for u in us),)   # mode change: decide again
         hit = _cache.get(key)
         if hit is None or hit[0] != sig or hit[3] is not _db:
-            gens, how = decide(key, us, raw)
+            gens, how = decide(key, us, raw, abil)
             hit = _cache[key] = (sig, gens, how, _db)
         if _seen.get(key) != hit[1]:
             _seen[key] = hit[1]

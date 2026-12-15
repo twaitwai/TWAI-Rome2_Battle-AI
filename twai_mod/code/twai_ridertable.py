@@ -26,6 +26,7 @@ Logs: "F5T1: A1.5 stays in its GH2 job (task, prio 70): the F5 contact time ends
 "F5T1: A1.5 loses against as fast E1.3 but own spears A1.4 are 60 m away: out (owner A4b)",
 "F5T1: A1.5 stays in its CMD4 job (safety, prio 60): the F5 contact time ends only F5's own jobs".
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 F5T1_ON = True            # F5T1 (rebuild package 7): False = F5 and CX1 exactly as before
@@ -62,8 +63,9 @@ ROWS = (
 )
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def value(mod, name):
@@ -87,27 +89,14 @@ def on(tac):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_f5t1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_f5t1"] = {"tick": None, "said": set(), "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_f5t1", now, lambda: {"tick": None, "said": set(), "err": False})
 
 
 def _err(tac, e):
-    m = tac.__dict__.get("_f5t1") or {}
-    if not m.get("err"):
-        m["err"] = True
-        try:
-            tac.log("F5T1 error: %s: %s (today's F5 and CX1 lines)" % (type(e).__name__, e))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, tac.__dict__.get("_f5t1") or {}, "F5T1 error: %s: %s (today's F5 and CX1 lines)", e)
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def _arb5(tac, u, now, src, value, why, label, cls=None, g=None, effects=()):
@@ -119,8 +108,7 @@ def _arb5(tac, u, now, src, value, why, label, cls=None, g=None, effects=()):
         pass
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def held(tac, u, now, g=None):
@@ -182,7 +170,7 @@ def spears_near(tac, st, u, foes, e=None):
     r = float(CX.CX1_CHARGE_M)
     best = None
     for x in tac.own(st):
-        if x["id"] == u["id"] or x.get("routing") or (x.get("men") or 0) <= 0:
+        if x["id"] == u["id"] or TRIP.rt(x, "T01-439", "twai_ridertable.spears_near") or (x.get("men") or 0) <= 0:
             continue
         if not T.is_spear(tac.db.get(x["type"]) or {}, CX._role(tac, x)) or NR.touching(x, foes):
             continue

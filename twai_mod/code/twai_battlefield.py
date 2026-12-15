@@ -6,7 +6,7 @@ defender in_settlement=true, and there is no sally flag. The battle is then foug
 check twai_tactics.battle_kind() says "siege", the start plan uses strategy_siege_def.md and the give-up profile is
 "settlement defend" (hold).
 
-check() looks at the battlefield itself and switches tac.battle to a field battle in which the AI attacks when ALL hold:
+check() looks at the battlefield itself and switches tac.battle to a field battle (SO1R_ON: the campaign role stays, else the AI attacks) when ALL hold:
   1. the campaign kind is siege or settlement (not naval, not field, not already switched),
   2. no city map: tac.city is None and no *_city.json of this battle in twai_maps,
   3. the map evaluation after the click on Attack is not running any more (city lookup done),
@@ -14,7 +14,7 @@ check() looks at the battlefield itself and switches tac.battle to a field battl
      twai_prebattle.txt (or than the battle start),
   5. the terrain map (pass 2), if there is one, shows no settlement features (village/gate/tower/plaza/breach points,
      wall, gate, plaza or street cells, or at least SETTLE_HOUSE_CELLS building cells).
-The original fields of tac.battle stay; kind "field", ai "attacker", battle_type "land_sally" (so that twai_giveup
+The original fields of tac.battle stay; kind "field", ai as in the campaign (SO1R_ON; old flip: "attacker"), battle_type "land_sally" (so that twai_giveup
 picks the field profile), sally True, campaign_type and campaign_kind keep what the campaign said.
 Hook: twai_general2.Commander.so1 (deployment and every tick until decided). Switch FIELD_CHECK_ON.
 Risk: a real village whose city map is missing and whose terrain map shows no houses is read as a field battle.
@@ -24,7 +24,7 @@ own dict into tac._so1 every tick, so check() returned at once and a sally on op
 now lives in tac._sally_check (decision()), the check goes on after the battle start until decided and logs why it is
 still undecided ("SO1b: ..."). A sally found on open ground is marked sally_field: open_sally() lets the field gates
 take it as a plain field battle (twai_localplan.plain_field: CMD1-9 helpers, DD2, GH2, TWO1, DEF2, LV1, TERR2b;
-twai_javgeneral.gate: JG1; twai_battlemap.choose: TERR2 map). The army that sallies out attacks (owner rule).
+twai_javgeneral.gate: JG1; twai_battlemap.choose: TERR2 map). Owner 15.12.: the roles do NOT swap, the campaign attacker stays the attacker (SO1R_ON).
 """
 import os
 import time
@@ -41,6 +41,7 @@ HOUSE_CHAR = "H"
 CITY_KINDS = ("siege", "settlement")
 REASON = "battle type corrected: sally out, field battle"
 SO1B_ON = True                 # SO1b (owner 17.11.: new switches on): own decision attribute, undecided reason, field rules
+SO1R_ON = True                 # SO1 fix 15.12. (owner): a sally keeps the campaign role, no attacker/defender swap
 SALLY_ATTR = "_sally_check"    # SO1b: "kept" or "field" (twai_standoff owns tac._so1)
 UNDECIDED_LOG_S = 20.0         # SO1b: an unchanged undecided reason is logged again after this many seconds
 
@@ -157,12 +158,15 @@ def newest_terrain(game_dir):
 
 
 def as_field(battle):
-    """tac.battle as a field battle in which the AI attacks; the original fields stay."""
+    """tac.battle as a field battle; the original fields stay. With SO1R_ON the campaign role stays (the attacker of the
+    campaign map attacks on the open field too, owner 15.12.), else the old flip (AI defended -> AI attacks)."""
     b = dict(battle or {})
     bt = b.get("battle_type") or "-"
     night = " Night battle." if "Night battle." in str(b.get("text") or "") else ""
-    # the side inside the settlement sallies out and attacks: AI defended in the campaign -> AI attacks, and vice versa
-    ai = "defender" if b.get("ai") == "attacker" else "attacker"
+    if SO1R_ON:
+        ai = b.get("ai") or "attacker"       # SO1 fix 15.12.: a sally keeps the campaign role, only the ground is open
+    else:
+        ai = "defender" if b.get("ai") == "attacker" else "attacker"   # old flip: AI defended -> AI attacks, and vice versa
     b.update({"campaign_kind": b.get("kind"), "campaign_type": bt, "campaign_ai": b.get("ai"),
               "kind": "field", "ai": ai, "battle_type": "land_sally", "sally": True, "sally_field": SO1B_ON,
               "text": "BATTLE TYPE FIELD (sally out: campaign said settlement, battlefield is open ground); you "
@@ -217,7 +221,8 @@ def check(tac, terrain_json=None, st=None, game_dir=None, log=None, now=None, pe
     if guess:
         SF.drop_city(tac, game_dir, lambda s: _say(tac, log, s))   # SO2: guessed city map and siege mode go
     _say(tac, log, "Sally out: campaign said %s, battlefield is open ground (no city map, no buildings): field battle, "
-                   "AI %s" % (bt, "attacks" if tac.battle.get("ai") == "attacker" else "defends"))
+                   "AI %s%s" % (bt, "attacks" if tac.battle.get("ai") == "attacker" else "defends",
+                               " (SO1 fix: the campaign role stays)" if SO1R_ON else ""))
     _say(tac, log, tac.battle["text"])
     try:
         import twai_giveup as GU

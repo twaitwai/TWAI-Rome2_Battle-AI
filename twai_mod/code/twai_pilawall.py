@@ -27,8 +27,7 @@ PW_END_PHASES = ("city",)   # siege attack phases in which every unit gets fire 
 NO_ROLES = ("missile_inf", "missile_cav", "javelin_inf", "artillery", "shock_cav", "melee_cav", "chariot", "elephant")
 
 
-def _dist(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _dist
 
 
 def pila_range(tac, u):

@@ -53,8 +53,7 @@ BA2C_TOL_M = 8.0          # guessed, owner to tune: an attack may open the edge 
                           # (2 m wall gap + 8 = 10 m, SKV1_GAP_M: from 10 m between two edges it is a gap)
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
 
 
 def _mem(tac, now):

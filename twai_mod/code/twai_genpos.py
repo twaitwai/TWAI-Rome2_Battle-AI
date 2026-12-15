@@ -20,13 +20,16 @@ Part B, escort (escort_groups, in place of twai_startplan.escort_groups in Tacti
   prefix keeps it in twai_front2), and attacks it once it is within GE4_ENGAGE_M of the general or in melee with the
   escort. MS1 may not take it (escort_bound). Not needed: no escort group, its role or MS1 may use it.
 No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
 import twai_genescape as GE
 import twai_cmdcav as CMD4   # CMD4: a rider the cavalry group answers is no escort threat
+import twai_genhome as GH   # GE4 fix 14.12.: 2+ generals, each behind his own line (GH.GE4_MULTI_ON)
 
 GE4_ON = True            # GE4 (owner 21.11.): the general behind the centre, the escort only when a threat goes for him
+GE4_OWN_SLOT_ON = True   # B-T04-1 fix 12.12.: the tactician writes no front or escort slot where GE4 owns the slot (owns_slot); off = as before
 GE4_THREAT_M = 300.0     # B: a threat is within this of the general ...
 GE4_CLOSE_MS = 1.5       # B: ... and behind the own line or closing on him at least this fast
 GE4_CLOSE_S = 3          # B: closing measured over this many seconds
@@ -41,12 +44,11 @@ SLOT = "General"                      # the general's slot move in Tactician.gen
 SLOT_NOTE = "General behind"          # its notes: "General behind the line", "General behind X (...)" (shadow)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _xz(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _xz
+from twai_unitq import err_msg as _err_msg   # P2b B err
 
 
 def _T(tac):
@@ -71,22 +73,11 @@ def _meta(tac, now):
 
 
 def _err(tac, ex):
-    msg = "%s: %s" % (type(ex).__name__, ex)
-    try:
-        m = tac.__dict__.get("ge4")
-        seen = m["err"] if isinstance(m, dict) and isinstance(m.get("err"), set) else set()
-        if msg in seen:
-            return
-        seen.add(msg)
-        tac.log("GE4 error: %s" % msg)
-    except Exception:  # noqa
-        pass
+    m = tac.__dict__.get("ge4")
+    _err_msg(tac, m["err"] if isinstance(m, dict) and isinstance(m.get("err"), set) else set(), "GE4 error: %s", ex)
 
 
-def _say(tac, m, key, tok, text):
-    if m["said"].get(key) != tok:
-        m["said"][key] = tok
-        tac.log(text)
+from twai_unitq import say_class as _say   # P2b T17 M3
 
 
 def _general(tac, st):
@@ -135,7 +126,7 @@ def _update(tac, st, foes, now):
         right = max(u["x"] * lat[0] + u["z"] * lat[1] + h for u, h in zip(ln, half)) if ln else None
         for e in foes:
             d = _d(_xz(e), gp)
-            if e.get("routing") or d > GE4_THREAT_M:
+            if TRIP.rt(e, "T01-240", "twai_genpos._update") or d > GE4_THREAT_M:
                 continue
             if CMD4.escort_free(tac, e["id"], now):   # CMD4: the cavalry group answers this rider, no escort for it
                 continue
@@ -187,6 +178,17 @@ def owns_escort(tac, st):
     try:
         return on(tac)
     except Exception as ex:  # noqa
+        _err(tac, ex)
+        return False
+
+
+def owns_slot(tac, st):
+    """B-T04-1 fix 12.12. (owner rule GE4 21.11.): True when GE4 decides the general's slot this tick (field, not
+    hopeless, line 1 present). The tactician's old slot code (FRONT_FOLLOW front slot, behind the escort) then leaves
+    the slot to the place behind the centre of line 1 instead of writing a spot that GE4 overwrites. Never raises."""
+    try:
+        return bool(GE4_ON and GE4_OWN_SLOT_ON) and on(tac) and bool(_line1(tac, st))
+    except Exception as ex:  # noqa: BLE001
         _err(tac, ex)
         return False
 
@@ -292,6 +294,36 @@ def apply(tac, st, groups, foes, used):
         _err(tac, ex)
 
 
+def _slot_multi(tac, st, groups, foes, m, now):
+    """GE4 fix 14.12.: with 2 or more generals every general's slot group goes behind his own line (twai_genhome); the
+    single general path below stays as it was. True: this path handled the tick."""
+    homes = GH.assign(tac, st)
+    if not homes:   # field with one general: {} (the single path below); a village attack: 1 or more homes
+        return False
+    if GE.job(tac, now) is not None:
+        return True
+    T = _T(tac)
+    fwd = tac.axes()[0]
+    give, give_back = float(getattr(T, "GENERAL_GIVE_M", 45.0)), float(getattr(T, "GENERAL_GIVE_BACK_M", 25.0))
+    for gid, h in homes.items():
+        g = st["by_id"].get(gid)
+        grp = next((x for x in groups if gid in (x.get("units") or [])), None)
+        note = str(tac.notes.get(gid) or "")
+        if (g is None or grp is None or grp.get("name") != SLOT or grp.get("task") != "move" or not grp.get("to")
+                or not note.startswith(SLOT_NOTE) or not h.get("pt")):
+            continue
+        p = tac.esc_keep(tuple(h["pt"]), foes, now)
+        close = min((_d(_xz(e), p) for e in foes), default=1e9)
+        if close < give:                           # Z15b give-way of the old slot
+            k = min(give_back, give - close)
+            p = (p[0] - fwd[0] * k, p[1] - fwd[1] * k)
+        grp["to"] = [p[0], p[1]]
+        grp["positions"] = [{"unit": gid, "x": p[0], "z": p[1]}]
+        tac.notes[gid] = "General behind his own group (GE4)"
+        _say(tac, m, "slot_" + gid, h["key"], "GE4: general %s behind %s (%.0f, %.0f)" % (gid, h["key"], p[0], p[1]))
+    return True
+
+
 def _slot(tac, st, groups, foes, used):
     """Part A: changes the general's slot group in place."""
     if not GE4_ON:
@@ -301,6 +333,8 @@ def _slot(tac, st, groups, foes, used):
             return
         now = st["tick"]
         m = _update(tac, st, foes, now)
+        if GH.GE4_MULTI_ON and _slot_multi(tac, st, groups, foes, m, now):
+            return
         g = _general(tac, st)
         if g is None or GE.job(tac, now) is not None:
             return
@@ -323,8 +357,14 @@ def _slot(tac, st, groups, foes, used):
             k = min(give_back, give - close)
             p = (p[0] - fwd[0] * k, p[1] - fwd[1] * k)
         old = (float(grp["to"][0]), float(grp["to"][1]))
-        if _d(old, p) < 1.0:
-            m["said"].pop("slot", None)
+        if _d(old, p) < 1.0 and not GE4_OWN_SLOT_ON:
+            m["said"].pop("slot", None)   # as before the B-T04-1 fix
+            return
+        if _d(old, p) < 1.0:   # the tactician's slot already is this place (owns_slot, B-T04-1 fix 12.12.)
+            grp["to"] = [p[0], p[1]]   # the exact GE4 place, as when it overwrote the old slot
+            grp["positions"] = [{"unit": g["id"], "x": p[0], "z": p[1]}]
+            tac.notes[g["id"]] = "General behind the centre of the line (GE4)"
+            _say(tac, m, "slot", "centre", "GE4: general %s behind the centre (%.0f, %.0f)" % (g["id"], p[0], p[1]))
             return
         tok, was = _was(tac, st, note, old)
         grp["to"] = [p[0], p[1]]

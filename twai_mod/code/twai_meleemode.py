@@ -34,19 +34,10 @@ SEND_TASKS = ("move", "halt", "attack")   # only these groups get a melee,0 line
 EVADE_PREFIX = "Escape SV1"   # twai_skirmevade.GROUP_PREFIX
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
 
 
-def _role(u, st):
-    db = (st or {}).get("pj2_db")   # the tactician's unit data (twai_pilanow.mark), None when unknown
-    try:
-        return db.role_of(u) if db is not None else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role_pj2 as _role
 
 
 def rider(u, st):

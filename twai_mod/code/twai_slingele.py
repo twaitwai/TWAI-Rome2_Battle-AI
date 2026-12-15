@@ -22,12 +22,10 @@ SLE1_ELE_M = 120.0    # guessed (brief): metres off the distance of a free enemy
 SLE1_FREE_M = 35.0    # guessed: an own unit this close to the elephant = in melee (CONTACT 25 m x 1.4, as missile_groups)
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac):
@@ -37,11 +35,7 @@ def _mem(tac):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import log as _log
 
 
 def prime(tac, st):
@@ -61,11 +55,7 @@ def is_sling(tac, u):
     return (d.get("missile") or {}).get("type") == "sling" and not (u.get("ammo") is not None and u["ammo"] <= 0)
 
 
-def sling_range(tac, u, rng=None):
-    if rng:
-        return float(rng)
-    d = tac.db.get(u["type"]) or {}
-    return float((d.get("missile") or {}).get("range") or u.get("range") or 120)
+from twai_unitq import missile_range as sling_range
 
 
 def _free(tac, e):

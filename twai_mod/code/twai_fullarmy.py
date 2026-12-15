@@ -32,8 +32,7 @@ PREBATTLE = "twai_prebattle.txt"
 FRESH_S = 1800           # the prebattle file counts only this fresh (as twai_tactics.battle_kind)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _mem(tac):
@@ -44,15 +43,10 @@ def _land_e(u):
     return u.get("side") == "E" and u.get("kind") != "ship"
 
 
-def _alive(u):
-    return (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive_plain as _alive
 
 
-def _pw(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _pw
 
 
 # ---------------------------------------------------------------- prebattle count

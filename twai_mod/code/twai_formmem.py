@@ -186,13 +186,7 @@ class FormMem:
         return fact_of(r[0])
 
 
-def _log(tac, text):
-    lg = getattr(tac, "log", None)
-    if callable(lg):
-        try:
-            lg(text)
-        except Exception:  # noqa
-            pass
+from twai_unitq import log_safe as _log
 
 
 def _mem(tac):

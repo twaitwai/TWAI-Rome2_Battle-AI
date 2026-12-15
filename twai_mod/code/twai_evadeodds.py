@@ -33,16 +33,14 @@ def _SV():
     return sys.modules.get("twai_skirmevade") or __import__("twai_skirmevade")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _ok(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing") and u.get("visible") is not False
+from twai_unitq import alive_visible as _ok
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 
 def _speed(tac, x):
@@ -55,7 +53,7 @@ def shoots(tac, x, tgt):
     a = x.get("ammo")
     if (a is not None and float(a) <= 0) or tac.db.role_of(x) not in SHOOTERS:
         return False
-    r = float(x.get("range") or ((tac.db.get(x.get("type")) or {}).get("missile") or {}).get("range") or 0)
+    r = float(db_range(tac.db, x) or x.get("range") or 0)
     return r > 0 and _d(_p(x), _p(tgt)) <= r + SV2_ODDS_PAD_M
 
 

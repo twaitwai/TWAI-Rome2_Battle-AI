@@ -31,6 +31,7 @@ ARB7a (twai_mayleave.ARB7A_ON, field only): after the phalanx hold the gate asks
 reason AND safe, MK1 folded in); sieges and the switch off keep the rule below.
 NRP1 (test 05.12., NRP1_ON, field): a phalanx in the NR1d hold whose leaving order passes relievers() leaves ("NRP1:").
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 
 import twai_tactics as T
@@ -67,16 +68,13 @@ PROMPT_NOTE = ("\nMELEE: a unit in melee never steps back or marches away unless
                "order for it into an attack on the enemy in contact.\n")
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _alive(u):
-    return u["men"] > 0 and not u["routing"]
+from twai_unitq import alive_strict as _alive
 
 
 def _alt_ok(a, b):
@@ -200,10 +198,7 @@ def relievers(mem, own, u, near, now, orders, foes, skip, tac=None):
 def _say(tac, mem, uid, kind, text):
     if (uid, kind) not in mem["said"]:
         mem["said"].add((uid, kind))
-        try:
-            tac.log(text)
-        except Exception:  # noqa
-            pass
+        _ulog(tac, text)   # P2b T17 M1
 
 
 def _f(v):

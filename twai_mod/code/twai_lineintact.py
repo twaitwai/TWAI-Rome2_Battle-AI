@@ -80,8 +80,7 @@ ACT_CLS = ("role", "shape", "other")
 KEEP_OWN = ("PK1",)
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
 
 
 def _mem(tac, now):

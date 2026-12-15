@@ -62,6 +62,7 @@ pieces, no new rule:
     Switch VIL5_WAY_ALL_ON (off: the walks as before). State only in the walk records (keys v5*).
 Switch VIL5_ON (owner 17.11.: new switches on); off: VIL4h and DG1 exactly as before. Never raises. State tac._vil5.
 Log prefix "VIL5: "."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import zlib
 import sys
@@ -94,16 +95,13 @@ VIL5_END_M = 40.0        # guess 09.12.: defence walks: enemies this near the sl
 LBL = "VIL5: "
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def mem(tac):
@@ -589,7 +587,7 @@ def race(tac, st, x, foes, own, back_s):
     """Point 4: (enemy, text) of an enemy that reaches the slot of entry x before the holder could be back (back_s
     seconds), or None. Bound enemies start at REPLY1 free_at (never: skipped)."""
     NR, RP = _m("twai_noretreat"), _m("twai_reply")
-    live = [o for o in own if not o.get("routing")]
+    live = [o for o in own if not TRIP.rt(o, "T01-582", "twai_vil5.race")]
     for f in _live(foes):
         if f.get("visible") is False:
             continue

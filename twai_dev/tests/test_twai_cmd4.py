@@ -155,16 +155,17 @@ check("4 the screen point lies 40 m from the core towards E1.1, facing E1.1",
 run(t1, scene(101, S1))
 check("5 log only on a change: one screen line and one join line in two ticks",
       len(c4(lg1)) == 2 and c4(lg1)[0].startswith("CMD4: cavalry group screens against E1.1 (ratio %.2f with the general, "
-                                                    "needs 2.0): A1.1, A1.5, A1.6" % exp_g)
+                                                    "needs %.1f): A1.1, A1.5, A1.6" % (exp_g, C4.CMD4_GEN_R))   # owner 15.12.: CMD4_GEN_R 1.5
       and c4(lg1)[1].startswith("CMD4: general A1.1 joins the cavalry group (ratio %.2f with him, %.2f without)"
                                 % (exp_g, exp_s)), c4(lg1))
 st2 = scene(100, S1, **{"A1.5": {"men": 79}, "A1.6": {"men": 79}})
 r18 = gp_sum(st2, ("A1.1", "A1.5", "A1.6"), ("E1.1",))
 lg2 = []
 gs = run(tactician(lg2), st2)
-check("6 same group at ratio %.2f: no group, the general keeps his slot, no CMD4 line" % r18,
-      1.75 <= r18 < 1.85 and holder(gs, "A1.1").get("name") == "General" and not any(
-          str(g.get("name")).startswith("Cav group") for g in gs) and not c4(lg2), (r18, c4(lg2)))
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): a ratio of 1.78 is over the general's need now, the group takes him in
+check("6 same group at ratio %.2f (owner 15.12.: CMD4_GEN_R 1.5): the general joins the group, one join line" % r18,
+      1.75 <= r18 < 1.85 and str(holder(gs, "A1.1").get("name")).startswith("Cav group A1.1")
+      and any("general A1.1 joins the cavalry group" in x for x in c4(lg2)), (r18, c4(lg2)))
 st3 = scene(100, S3)
 r3 = gp_sum(st3, ("A1.4", "A1.5", "A1.6"), ("E1.1",))
 lg3 = []
@@ -216,6 +217,9 @@ check("11 E1.1 closes on a member: screen -> charge; the general charges, javeli
       and any("charges E1.1 (closes on" in x for x in c4(lgc)), (gc1, gc5, c4(lgc)))
 
 print("--- 3. fall back")
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0) moves the keep value to 1.2; this section tests the fall back below 1.7, so it
+# runs with the old need of 2.0 (the keep value 1.7 in the texts)
+_GEN_R15, C4.CMD4_GEN_R = C4.CMD4_GEN_R, 2.0
 lgf = []
 tf = tactician(lgf)
 S1N = {k: v for k, v in S1.items() if k != "A1.7"}   # no line 2 spears near his slot: no safety on his way back
@@ -252,6 +256,7 @@ check("14b javelins spent while screening (no core) with the faster E1.6 near th
       and holder(gs, "A1.5").get("name") == "Cav group A1.5 falls back"
       and any(x.startswith("CMD4: cavalry group falls back (no skirmisher)") for x in c4(lga)), (c4(lga), holder(gs, "A1.1")))
 
+C4.CMD4_GEN_R = _GEN_R15
 print("--- 4. other rules release, CH1, lists")
 lgh = []
 th = tactician(lgh)
@@ -373,11 +378,19 @@ check("22 full step, switch off: no Cav group, no CMD4 line, no CMD4 state, no s
 kw18 = {"A1.5": {"men": 79}, "A1.6": {"men": 79}}
 _t1, o18_on, _l1 = steps(True, S1, 8, kw18)
 _t2, o18_off, _l2 = steps(False, S1, 8, kw18)
-check("23 a battle where the group stays in hold: switch on and off give identical groups, abilities, roles every tick",
-      o18_on == o18_off and _t1._cmd4["state"] == "hold", [k for k in range(len(o18_on)) if o18_on[k] != o18_off[k]])
-check("24 defaults: owner 1.5 / 2.0, guessed keep 0.3, hold 5 s, fall back 10 s, screen 40 m, switch on",
+# owner 15.12.: CMD4_GEN_R 1.5: the 1.78 scene is no hold any more (the group acts with the general), the identity
+# check moves to a scene with weaker riders (23b)
+check("23 a battle at ratio 1.78 (over CMD4_GEN_R 1.5, owner 15.12.): the group acts, switch on and off differ",
+      o18_on != o18_off and _t1._cmd4["state"] != "hold", _t1._cmd4["state"])
+kw17 = {"A1.5": {"men": 40}, "A1.6": {"men": 40}}
+_t3, o17_on, _l3 = steps(True, S1, 8, kw17)
+_t4, o17_off, _l4 = steps(False, S1, 8, kw17)
+check("23b a battle where the group stays in hold (ratio %.2f under 1.5): switch on and off give identical groups, "
+      "abilities, roles every tick" % gp_sum(scene(100, S1, **kw17), ("A1.1", "A1.5", "A1.6"), ("E1.1",)),
+      o17_on == o17_off and _t3._cmd4["state"] == "hold", [k for k in range(len(o17_on)) if o17_on[k] != o17_off[k]])
+check("24 defaults: owner 1.5 / 1.5 (CMD4_GEN_R owner 15.12., was 2.0), guessed keep 0.3, hold 5 s, fall back 10 s, screen 40 m, switch on",
       OLD[0] is True and (C4.CMD4_SOLO_R, C4.CMD4_GEN_R, C4.CMD4_KEEP_D, C4.CMD4_STATE_S, C4.CMD4_FALL_S,
-                          C4.CMD4_SCREEN_M) == (1.5, 2.0, 0.3, 5, 10, 40.0), OLD)
+                          C4.CMD4_SCREEN_M) == (1.5, 1.5, 0.3, 5, 10, 40.0), OLD)
 
 C4.CMD4_ON, CH.CH1_ON, CH.CH1B_ON, CS.CS1_ON = OLD
 print("CMD4: %d checks, %d fails" % (count[0], len(fails)))

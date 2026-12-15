@@ -23,6 +23,7 @@ own riders beside it do not pin it):
 Never raises: on an error the old behaviour stays ("SR1 error: ..." once). No import of twai_tactics at load time.
 Switch SR1_ON. State tac._sr1.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import sys
 
@@ -47,16 +48,13 @@ SR1_REAR_DEG = 110.0       # as twai_cavspear.SP2_REAR_DEG: a rider this far off
 PULL_ACTIONS = ("withdraw", "retreat")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _seg_k(p, a, b):
@@ -88,10 +86,7 @@ def _say(tac, key, text):
     if key in m["said"]:
         return
     m["said"].add(key)
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def _rider(tac, u):
@@ -101,10 +96,7 @@ def _rider(tac, u):
         return u.get("kind") == "cav"
 
 
-def _alt_ok(a, b):
-    if a.get("alt") is None or b.get("alt") is None:
-        return True
-    return abs(a["alt"] - b["alt"]) <= 5.0
+from twai_unitq import alt_ok as _alt_ok
 
 
 # ---------------------------------------------------------------- free spears

@@ -31,6 +31,7 @@ T.H1_ON = False
 T.F5_ON = True
 GNP.GN1_ON = False        # GN1's forecast is not under test here (as test_twai_cx1.py)
 CX.CX1_ON = MCV.MCAV1_ON = True
+CX.CX1_ESC_RATIO_ON = False   # pin 14.12.: these scenes ride out at a small speed edge (old plain faster test); the new ratio is tested in test_twai_cx1_esc_1412.py
 RT.F5T1_ON = True         # the package under test (the regression may run the file with the switch off)
 fails = []
 

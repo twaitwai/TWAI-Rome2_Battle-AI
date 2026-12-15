@@ -38,15 +38,10 @@ CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
 MISSILE_ROLES = ("missile_inf", "javelin_inf", "artillery")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _facing(bearing):
-    if bearing is None:
-        return None
-    r = math.radians(bearing)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import facing_vec as _facing
 
 
 def _angle(a, b):

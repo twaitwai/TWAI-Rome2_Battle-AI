@@ -64,19 +64,14 @@ WEAK_TASKS = ("hold", "delay")
 INF = float("inf")
 
 
-def _mod(name):
-    try:
-        return sys.modules.get(name) or __import__(name)
-    except ImportError:
-        return None
+from twai_unitq import mod_or_none as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _mem(tac, now):
@@ -100,9 +95,7 @@ def _err(tac, e):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD5C_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD5c: " + text)
+    _say_every(tac, m, key, now, "CMD5c: " + text, CMD5C_SAY_S)
 
 
 def _fresh_n(tac, now):
@@ -440,7 +433,8 @@ def _gate(tac, st):
 def _lost(tac, st, board, m, now):
     T, GU, CMD = _mod("twai_tactics"), _mod("twai_giveup"), _mod("twai_command")
     if getattr(tac, "hopeless", False) or not getattr(T, "HOPELESS_ON", False) or not CMD.field(tac) \
-            or GU.hold_profile(tac) or getattr(tac, "phase", None) not in ("engage", "pursuit"):
+            or GU.hold_profile(tac) or getattr(tac, "phase", None) not in ("engage", "pursuit") \
+            or not GU.contact_ok(tac, st):   # GU2 (owner 13.12.): not before the first contact + 120 s
         m["lt0"] = None
         return
     why = _lines_broken(tac, st, board, m, now)

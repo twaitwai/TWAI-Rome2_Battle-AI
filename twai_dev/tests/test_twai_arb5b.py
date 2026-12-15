@@ -9,6 +9,8 @@ veto, stale groups, same in effect, ARB7b hold, the leader ask, shadow, summary,
 escort_job, SPG1's job group sends SPG1's order) and full Commander scenes 1 to 6 with the switch on and off.
 Start: python twai_dev\\tests\\test_twai_arb5b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_wingpic").REPLY1_PIC_ON = False
+# REPLY1 fix 15.12.: pinned off: scene 3 needs the FE1 hunt for the GE3 rescue; the wing there is "cover" (outnumbered) and the picture ends the hunt (test_twai_wingpic_1412.py)
 import copy
 import hashlib
 import math
@@ -39,6 +41,7 @@ import twai_spearsongen as SOG  # noqa: E402
 import twai_startplan as SP  # noqa: E402
 import twai_tactics as T  # noqa: E402
 __import__("twai_idlerider").SPV1_ON = False   # pin 07.12. (SPV1): the rider evade moves scene 3 (cav-spears) ARB0b lines on/off 8/5; this test pins the ARB5b on/off fingerprint
+__import__("twai_cavspear").SP2_FIELD_ON = False   # pin 15.12. (SP2 field gate, CAV step 1): scene 3 (cav-spears) runs another course with the spear gate (SU1 sends no rider to free spears); this test pins the ARB5b on/off fingerprint, the gate is tested in test_twai_sp2_field_1412.py
 
 fails = []
 N = [0]
@@ -492,7 +495,7 @@ for no in sorted(S.SCENES):
                    "sha": hashlib.sha1(repr(cap["sent"]).encode()).hexdigest()[:10],
                    "err": [x for x in cap["logs"] if x.startswith(("ARB5 error", "ARB5b error"))],
                    "b5lines": len([x for x in cap["logs"] if x.startswith("ARB5b")]),
-                   "pp": len([x for x in cap["logs"] if x.startswith("ARB0b")]),
+                   "pp": len([x for x in cap["logs"] if x.startswith("ARB0b") and not x.startswith("ARB0b rider:")]),   # ARB0b fix 11.12.: rider lines are no churn lines
                    "exec": dict(b.get("exec") or {}), "n": dict(b.get("n") or {}), "mem": calls[0],
                    "b5": "b5" in (tac.__dict__.get("_arb5") or {})}
     scen[no] = out

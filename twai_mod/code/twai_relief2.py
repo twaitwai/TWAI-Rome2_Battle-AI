@@ -61,12 +61,10 @@ R2_CAV_CLEAR_M = 40.0     # the rear is open: no other enemy this close to the r
 R2_CAV_JOB_S = 45         # a cavalry relief lasts this long at most (then the rider goes back to its role)
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(u):
-    return u["men"] > 0 and not u["routing"]
+from twai_unitq import alive_strict as _alive
 
 
 def _mem(tac):
@@ -76,17 +74,10 @@ def _mem(tac):
     return m
 
 
-def _say(tac, mem, key, text):
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_mem as _say
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role
 
 
 def is_foot(tac, u):

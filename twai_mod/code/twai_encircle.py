@@ -39,16 +39,12 @@ RIDER_ROLES = ("shock_cav", "melee_cav")   # riders that relieve (they hit the r
 NAME = "H2b relieve %s"
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_rl2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_rl2"] = {"tick": None, "since": {}, "skip": {}, "pick": {}, "last": {}, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_rl2", now, lambda: {"tick": None, "since": {}, "skip": {}, "pick": {}, "last": {}, "said": {}})
 
 
 def _say(tac, m, key, now, text):

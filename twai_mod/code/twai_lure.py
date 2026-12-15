@@ -59,30 +59,19 @@ SKIRM_ROLES = ("missile_inf", "javelin_inf", "missile_cav")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
-def _role(tac, u):
-    try:
-        return tac.eff_role(u)
-    except Exception:  # noqa: BLE001
-        try:
-            return tac.db.role_of(u)
-        except Exception:  # noqa: BLE001
-            return None
+from twai_unitq import role_eff as _role
 
 
 def _mem(tac, now):
@@ -92,11 +81,7 @@ def _mem(tac, now):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _say_once(tac, m, key, text):

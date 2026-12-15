@@ -25,34 +25,21 @@ F5 = "F5 "            # FX2: F5 cycle groups (pull out, back, counter): CS2 yiel
 F5_YIELD = {"id": None}   # FX2: keep() result for a rider in an F5 group: CS1 leaves its group alone
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_cs2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):
-        m = tac.__dict__["_cs2"] = {"k": {}, "first": {}, "gt": None, "said": {}, "tick": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_cs2", now, lambda: {"k": {}, "first": {}, "gt": None, "said": {}, "tick": None})
 
 
-def _say(tac, m, uid, key, text):
-    if m["said"].get(uid) == key:
-        return
-    m["said"][uid] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import say_unit as _say
 
 
 def soft(tac, e):

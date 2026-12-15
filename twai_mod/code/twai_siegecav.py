@@ -35,13 +35,17 @@ enemies is a blockade, and the force ratio stops lone charges.
    (vil_riders: gen_out).
 The outside wait needs GQ1b (twai_siege.ATT_GATE_QUEUE on). State: SiegeAttack._scv1, walker record keys scv_ok and
 scv_hold. Log prefix "SCV1:" (forecast lines "SCV1: forecast ..."). Switch off: every hook gives the old orders.
+SCV1 fix 12.12. (owner 11.12.): the exception for a rider-heavy army (section at the end, `rh`; switch SCV1_RH_ON):
+no foot to wait for, so the riders take the gate in melee mode and attack in a settlement, the force checks stay.
 No import of twai_tactics / twai_siege (no cycle)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_cavapproach as CA
 import twai_forecast as FC
 import twai_route as RT
 import twai_streets as STR
+import twai_strength as STR1M
 
 SCV1_ON = True               # switch (owner 06.12.2026)
 SCV1_VIL_ON = True           # SCV1 fix 09.12. (owner): the same rider rule when TWAI attacks a village (vil_riders, gaps as entries)
@@ -62,19 +66,25 @@ SCV1_STRIKE_M = 80.0         # at the end of its way a rider strikes only a targ
 SCV1_HOLD_S = 15             # a rider holding at its last knot ends the ride after this long
 SCV1_MATE_M = 120.0          # riders riding at the same front this near to the target count as mates at the strike
 SCV1_GUARD_M = 30.0          # flank guard: engage distance when the force check refuses the nearest enemy outside
+SCV1_WEAK_ON = True          # SCV1 fix 14.12. (owner game test 20261214_005304): the riders' wait gap counts how strong his holders
+SCV1_WEAK_M = 300.0          # are (VIL4d's weak_share per gap, tac._vil_hold): all of his foot on a gap counts this much farther
+SCV1_SPEAR_GATE_ON = True    # SCV1 fix 14.12.: in a village attack any rider writer (IR1) takes a spear only when CA's pin gate lets it
 SCV1_LOG_S = 20              # repeated lines at most this often
 GUARD_OLD_M = 120.0          # the old flank guard engage distance (twai_siege._other_groups)
 SCV1_GEN_ON = True           # SCV1 fix 09.12. (owner, session 20261209_103058): in a settlement the general's unit
                              # rides no street strike at a braced spear or pike unit or by a way through a spear front,
                              # and is not kept in the melee of a spear front (GEN4 F6 pull out instead)
 SCV1_GEN_STEP_M = 5.0        # his way is checked at points this far apart
+SCV1_RH_ON = True            # SCV1 fix 12.12. (owner 11.12.): a rider-heavy army is the exception to "riders wait for the foot"
+SCV1_RH_SHARE = 0.7          # guessed: rider share (men-weighted power, the general not counted) from which an army is rider-heavy
+SCV1_RH_OUT = 0.1            # ... and it stays so until the share falls this far below (no flicker)
+SCV1_RH_FOOT_MEN = 20        # guessed: a melee foot unit with fewer men is not fit to take a gate
+SCV1_RH_UNITS = 2            # fallback when twai_siege.ATT_BURN_UNITS is unreadable: the units a gate job takes
 LBL = "SCV1: "
 
 
 # ---------------------------------------------------------------- SCV1 fix 09.12.: the general and spear fronts
-def _settle(tac):
-    """A settlement battle (village or siege: battle kind "siege", as VIL5 and DG1 tell it)."""
-    return (getattr(tac, "battle", None) or {}).get("kind") == "siege"
+from twai_unitq import settle_battle as _settle
 
 
 def _is_gen(tac, u):
@@ -143,12 +153,10 @@ def gen_out(tac, st, u, foes):
     return q, on[0]["id"]
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _mem(sa):
@@ -167,7 +175,13 @@ def _say(sa, key, now, text):
 
 
 def _foot(tac, st):
-    return [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing")]
+    """The own units that hold a gate area and pin enemies: foot; in a rider-heavy army without a fit foot unit (SCV1 fix
+    12.12.) also the riders (rh bypass: nobody else is there to do it)."""
+    out = [u for u in tac.own(st) if u.get("kind") == "inf" and not TRIP.rt(u, "T01-476", "twai_siegecav._foot")]
+    if SCV1_RH_ON and rh(tac, st)["bypass"]:
+        out += [u for u in tac.own(st) if u not in out and not u.get("routing") and (u.get("men") or 0) > 0
+                and not _is_gen(tac, u) and tac.is_cav_unit(u)]
+    return out
 
 
 def pinned(tac, st, foes):
@@ -184,6 +198,8 @@ def _pinners(tac, st, foes):
 # ---------------------------------------------------------------- 1. blockade (twai_streets.Spread)
 def blockade(tac, st, F):
     """Spread._cav_step: edge ids closed for riders, the streets of every front with an enemy no own foot pins."""
+    if SCV1_RH_ON and rh(tac, st)["bypass"]:    # SCV1 fix 12.12.: rider army, no fit foot: no front waits for a pin
+        return set()
     pin = pinned(tac, st, [f for fr in F.values() for f in fr["foes"]])
     out = set()
     for fr in F.values():
@@ -196,10 +212,13 @@ def shun(tac, st, u, old, eids=()):
     """Spread.go: the walker gives the ride up at an enemy in its way it must not fight: a spear (old rule), or an
     enemy that is no target of the ride and that no own foot pins (a blockade), unless it touches the rider already."""
     foot, here, mine = _foot(tac, st), _p(u), set(eids or ())
+    free = SCV1_RH_ON and rh(tac, st)["bypass"]     # SCV1 fix 12.12.: rider army, no fit foot: only the spear rule shuns
 
     def no(e):
         if old is not None and old(e):
             return True
+        if free:
+            return False
         if e["id"] in mine or _d(here, _p(e)) <= RT.RT_TOUCH_M:
             return False
         return not any(_d(_p(v), _p(e)) <= STR.SN_CONTACT_M for v in foot)
@@ -213,6 +232,7 @@ def is_open(sa, st, foes, entry):
     city). An enemy in the gate area closes it until the foot holds the area again."""
     tac, now, c = sa.tac, st["tick"], sa.tac.city
     m, name = _mem(sa), entry["name"]
+    byp = SCV1_RH_ON and bypass(sa, st)      # SCV1 fix 12.12.: rider army, no fit foot: no foot to wait for
     if m["tick"].get(name) == now:
         return m["open"].get(name, False)
     live = STR.Spread.live(sa, foes)
@@ -228,11 +248,12 @@ def is_open(sa, st, foes, entry):
     taken = m.setdefault("taken", {})
     if near:
         taken[name] = False
-    elif held:
+    elif held or byp:
         taken[name] = True
-    if taken.get(name) and not near and pin:
+    if taken.get(name) and not near and (pin or byp):
         m["open_t"][name] = now
-        why = "own foot (%s) holds the gate area and pins %s" % (held[0]["id"], ", ".join(pin)) if held else (
+        why = "own foot (%s) holds the gate area and pins %s" % (held[0]["id"], ", ".join(pin)) if held and pin else (
+            "rider army, no fit foot to wait for: free of enemies" if byp else
             "the gate area was held, own foot pins %s" % ", ".join(pin))
     elif near:
         why = "%s stands in the gate area (%.0f m from the inner gate side, %.0f m from the riders' spot)" % (
@@ -529,7 +550,8 @@ def _wait_entry(sa, now, cands, at):
     """SCV1 fix 09.12.: the gap the riders wait at / ride from: the nearest to their centre `at`, but sticky. The kept
     gap stays while it is still a candidate, unless SCV1_STICKY_S passed and another is below SCV1_STICKY_K of its
     distance (the riders' own walk moves the centre and flipped it four times in the Beneventum scene)."""
-    best = min(cands, key=lambda e: _d(at, e["pos"]))
+    wk = (sa.tac.__dict__.get("_vil_hold") or {}) if SCV1_WEAK_ON else {}   # SCV1 fix 14.12.: weak (missile) holders first
+    best = min(cands, key=lambda e: _d(at, e["pos"]) + SCV1_WEAK_M * wk.get(e["name"], 0.0))
     m = _mem(sa)
     cur = m.get("wait_e")
     if not SCV1_STICKY_ON:
@@ -544,6 +566,24 @@ def _wait_entry(sa, now, cands, at):
     m["wait_e"] = (best["name"], now)
     sa.tac.log(LBL + "riders' gap is now %s (was %s)" % (best["name"], cur[0] if cur else "none"))
     return best
+
+
+def vil_spear_no(tac, st, e):
+    """SCV1 fix 14.12. (owner game test 20261214_005304: IR1 sent a rider at the Town Guard spears 15 s after SCV1 and
+    twai_cavapproach had said "not a cavalry target yet: no own foot in contact"; the last writer won): why a rider may
+    not strike the spear unit e in a village attack yet (cavapproach.unfit: own foot pins it for CA_PIN_S s and it stands
+    still), or None (no village attack, not a spear, routing, switch off). Other rider writers ask this before they
+    give a rider a spear target. Never raises."""
+    try:
+        if not (SCV1_SPEAR_GATE_ON and SCV1_VIL_ON and SCV1_ON) or not st.get("vil1"):
+            return None
+        sa = tac.__dict__.get("_vilsa")
+        if sa is None or e.get("routing") or not CA.is_spear(tac, e):
+            return None
+        probe = {"pin": dict(CA._mem(sa.spread)["pin"])}   # a copy: asking must not move the pin clock the Spread keeps
+        return CA.unfit(probe, tac, tac.own(st), e, st["tick"])
+    except Exception:  # noqa
+        return None
 
 
 def vil_riders(tac, m, st, foes, riders, used, add):
@@ -569,6 +609,8 @@ def vil_riders(tac, m, st, foes, riders, used, add):
     live = STR.Spread.live(sa, foes)
     foot = [u for u in _foot(tac, st) if m.is_inside(u["x"], u["z"]) is True]
     near = [e for e in ents if any(_d(_p(u), e["inner"]) <= SCV1_HOLD_M for u in foot)]   # only a held gap can be open
+    if bypass(sa, st):      # SCV1 fix 12.12.: rider army: no foot holds a gap, every gap free of enemies is open
+        near = ents
     opened = [e for e in near if is_open(sa, st, foes, e)]
     ride = []
     for u in riders:
@@ -591,3 +633,156 @@ def vil_riders(tac, m, st, foes, riders, used, add):
             if u["id"] not in used:
                 wait(sa, st, u, entry, add2, "no street net order", foes)
     return got
+
+
+# ---------------------------------------------------------------- SCV1 fix 12.12.: the rider-heavy army (owner 11.12.)
+# The owner rule of 06.12. stays for a normal army: riders wait, the foot takes the gate, the riders ride the street net
+# to the rear once the foot holds the gate area. The exception: an army that is mostly riders (or has no foot fit to take
+# a gate) does not wait for foot that is not there. Siege: the strongest melee riders take the gate in melee mode (the
+# Z13z4 burn job, which sets it on fire), the gate counts as open for the riders once no enemy stands in its area, and
+# the riders count as the pinners of a front (the force checks stay: ride_ok, strike, GQ1b one at a time). Village: the
+# same bypass at the gaps, and the VIL1 rider looks for any live enemy within 300 m (rider_go still decides).
+RHL = "SCV1 fix rider army: "
+_NOT_FIT = ("missile_inf", "javelin_inf", "artillery")
+_EQUIP = ("tower", "ram", "engine", "ladder")
+
+
+def rh(tac, st):
+    """Once per tick: {on, bypass, share, fit, riders}. on: the army is rider-heavy (rider share of the men-weighted power,
+    the general not counted, at least SCV1_RH_SHARE; latched until it falls SCV1_RH_OUT below) or no fit foot unit is
+    left while riders live. fit: melee foot units alive with at least SCV1_RH_FOOT_MEN men. bypass: on and (no fit foot
+    or a village attack): the foot rules of this module do not wait for foot. Logs when the state changes."""
+    m = tac.__dict__.get("_scv1_rh")
+    if m is None:
+        m = tac.__dict__["_scv1_rh"] = {"on": False, "bypass": False, "share": 0.0, "fit": 0, "riders": 0, "tick": None,
+                                        "said": None}
+    now = st.get("tick")
+    if m["tick"] == now and now is not None:
+        return m
+    m["tick"] = now
+    if not (SCV1_RH_ON and SCV1_ON):
+        m.update(on=False, bypass=False)
+        return m
+    tot = rid = 0.0
+    nr = fit = 0
+    try:
+        for u in tac.own(st):
+            if u.get("kind") == "ship" or u.get("routing") or (u.get("men") or 0) <= 0 or _is_gen(tac, u):
+                continue
+            w = STR1M.ratio_power(tac, u)
+            tot += w
+            if tac.is_cav_unit(u):
+                rid += w
+                nr += 1
+            elif u.get("kind") == "inf" and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN and tac.eff_role(u) not in _NOT_FIT:
+                fit += 1
+    except Exception as ex:  # noqa
+        getattr(tac, "log", lambda *_: None)(RHL + "error %r (share), no rider army" % (ex,))
+        m.update(on=False, bypass=False)
+        return m
+    share = rid / tot if tot > 0 else 0.0
+    lim = SCV1_RH_SHARE - (SCV1_RH_OUT if m["on"] else 0.0)
+    on = nr > 0 and (share >= lim or fit == 0)
+    vil = tac.__dict__.get("_vilsa") is not None
+    byp = on and (fit == 0 or vil)
+    m.update(on=on, bypass=byp, share=share, fit=fit, riders=nr)
+    key = (on, byp)
+    if m["said"] != key:
+        was, m["said"] = m["said"], key
+        if on:
+            tac.log(RHL + "rider-heavy army (%d riders, %.0f %% of the power, %d fit foot units): %s" % (
+                nr, 100 * share, fit, ("the riders attack at the gaps" if vil else
+                                       "no foot to wait for, the riders take the gate and attack") + " (force checks stay)" if byp
+                else "the fit foot takes the gate, the riders wait as before"))
+        elif was is not None and was[0]:
+            tac.log(RHL + "no rider-heavy army any more (%.0f %% riders, %d fit foot units): the foot rules" % (100 * share, fit))
+    return m
+
+
+def bypass(sa, st):
+    """True: rh bypass (see rh) for the attack object sa (SiegeAttack or the village adapter). Never raises."""
+    try:
+        return bool(SCV1_RH_ON and rh(sa.tac, st)["bypass"])
+    except Exception:  # noqa
+        return False
+
+
+def rh_pinned(sa, st, F, pinned):
+    """twai_streets.Spread._cav_step after its inf-only pinned list: under the bypass every front counts as pinned (the
+    riders are the pinners); CA.fit still filters spear fronts (never frontally at spears)."""
+    return list(F.values()) if bypass(sa, st) else pinned
+
+
+def rh_city(sa, st):
+    """twai_siege.SiegeAttack.step, phase breach: True once the gate is open and the army has no foot to wait for,
+    so the phase goes on to city (GQ1b, SCV1 ready and the street net run only there)."""
+    return bypass(sa, st) and bool(sa.open_gates)
+
+
+def rh_engaged(tac, st, engaged, foes):
+    """twai_village._attack rider branch: the enemies a VIL1 rider may strike. A rider army adds every live enemy (the
+    old list holds only the enemies near own foot, so with little foot the riders only lurked); rider_go (VIL3 force
+    check) and the 300 m reach decide as before."""
+    try:
+        if not (SCV1_RH_ON and rh(tac, st)["bypass"]):
+            return engaged
+        have = {e["id"] for e in engaged}
+        return list(engaged) + [e for e in foes if e["id"] not in have and not e.get("routing") and e.get("kind") != "ship"]
+    except Exception:  # noqa
+        return engaged
+
+
+def burner(sa, uid):
+    """twai_siege sally loop: a rider (or foot unit) on the rider army's gate burn job takes no sally (one group a tick)."""
+    b = getattr(sa, "burn", None)
+    return bool(b and b.get("rh") and uid in b.get("units", ()))
+
+
+def rh_burn(sa, st, foot, cav):
+    """twai_siege.SiegeAttack.step right before burn_step: a rider-heavy army with no equipment working at the gate starts
+    the Z13z4 burn job (sa.burn, carried on by burn_step: melee mode, run, ends when a gate opens or after
+    ATT_BURN_MAX_S) at the sector gate. Takers: the fit melee foot first (the foot takes it if fit), else the strongest
+    melee riders (shock and melee cavalry by STR1 power), at most ATT_BURN_UNITS. The other riders keep their flank
+    slots out of tower range. Never raises."""
+    try:
+        if not (SCV1_RH_ON and SCV1_ON) or sa.burn is not None or sa.phase not in ("assault", "breach") or sa.open_gates:
+            return
+        mod = __import__("sys").modules.get(type(sa).__module__)
+        if not getattr(mod, "ATT_BURN_ON", True):
+            return
+        tac, now = sa.tac, st["tick"]
+        r = rh(tac, st)
+        if not r["on"] or any(j.get("what") == "gate" for j in sa.jobs.values()):
+            return        # equipment already works at the gate: the foot takes it
+        gate = sa.sector["gate"]
+        if gate.get("k") is None:
+            return
+        n = int(getattr(mod, "ATT_BURN_UNITS", SCV1_RH_UNITS))
+        busy = set(sa.jobs) | set(sa.follow) | set(sa.reocc)
+
+        def ok(u):
+            return u["id"] not in busy and not u.get("routing") and (u.get("men") or 0) > 0
+        fit = [u for u in foot if ok(u) and u.get("kind") == "inf" and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN
+               and tac.eff_role(u) not in _NOT_FIT and sa.kinds.get(u["id"]) not in _EQUIP + ("unknown",)]
+        pool, who = (fit, "fit foot") if fit else ([u for u in cav if ok(u) and tac.eff_role(u) in ("shock_cav", "melee_cav")],
+                                                   "melee riders")
+        if not pool:
+            if m_said(sa, "nopool"):
+                tac.log(RHL + "no unit fit to take %s (no fit foot, no melee riders), the army waits" % gate["name"])
+            return
+        pick = sorted(pool, key=lambda u: (-STR1M.ratio_power(tac, u), _d(_p(u), tuple(gate["pos"])), u["id"]))[:max(1, n)]
+        sa.burn = {"gate": gate["name"], "k": gate["k"], "pos": tuple(gate["pos"]), "units": [u["id"] for u in pick],
+                   "since": now, "rh": True}
+        tac.log(RHL + "%s (%.0f %% riders, %d fit foot units) take %s in melee mode (burn the gate), the others wait" % (
+            ", ".join(u["id"] for u in pick) + " " + who, 100 * r["share"], r["fit"], gate["name"]))
+    except Exception as ex:  # noqa
+        sa.tac.log(RHL + "error %r (gate burn), the old orders go on" % (ex,))
+
+
+def m_said(sa, key):
+    """True once per key and battle (a repeated line is logged only the first time)."""
+    s = _mem(sa)["said"]
+    if key in s:
+        return False
+    s[key] = True
+    return True

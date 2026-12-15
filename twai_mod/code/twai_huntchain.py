@@ -34,6 +34,7 @@ The mates' orders run in twai_javgeneral.apply (after the hunts), so JG1_ON off 
 Logs "GH5: ..." once per change. Never raises (an error = the old rule, "GH5 error" once per battle). No import of
 twai_tactics. Values chosen by us (owner: decisions left to us); the owner may change them.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 GH5_ON = True            # owner rule: new switches on; False = every hook gives the old behaviour
@@ -44,12 +45,12 @@ MATE = "General GN1 mate "   # owner GN1 (twai_arbiter), class shape: the rider 
 RIDE = "JG1 hunt %s %s general"   # owner JG1: our general rides with the javelin hunt
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
+from twai_unitq import dist_xz_pow as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import say_capped as _say_capped   # P2b B say
 
 
 def _mem(tac, now=None):
@@ -63,39 +64,22 @@ def _mem(tac, now=None):
 
 
 def _say(tac, key, text):
-    s = _mem(tac)["said"]
-    if s.get(key) != text:
-        if len(s) > 80:
-            s.clear()
-        s[key] = text
-        tac.log(text)
+    _say_capped(tac, _mem(tac)["said"], key, text)
 
 
 def _err(tac, ex):
-    m = _mem(tac)
-    if not m["err"]:
-        m["err"] = True
-        try:
-            tac.log("GH5 error: %s: %s, old rule" % (type(ex).__name__, ex))
-        except Exception:  # noqa: BLE001
-            pass
+    _err_mem(tac, _mem(tac), "GH5 error: %s: %s, old rule", ex)
 
 
 def _general(tac, st):
-    return next((u for u in tac.own(st) if tac.is_general(u) and not u.get("routing")
+    return next((u for u in tac.own(st) if tac.is_general(u) and not TRIP.rt(u, "T01-259", "twai_huntchain._general")
                  and (u.get("men") or 0) > 0), None)
 
 
-def _group(groups, uid):
-    return next((g for g in groups if uid in (g.get("units") or ())), None)
+from twai_unitq import group_with as _group   # P2b T15 M4
 
 
-def _level(tac, uid):
-    f = getattr(getattr(tac, "h1", None), "level", None)
-    try:
-        return f(uid) if f else None
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import h1_level as _level
 
 
 def _blocked(tac, st, uid):
@@ -124,7 +108,7 @@ def _free_why(tac, st, groups, foes, g, gen, now):
     if _mod("twai_noretreat").touching(g, foes):
         return "in melee"
     CH = _mod("twai_cavhold")
-    near = [e for e in foes if e["id"] != gen["id"] and not e.get("routing") and not CH.rider(tac, e)
+    near = [e for e in foes if e["id"] != gen["id"] and not TRIP.rt(e, "T01-260", "twai_huntchain._free_why") and not CH.rider(tac, e)
             and _d(e, gen) <= GH5_FOOT_M]
     if near:
         e = min(near, key=lambda x: _d(x, gen))

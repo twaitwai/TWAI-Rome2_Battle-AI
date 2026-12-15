@@ -37,16 +37,12 @@ FREE_GROUPS = ("Relief",)                       # H4 relief: a tired unit handed
 RIDER_ROLES = ("shock_cav", "melee_cav", "missile_cav", "chariot", "elephant", "general")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_mk1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_mk1"] = {"tick": None, "kept": {}, "said": set()}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_mk1", now, lambda: {"tick": None, "kept": {}, "said": set()})
 
 
 def _skip(tac, st, now):

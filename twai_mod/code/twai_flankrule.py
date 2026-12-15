@@ -37,14 +37,10 @@ GUARD = "Guard general"
 _LINES = []
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alt_ok(a, b):
-    if a.get("alt") is None or b.get("alt") is None:
-        return True
-    return abs(a["alt"] - b["alt"]) <= 5.0   # as twai_noretreat.NR_ALT_M: wall against street is no melee
+from twai_unitq import alt_ok as _alt_ok
 
 
 def _id(x):

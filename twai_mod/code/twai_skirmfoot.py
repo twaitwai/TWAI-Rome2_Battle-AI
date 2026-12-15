@@ -21,6 +21,7 @@ Output: st["sk2_skirm"] = {uid: reason}. twai_skirmcav (SK1, executor) runs thes
 leaves the set. twai_cmdmiss._members (CMD7a, CMD7b, CMD7c/d) leaves held units out (holds()).
 Logs "SK2: ..." one line per unit per switch. Never raises ("SK2 error: ..." once).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 SK2_ON = True
@@ -29,36 +30,27 @@ SK2_ON_R = 1.4        # guessed: start again only at SK2_COVER_R + 0.1 (no flapp
 SK2_GAP_S = 10        # guessed: an idle unit starts again at the earliest this many seconds after its last stop
 SK2_ROLES = ("missile_inf", "javelin_inf")   # true missile foot in the unit data (pila men have melee roles)
 SK2_RACE_ON = True    # fix 09.12. (owner): a rider also counts when it is there before u is back under melee cover
+SK2_FOOT_OFF_ON = True   # fix 14.12. (owner, game test 20261214_005304): no skirmish mode for missile foot in field battles
+#   (A1.11 and A1.12 ran from every enemy, ended far from the army and were caught); TWAI keeps them at distance itself
+#   (ML1, MTP1, CMD7, MS1). Missile cavalry (SK1, SV1) is not touched. Off: the SK2 rule above as before.
 SK2_STRONG = ("exit", "melee", "emergency", "directive", "task")   # arbiter claim classes that keep their unit
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
-def _d(a, b):
-    return ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
+from twai_unitq import dist_xz_pow as _d
 
 
-def _ammo(u):
-    try:
-        return float(u.get("ammo"))
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import ammo as _ammo
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_sk2")
-    if m is None:
-        m = tac.__dict__["_sk2"] = {"on": {}, "off_at": {}, "fc": {}, "fc_tick": None, "err": False}
-    return m
+    return _mem_get(tac, "_sk2", lambda: {"on": {}, "off_at": {}, "fc": {}, "fc_tick": None, "err": False})
 
 
-def _say(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _say
 
 
 def holds(tac, uid):
@@ -80,6 +72,8 @@ def gate(tac, st):
         return "siege"
     if _m("twai_village").village(tac):
         return "village or fort battle"
+    if SK2_FOOT_OFF_ON:
+        return "owner 14.12.: missile foot has no skirmish mode in field battles"
     return None
 
 
@@ -112,7 +106,7 @@ def cover(tac, st, u, e, foes, own, mem):
     win = FC.FC_WINDOW_S
     cand = []
     for m in own:
-        if m.get("routing") or tac.is_general(m) or not tac.is_cav_unit(m) or tac.contacts(m, foes):
+        if TRIP.rt(m, "T01-492", "twai_skirmfoot.cover") or tac.is_general(m) or not tac.is_cav_unit(m) or tac.contacts(m, foes):
             continue
         t = FC.eta(tac, m, u, foes)
         if t is not None and t <= win:
@@ -140,7 +134,7 @@ def back_s(tac, st, u, foes, own):
     esc = (tac.__dict__.get("mc_escort") or {}).get(u["id"])
     best = None
     for f in own:
-        if (f["id"] == u["id"] or f.get("routing") or (f.get("men") or 0) <= 0 or tac.is_general(f)
+        if (f["id"] == u["id"] or TRIP.rt(f, "T01-493", "twai_skirmfoot.back_s") or (f.get("men") or 0) <= 0 or tac.is_general(f)
                 or tac.is_cav_unit(f) or tac.db.role_of(f) in FC.MISSILE_ROLES or tac.contacts(f, foes)):
             continue
         d = _d(u, f)

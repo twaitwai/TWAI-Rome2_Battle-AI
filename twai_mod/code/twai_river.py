@@ -106,28 +106,19 @@ def _TM():
     return sys.modules.get("twai_terrainmap") or __import__("twai_terrainmap")
 
 
-def _pos(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _pos
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _norm(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-9 else (0.0, 0.0)
+from twai_unitq import unit_dxz0 as _norm
 
 
-def _add(p, v, k=1.0):
-    return p[0] + v[0] * k, p[1] + v[1] * k
+from twai_unitq import add_scaled1 as _add
 
 
-def _mean(pts):
-    pts = list(pts)
-    if not pts:
-        return None
-    return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+from twai_unitq import mean_point as _mean
 
 
 def _median(vals):
@@ -144,38 +135,19 @@ def state(tac):
     return s
 
 
-def _say(tac, s, key, text):
-    if key not in s["said"]:
-        s["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once as _say
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role
 
 
-def _is_general(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa
-        return bool(u.get("general"))
+from twai_unitq import is_general as _is_general
 
 
-def _is_cav(tac, u):
-    try:
-        return bool(tac.is_cav_unit(u))
-    except Exception:  # noqa
-        return u.get("kind") == "cav"
+from twai_unitq import is_cav as _is_cav
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
 def _armour(tac, u):
@@ -198,21 +170,7 @@ def _kind(tac, u):
     return "missile" if r in MISSILE_FOOT else "foot"
 
 
-def holder_rank(tac, u):
-    """river.5 blocker order: 0 pikes, 1 hoplites (spear phalanx), 2 spears, 3 swords, None: no blocker."""
-    if _is_general(tac, u) or _is_cav(tac, u):
-        return None
-    r = _role(tac, u)
-    try:
-        PK = sys.modules.get("twai_pikes") or __import__("twai_pikes")
-        if PK.pike(tac.db, u["type"]):
-            return 0
-        if r == "pike_inf" or PK.label(tac.db, tac.db.get(u["type"]) or {}) == "spear phalanx":
-            return 1
-    except Exception:  # noqa
-        if r == "pike_inf":
-            return 1
-    return {"spear_inf": 2, "melee_inf": 3}.get(r)
+from twai_unitq import holder_rank
 
 
 def _verdict(tac, u, e):
@@ -237,14 +195,8 @@ def _nearest(p, units, within=1e9):
     return min(c, key=lambda e: _d(_pos(e), p)) if c else None
 
 
-def _range(tac, u):
-    r = u.get("range")
-    if not r:
-        try:
-            r = ((tac.db.get(u["type"]) or {}).get("missile") or {}).get("range")
-        except Exception:  # noqa
-            r = None
-    return float(r or 120.0)
+from twai_unitq import unit_range as _range
+from twai_unitq import release_old as _release_old_u   # P2b B release
 
 
 # ---------------------------------------------------------------- the river model
@@ -588,14 +540,7 @@ def _multi(tac, s, out, used, uids, name, now, **g):
 
 
 def _release_old(tac, s):
-    for uid in s["mine"] - s["mine_now"]:
-        try:
-            c = _acl().claim_of(tac, uid)
-            if c and c.get("src") == SRC:
-                _acl().release(tac, uid)
-        except Exception:  # noqa
-            pass
-    s["mine"] = s["mine_now"]
+    _release_old_u(tac, s, _acl, lambda x: x == SRC)
 
 
 def _finish(tac, s, text):

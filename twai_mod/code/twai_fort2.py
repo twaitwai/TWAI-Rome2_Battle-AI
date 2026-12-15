@@ -77,30 +77,24 @@ def tower_range():
         return 190.0
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _add(p, v, k=1.0):
-    return (p[0] + v[0] * k, p[1] + v[1] * k)
+from twai_unitq import add_scaled1 as _add
 
 
 def _sub(a, b):
     return (a[0] - b[0], a[1] - b[1])
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
 
 
 def _snap(v):
     return tuple(0.0 if abs(c) < 1e-12 else c for c in v)
 
 
-def _say(tac, s, key, text):
-    if key not in s["said"]:
-        s["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once as _say
 
 
 # ---------------------------------------------------------------- 1. the palisade square, any turn and shift
@@ -293,52 +287,7 @@ def _sides(m, fr):
 
 def _gaps(m, fr):
     """FORT1 fort_gaps in the fitted frame: openings between neighbouring pieces of the main lines, screens in front."""
-    F, S = _F(), VIL._S()
-    step = m.step
-    raw = []
-    u0, u1, v0, v1 = m.box
-    for sd in m.sides:
-        l = sd["line"]
-        lo, hi = (u0, u1) if l["horiz"] else (v0, v1)
-        vals = l["vals"]
-        ext = ([lo] if vals[0] - lo > 1.0 else []) + vals + ([hi] if hi - vals[-1] > 1.0 else [])
-        for a, b in zip(ext, ext[1:]):
-            if b - a <= F.FORT1_GAP_K * step:
-                continue
-            mid = (a + b) / 2.0
-            pt = fr.game(mid, l["c"]) if l["horiz"] else fr.game(l["c"], mid)
-            out = sd["out"]
-            lat = _snap((out[1], -out[0]))
-            screen, lats = None, []
-            for sc in m.screens:
-                if sc["horiz"] != l["horiz"]:
-                    continue
-                qs = [fr.game(v, sc["c"]) if sc["horiz"] else fr.game(sc["c"], v) for v in sc["vals"]]
-                so = _dot(_sub(qs[0], pt), out)
-                sl = [_dot(_sub(q, pt), lat) for q in qs]
-                if so > 1.0 and min(sl) - step < (b - a) and max(sl) + step > -(b - a):
-                    screen, lats = so, sl
-                    break
-            if screen is not None:
-                half = 2 * step / 2.0
-                ways = [_add(_add(pt, out, screen / 2.0), lat, max(lats) + half + F.FORT1_ROUND_M),
-                        _add(_add(pt, out, screen / 2.0), lat, min(lats) - half - F.FORT1_ROUND_M)]
-            else:
-                ways = [_add(pt, out, 15.0)]
-            raw.append({"nodes": [], "pt": pt, "width": 2.0 * max(0.0, b - a - step), "out": out, "lat": lat,
-                        "inner": _add(pt, out, -25.0), "dist": _d(pt, m.plaza), "screen": screen, "ways": ways,
-                        "side": sd["name"], "dir": S._dir_idx(pt[0] - m.plaza[0], pt[1] - m.plaza[1])})
-    raw.sort(key=lambda g: (g["dir"], g["dist"]))
-    cnt, seen = {}, {}
-    for g in raw:
-        cnt[g["dir"]] = cnt.get(g["dir"], 0) + 1
-    for g in raw:
-        nm = S.NAME8[g["dir"]] + " gap"
-        if cnt[g["dir"]] > 1:
-            seen[g["dir"]] = seen.get(g["dir"], 0) + 1
-            nm += " %d" % seen[g["dir"]]
-        g["name"] = nm
-    return raw
+    return _F().fort_gaps(m, fr.game, _snap)
 
 
 def _tower_areas(m):

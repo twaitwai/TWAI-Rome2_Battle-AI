@@ -45,31 +45,25 @@ SECTOR_GROUP = {"left": "left_wing", "centre": "centre", "right": "right_wing"}
 FOE_SECTOR = {"left": "foe_left", "centre": "foe_centre", "right": "foe_right"}
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _T(tac):
     return sys.modules.get(type(tac).__module__) or _mod("twai_tactics")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dot2 as _dot
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_adv7a")
-    if m is None:
-        m = tac.__dict__["_adv7a"] = {"groups": {}, "last": None, "err": False}
-    return m
+    return _mem_get(tac, "_adv7a", lambda: {"groups": {}, "last": None, "err": False})
 
 
 def _frame(tac, st):

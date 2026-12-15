@@ -15,6 +15,9 @@ Field battles only (twai_engineposture.is_field); sieges and sea battles never c
    a closer enemy makes the army run away from his centre ("DW1 keep away" group), the anchor moves with it. Target
    points stay DW1_EDGE_M inside the map; when cornered the army slides along the edge (turned directions); when no
    way gains distance the normal defence goes on. It ends when a condition fails.
+4. ATR1 (owner 13.12.2026, twai_underfire): when tac._atr1_away is set (the army is worn down at range and too weak to
+   attack) the keep away runs for any battle side and without the speed condition, and keeps the distance to his
+   SHOOTERS only (living enemy missile units with ammunition, twai_genfire's test), not to his melee units.
 Hooks: Tactician.update_phase hold branch (recheck, waits), Tactician.step after DD1 (groups). "DW1 " is in
 twai_front2.KEEP_PREFIX, twai_pikes.NO_RECRUIT and twai_arbiter.OWNERS. The module gets tac as an argument
 (no import of twai_tactics: no cycle).
@@ -62,12 +65,10 @@ def defender(tac):
     return (getattr(tac, "battle", None) or {}).get("ai") == "defender"
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _c(pts):
@@ -137,10 +138,7 @@ def _speed(tac, u):
     return (tac.db.get(u["type"]) or {}).get("speed_run") or 0
 
 
-def _range(tac, e):
-    m = (tac.db.get(e["type"]) or {}).get("missile") or {}
-    vals = [m.get("range"), e.get("range")]
-    return max([float(v) for v in vals if isinstance(v, (int, float))] + [0.0])
+from twai_unitq import enemy_range as _range   # P2b T05 M3
 
 
 def keep_m(tac, st):
@@ -149,11 +147,23 @@ def keep_m(tac, st):
     return max(DW1_KEEP_MIN_M, rng + DW1_KEEP_PAD_M)
 
 
+def atr1(tac):
+    """ATR1 (twai_underfire): the army leaves his missile range."""
+    return bool(getattr(tac, "_atr1_away", False))
+
+
+def shooters(tac, st):
+    """ATR1: his living missile units with ammunition (twai_genfire._shooter, the same test as the general's rule)."""
+    GF = __import__("twai_genfire")
+    return [e for e in PO.enemies(tac, st) if GF._shooter(tac, e)]
+
+
 def condition(tac, st):
-    """(ok, reason when not, (own slowest, his fastest)). All conditions of the keep away."""
+    """(ok, reason when not, (own slowest, his fastest)). All conditions of the keep away. ATR1: reason "ATR1" and no
+    battle side or speed condition."""
     if not field(tac):
         return False, "no field battle", None
-    if not defender(tac):
+    if not defender(tac) and not atr1(tac):
         return False, "not the battle defender", None
     if tac.posture() != "defend":
         return False, "posture attack", None
@@ -166,6 +176,10 @@ def condition(tac, st):
     own, his = tac.own(st), PO.enemies(tac, st)
     if not own or not his:
         return False, "no own unit or no enemy left", None
+    if atr1(tac):   # ATR1: no speed condition (it keeps away from his shooters, not from his whole army)
+        if not getattr(tac, "map_bounds", None):
+            return False, "map edge unknown (no terrain map)", None
+        return True, "ATR1", None
     so, se = [_speed(tac, u) for u in own], [_speed(tac, e) for e in his]
     if not all(so) or not all(se):
         return False, "a unit without speed data", None
@@ -290,6 +304,13 @@ def groups(tac, st, foes, used):
                 tac.log("DW1: all own units faster (slowest %.1f m/s vs his fastest %.1f m/s), but the %s: no keep "
                         "away, the normal defence goes on" % (sp[0], sp[1], why))
             return []
+        if why == "ATR1":   # ATR1: the distance to his shooters only
+            fs = shooters(tac, st)
+            if not s["active"]:
+                s["active"] = True
+                tac.log("DW1 (ATR1): the army keeps %.0f m from his shooters (%s)" % (
+                    keep_m(tac, st), ", ".join(sorted(e["id"] for e in fs)) or "none known"))
+            return _keep(tac, st, s, fs, used) if fs else []
         if not s["active"]:
             s["active"] = True
             tac.log("DW1: all own units faster (slowest %.1f m/s vs his fastest %.1f m/s): keeps %.0f m away until "

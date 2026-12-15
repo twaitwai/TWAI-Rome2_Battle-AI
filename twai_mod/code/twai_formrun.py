@@ -2,7 +2,8 @@
 took 126 s of battle time before the line advanced).
 
 Rule: field battle, phase form, nearest living enemy more than RN1_ENEMY_M away: every move group with own foot gets
-"run": True. Not for groups of tired units (twai_fatigue.WALK_ABOVE_LEVEL, B1b), not for exit groups (those run
+"run": True. Not for groups of which at least half the units are tired (twai_fatigue.group_tired, as calm_groups; owner
+12.12., before: one tired unit stopped the group; B1b), not for exit groups (those run
 already or must not). The phalanx stays on while running (owner rule PH3). Hook: Tactician.step after the late pass
 (2 lines). Never raises. Switch RN1_ON (False: the groups exactly as before).
 
@@ -22,6 +23,7 @@ their wall slots keeps walking (PKW2's common march). The phalanx is not touched
 Log once per latch "RN1b:". State tac._rn1b. Switch RN1B_ON (False: no "rn1b" key, orders as before). The hook runs
 while RN1_ON or RN1B_ON.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 RN1_ON = True
 RN1_ENEMY_M = 200.0      # the nearest enemy land unit is farther than this from every unit of the group
 
@@ -74,7 +76,7 @@ def _apply(tac, st, groups):
             continue
         try:
             fat = getattr(tac, "fatigue", None)
-            if fat is not None and any((fat.level(u["id"]) or 0) > FA.WALK_ABOVE_LEVEL for u in us):
+            if fat is not None and FA.group_tired(fat, [u["id"] for u in us]):   # owner 12.12.: half tired, not one
                 continue
         except Exception:  # noqa: BLE001
             pass
@@ -142,7 +144,7 @@ def race(tac, u, goal, his):
     if not v or v <= 0:
         return None
     for e in sorted(his, key=lambda e: (((e["x"] - goal[0]) ** 2 + (e["z"] - goal[1]) ** 2) ** 0.5, e["id"])):
-        if e.get("routing"):
+        if TRIP.rt(e, "T01-197", "twai_formrun.race"):
             continue
         r = NR.speed(tac, e)
         if r and r > 0:

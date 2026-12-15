@@ -31,13 +31,10 @@ def _PK():
     return PK
 
 
-def _contact():
-    import twai_tactics as T   # lazy: twai_tactics imports twai_pikes
-    return T.CONTACT
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
 def off():
@@ -66,13 +63,7 @@ def step(tac, m, s, P, A, turned, stuck, d, hold_m, set_, say):
             A["id"], P["id"]))
 
 
-def _brk(tac, eid):
-    """H1 break score of eid (0 fresh, 100 breaks) or None (H1 off, unknown unit), as twai_cavcycle._h1."""
-    f = getattr(getattr(tac, "h1", None), "score", None)
-    try:
-        return f(eid) if f else None
-    except Exception:  # noqa
-        return None
+from twai_unitq import h1_score as _brk   # P2b T17 M8
 
 
 def side_exit(tac, st, m, s, P, A, set_, say):

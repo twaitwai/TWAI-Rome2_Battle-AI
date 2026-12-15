@@ -48,9 +48,7 @@ SE2_WALL_S = 10         # a crew standing this long within EQUIP_FOOT_M of its w
 SE2_LOG_S = 5           # the line "at the gallery" (distance, width) at most this often per crew
 
 
-def _sg(sa):
-    """The twai_siege module of this SiegeAttack (constants, outward), without an import cycle."""
-    return sys.modules[type(sa).__module__]
+from twai_unitq import module_of as _sg
 
 
 def _mem(sa):

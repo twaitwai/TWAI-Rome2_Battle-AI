@@ -35,12 +35,10 @@ SITES = ("PR1", "DD1", "SPG1")
 WHAT = {"PR1": "PR1 keeps its front foe", "DD1": "DD1 hold waits", "SPG1": "SPG1 waits"}
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"]))
+from twai_unitq import dist_xz_float as _d
 
 
 def mode():

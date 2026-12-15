@@ -26,6 +26,10 @@ strategy_naval.md), not before its initial time, not during its active time plus
 Gate: only in a sea battle (battle_kind "naval"; with an unknown battle type ships are at least half of all units, as the
 bridge's check_naval). Sieges and settlements keep their harbour ship logic (Z13z11b; Z19 stays open there). Hook in
 twai_general2.Commander.tick: in a sea battle the tick returns these lines only. No import of twai_tactics (no cycle).
+Port mode (SEA fix 12.12., twai_seaport): a city or settlement battle (kind siege or settlement) in which both sides have
+ships is active too, but the Commander then runs its normal tick for the land units and appends the lines of port_lines
+(only the ships NV leads this tick: no landing job, or waiting in the LND1a queue while the fight is on). A holding
+defender (twai_seaport) keeps its ships at the hold point and rams only enemy ships within PORT_HOLD_R of it.
 """
 import json
 import math
@@ -35,6 +39,7 @@ import statistics
 import twai_exec as X
 import twai_unitset as US
 import twai_navfire as NF    # NAV2: archer ships try fire arrows once (switch NF.NAV2_ON)
+import twai_seaport as SPT    # SEA fix 12.12.: port mode (switch SPT.SEA_PORT_ON)
 
 SEA_ON = True   # SEA switch (owner rules naval.2 to naval.7); False = ships stay with the game AI as before
 
@@ -95,12 +100,10 @@ def ships_path(cmd):
     return US.choose(cmd.dir).get("files", {}).get("ships")
 
 
-def alive(u):
-    return u["men"] > 0 and not u["routing"]
+from twai_unitq import alive_strict as alive
 
 
-def dist(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as dist
 
 
 def bearing(ax, az, bx, bz):
@@ -124,20 +127,54 @@ def active(cmd, st):
     if kind == "naval":
         return True
     if kind:
-        return False   # field, ambush, siege, settlement: harbour ships keep their logic (Z13z11b)
+        return SPT.port_battle(cmd.tac, st)   # SEA fix 12.12.: a port battle with ships of both sides (else Z13z11b)
     return 2 * len(ships) >= len([u for u in st["units"] if u["men"] > 0])
 
 
-def tick(cmd, st):
-    """Order lines for the own ships (the Commander's hook). One Sea object per Commander (= per battle)."""
+def sea_of(cmd):
+    """One Sea object per Commander (= per battle)."""
     sea = getattr(cmd, "sea", None)
     if sea is None:
         sea = Sea(load_ships(ships_path(cmd)), getattr(cmd.tac, "db", None), cmd.log)
         cmd.sea = sea
+    return sea
+
+
+def tick(cmd, st):
+    """Order lines for the own ships (the Commander's hook)."""
+    sea = sea_of(cmd)
     out = sea.step(st, getattr(cmd.tac, "hands_off", None) or set(), getattr(cmd, "sea_coast", None))
     if NF.NAV2_ON:   # NAV2: archer ships try fire arrows once (twai_navfire)
         out = out + NF.tick(cmd, st, sea)
     return out
+
+
+def port(cmd, st):
+    """True in a port battle (SEA fix 12.12.): the Commander runs its normal tick and adds port_lines."""
+    return SPT.port_battle(cmd.tac, st)
+
+
+def port_prepare(cmd, st):
+    """Before the tactician: the port state (fight / weak / attacks / holds) for the landing code."""
+    sea = sea_of(cmd)
+    SPT.update(cmd.tac, st, sea.table_all, is_trn=lambda u: bool(sea.info(u).transport))   # LND1 fix 13.12.: rule B R2 needs the transports
+
+
+def port_lines(cmd, st, out):
+    """After the normal tick: `out` without any line for a ship NV leads, plus NV's lines for those ships."""
+    tac, sea = cmd.tac, sea_of(cmd)
+    led = SPT.led_ids(tac, st)
+    out = [l for l in out if l[2:].split(",", 1)[0] not in led]
+    sea.last = {k: v for k, v in sea.last.items() if k in led}   # a ship LND1 had comes back with a fresh order
+    if not led:
+        return out
+    s = SPT.state(tac)
+    hold = {"pt": s["hold"], "r": SPT.PORT_HOLD_R} if s["role"] == "defender" and s["mode"] == "holds" and s["hold"] and not s.get("rb2") else None   # rule B R2: attack
+    lines = sea.step(st, getattr(tac, "hands_off", None) or set(), getattr(cmd, "sea_coast", None), port=True, hold=hold,
+                     lead=led)
+    if NF.NAV2_ON:
+        lines = lines + NF.tick(cmd, st, sea, only=led)   # a ship not led now keeps its fire arrow try
+    return out + lines
 
 
 class Info:
@@ -149,6 +186,7 @@ class Info:
 
 class Sea:
     def __init__(self, table, db=None, log=print):
+        self.table_all = table or {}   # the whole ships file (SEA fix 12.12.: twai_seaport reads `ramming`)
         self.table = (table or {}).get("ships") or {}
         self.db = db
         self.log = log
@@ -206,22 +244,25 @@ class Sea:
             self.log("SEA: " + text)
 
     # --- one tick
-    def step(self, st, hands_off=(), coast=None):
+    def step(self, st, hands_off=(), coast=None, port=False, hold=None, lead=None):
+        """port: SEA fix 12.12., a port battle (the land units are the tactician's; hands_off already holds every ship NV
+        does not lead). lead: only these ships. hold: {"pt", "r"} a holding defender: ram only within r of pt, else sail to pt."""
         now = st["tick"]
         units = st["units"]
         own = [u for u in units if u["side"] == "A" and u["kind"] == "ship" and alive(u)
-               and u["id"] not in hands_off and u["id"] not in self.released]
+               and u["id"] not in hands_off and u["id"] not in self.released and (lead is None or u["id"] in lead)]
         foes_all = [u for u in units if u["side"] == "E" and u["kind"] == "ship" and alive(u)]
         foes = [e for e in foes_all if e.get("visible") is not False]
         if self.t0 is None:
             self.t0 = now
             war_n = sum(1 for u in own if not self.info(u).transport)
-            self.log("SEA: sea battle, TWAI leads %d own ships (%d war ships, %d transports) against %d enemy ships "
+            self.log("%s: %s, TWAI leads %d own ships (%d war ships, %d transports) against %d enemy ships "
                      "(naval.2 always attack, naval.3 ram, naval.5 diekplous then ram what is in front)%s" % (
+                         "SEA port" if port else "SEA", "port battle" if port else "sea battle",
                          len(own), war_n, len(own) - war_n, len(foes_all), "" if self.table else
                          "; no ships file: no Row Hard, speeds and radii unknown"))
         land = sorted(u["id"] for u in units if u["side"] == "A" and u["kind"] != "ship" and alive(u))
-        if land:
+        if land and not port:
             self.say("land", "own land units %s stay with the game AI in the sea battle" % ", ".join(land))
         if not own:
             return []
@@ -230,9 +271,12 @@ class Sea:
         fmap = {e["id"]: e for e in foes}
         extra = []
         lines = []
+        spots = self.hold_spots(own, hold) if hold is not None else {}
         for u in sorted(own, key=lambda x: x["id"]):
             uid = u["id"]
-            if self.info(u).transport:
+            if hold is not None:
+                o = self.hold_order(u, foes, foes_all, hold, spots[uid])
+            elif self.info(u).transport:
                 o = self.transport_order(u, foes, foes_all, coast)
             elif not self.chaos and uid not in self.passed and foes:
                 o = self.diek_order(u, war, foes)
@@ -322,6 +366,31 @@ class Sea:
         x = e["x"] + lat[0] * off + fwd[0] * PASS_BEYOND_M
         z = e["z"] + lat[1] * off + fwd[1] * PASS_BEYOND_M
         return ("move", x, z, math.degrees(math.atan2(fwd[0], fwd[1])) % 360.0)
+
+    # --- SEA port, defender holds
+    def hold_spots(self, own, hold):
+        """Each ship its own spot around the hold point (SPT.PORT_HOLD_SPREAD_M apart, on a ring)."""
+        out = {}
+        for i, u in enumerate(sorted(own, key=lambda x: x["id"])):
+            a = 2.0 * math.pi * i / max(1, len(own))
+            r = SPT.PORT_HOLD_SPREAD_M if len(own) > 1 else 0.0
+            out[u["id"]] = (hold["pt"][0] + r * math.sin(a), hold["pt"][1] + r * math.cos(a))
+        return out
+
+    def hold_order(self, u, foes, foes_all, hold, spot):
+        """A holding ship rams an enemy ship within hold r of the hold point (not a transport), else keeps its spot, its
+        bow to the known enemy ships."""
+        near = [e for e in foes if math.hypot(e["x"] - hold["pt"][0], e["z"] - hold["pt"][1]) <= hold["r"]]
+        if near and not self.info(u).transport:
+            return self.ram_order(u, near, near)
+        self.target.pop(u["id"], None)
+        if math.hypot(u["x"] - spot[0], u["z"] - spot[1]) <= SHIP_WIDTH_M:
+            return None
+        ang = u.get("bearing") or 0.0
+        if foes_all:
+            ang = bearing(spot[0], spot[1], sum(e["x"] for e in foes_all) / len(foes_all),
+                          sum(e["z"] for e in foes_all) / len(foes_all))
+        return ("move", spot[0], spot[1], ang)
 
     # --- naval.3/4/5/7 ram what is in front
     def cost(self, u, e):

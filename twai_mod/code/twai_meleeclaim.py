@@ -29,6 +29,7 @@ Logs "ARB3: A1.4 held in melee with E1.2 (...)" once per episode, "ARB3: A1.4 me
 held in melee with E1.2 -> GE3 refused (...)" at most once per ARB3_SAY_S per unit and asker, "ARB3 error" once.
 State tac._arb3. Never raises. No import of twai_tactics.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 try:
     from collections.abc import MutableMapping
@@ -45,8 +46,7 @@ K_ARB1, K_ARB3 = "ARB1", "ARB3"
 SRC = "ARB3"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _meta(tac, now=None):
@@ -227,7 +227,7 @@ def _update(tac, st, groups, foes):
     own = [u for u in st.get("units") or () if u.get("side") == "A" and u.get("kind") != "ship"
            and u.get("men", 0) > 0 and not u.get("routing")]
     foes = [e for e in foes or () if e.get("side") == "E" and e.get("kind") != "ship" and e.get("men", 0) > 0
-            and not e.get("routing")]
+            and not TRIP.rt(e, "T01-328", "twai_meleeclaim._update")]
     c, seen = None, set()
     for u in own:
         uid = u["id"]

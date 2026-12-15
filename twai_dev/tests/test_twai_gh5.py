@@ -123,7 +123,8 @@ lo = []
 g2 = jrun(tactician(lo), scene(51, RIDE))
 hunt = lines(lo, "JG1: A1.5 hunts the general E1.1")
 gg = g2["A1.1"]
-check("2a: A1.5 hunts E1.1 with our general in the cover (need 2.0)", len(hunt) == 1 and "need 2.0" in hunt[0], lo)
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): the cover ratio of this scene is 2.0, the hunt stays, the log says "need 1.5"
+check("2a: A1.5 hunts E1.1 with our general in the cover (need 1.5, owner 15.12.)", len(hunt) == 1 and "need 1.5" in hunt[0], lo)
 check("2b: our general rides along: attack on E1.1 at a run, one GH5 line names the ride",
       gg["name"] == "JG1 hunt A1.1 E1.1 general" and gg["task"] == "attack" and gg["target"] == "E1.1"
       and gg["run"] is True and len(lines(lo, "GH5: our general A1.1 rides with the JG1 hunt of A1.5 on E1.1")) == 1,

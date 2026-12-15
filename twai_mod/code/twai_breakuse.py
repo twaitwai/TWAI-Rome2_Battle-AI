@@ -24,15 +24,10 @@ CONTACT_M = 40.0         # first line contact as in hammer_groups (twai_tactics 
 CONTACT_GAP_S = 5        # a contact gap up to this long does not restart the 20 s clock
 
 
-def _dist(a, b):
-    return ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
+from twai_unitq import dist_xz_pow as _dist
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:
-        pass
+from twai_unitq import log as _log
 
 
 class BreakUse:
@@ -121,11 +116,7 @@ def hammer_start(tac, st, role, contact, line1, foes):
         return contact
 
 
-def _is_cav(tac, u):
-    try:
-        return bool(tac.is_cav_unit(u))
-    except Exception:
-        return u.get("kind") == "cav"
+from twai_unitq import is_cav as _is_cav
 
 
 def flank_pool(tac, u, pool, now=None):

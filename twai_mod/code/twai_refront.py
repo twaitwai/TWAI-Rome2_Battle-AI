@@ -35,43 +35,27 @@ PHASES = ("form", "hold", "advance", "engage")
 FOOT_ROLES = ("melee_inf", "spear_inf", "pike_inf", "special")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _unit(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _unit
 
 
-def _ang(a, b):
-    return math.degrees(math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))))
+from twai_unitq import ang_unit as _ang
 
 
-def _brg(v):
-    try:
-        return _mod("twai_exec").bearing_of(v[0], v[1])
-    except Exception:  # noqa: BLE001
-        return 0.0
+from twai_unitq import bearing_of_vec as _brg
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_rf1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_rf1"] = {"tick": None, "over": None, "last": None, "n": 0}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_rf1", now, lambda: {"tick": None, "over": None, "last": None, "n": 0})
 
 
-def _power(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _power
 
 
 def near_foot(tac, line1, foes):

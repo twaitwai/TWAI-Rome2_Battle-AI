@@ -66,15 +66,10 @@ F5_ARB_ON = True         # ARB2 (Plan_ARB.md): F5 asks twai_arbclaim.may_take (c
                          # writes its claim (src F5); False = as before
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role
 
 
 def _h1(tac, what, uid):
@@ -93,10 +88,7 @@ def _mem(tac):
     return m
 
 
-def _say(tac, mem, key, text):
-    if key not in mem["said"]:
-        mem["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_mem as _say
 
 
 def chaser_threat(tac, e, u, cur_t=None):

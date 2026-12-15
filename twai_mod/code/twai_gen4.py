@@ -32,6 +32,7 @@ F6 (Tactician.general_escape, pull_point and pull_on; earlier battle 16:00 to 16
    GEN4_PULL_OUT_M off (or GEN4_PULL_S), not repeated 30 m hops (Z13z10 legs of 3 s).
 Logs "GEN4: ..." at most once per unit and kind per GEN4_SAY_S. Never raises into the caller. No import of
 twai_tactics, twai_cmdcav, twai_escape or twai_skirmevade at load time (sys.modules, lazily)."""
+from twai_unitq import clamp_pt   # P2b T16 M5
 import math
 import sys
 
@@ -52,34 +53,22 @@ GUARD = "Guard general"      # Z13z7 guard box jobs (twai_tactics.general_guard_
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _val(mod, name, default):
-    try:
-        return float(getattr(_mod(mod), name))
-    except Exception:  # noqa
-        return default
+from twai_unitq import mod_const as _val
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa
-        return None
+from twai_unitq import role as _role
 
 
-def _alive(e):
-    return (e.get("men") or 0) > 0 and not e.get("routing")
+from twai_unitq import alive_e as _alive
 
 
 def _mem(tac, now):
@@ -413,9 +402,7 @@ def _spear(tac, e):
         return False
 
 
-def _dirb(b):
-    r = math.radians(float(b))
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit_f as _dirb   # P2b T08 M1
 
 
 def _front_of(e, pt):
@@ -459,10 +446,7 @@ def pull_point(tac, st, g, on, p, foes=None):
             n = _d(here, ep) or 1.0
             q = (ep[0] + (here[0] - ep[0]) / n * GEN4_PULL_M, ep[1] + (here[1] - ep[1]) / n * GEN4_PULL_M)
             how = "straight away from it"
-        try:
-            q = tuple(tac.clamp_to_map(q))
-        except Exception:  # noqa
-            pass
+        q = clamp_pt(tac, q)   # P2b T16 M5
         q = (round(q[0], 1), round(q[1], 1))
         _mem(tac, now)["pull"] = {"to": q, "e": e["id"], "t0": now}
         _say(tac, g["id"], "pull", now, "general %s pulls out of the reach of the %s %s %s to (%.0f, %.0f), one order "

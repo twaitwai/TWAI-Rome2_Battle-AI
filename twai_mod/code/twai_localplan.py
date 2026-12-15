@@ -39,6 +39,7 @@ start_data where it has them; decide reads only keys marked [d], all of which th
   default_plan [d] {"roles": {own id: role}, "hammer_side", "posture" (PS1 power ratio, owner field.3),
                   "min_reserve", "anchor", "face"} (DEFAULT PLAN; anchor and face only from live data, LV3 may omit)
 """
+from twai_unitq import append_json_line   # P2b T17 M7
 import json
 import time
 
@@ -498,8 +499,4 @@ def _record(cmdr, st, sit, answer, warn, n):
            "latency": 0.0, "why": [WHY], "briefing": "", "answer": answer, "warnings": list(warn),
            "tokens": {"cache_read_input_tokens": None, "cache_creation_input_tokens": None, "output_tokens": None},
            "source": "local", "situation": sit}
-    try:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    append_json_line(path, rec)   # P2b T17 M7

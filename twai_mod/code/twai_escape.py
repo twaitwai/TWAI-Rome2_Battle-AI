@@ -66,30 +66,19 @@ FACES = "ESC1 %s faces"
 SAFE = "ESC1 %s to spears"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _val(mod, name, default):
-    try:
-        return float(getattr(_mod(mod), name))
-    except Exception:  # noqa: BLE001
-        return default
+from twai_unitq import mod_const as _val
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
 def _mem(tac, now):
@@ -365,23 +354,10 @@ def _group(u, e, alt=None):
             "run": False}
 
 
-def _put(groups, uid, new):
-    for g in list(groups):
-        us = g.get("units") or []
-        if uid in us:
-            g["units"] = [x for x in us if x != uid]
-            if g.get("positions"):
-                g["positions"] = [p for p in g["positions"] if p.get("unit") != uid]
-            if not g["units"]:
-                groups.remove(g)
-    groups.append(new)
+from twai_unitq import put_group as _put
 
 
-def _say(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _say
 
 
 def apply(tac, st, groups, foes):

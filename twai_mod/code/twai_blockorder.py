@@ -28,16 +28,12 @@ BO1_ON = True             # owner 22.11.: new switches on
 BO1_FRONT_M = 10.0        # in contact a member's directive target may lie this far beyond its slot frontage
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_bo1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_bo1"] = {"tick": None, "order": None, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_bo1", now, lambda: {"tick": None, "order": None, "said": {}})
 
 
 def _pkw():

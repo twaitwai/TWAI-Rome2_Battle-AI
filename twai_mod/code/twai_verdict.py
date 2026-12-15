@@ -66,12 +66,10 @@ RANGED_ROLES = ("missile_inf", "javelin_inf", "artillery", "missile_cav")
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot", "elephant")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _adiff(a, b):
-    return abs((a - b + 180.0) % 360.0 - 180.0)
+from twai_unitq import ang_diff as _adiff
 
 
 def _dir(a, b):
@@ -242,7 +240,8 @@ class Verdict:
         by_votes = neg and sum(1 for v in core.values() if v == -2) >= LOST_CLEAR
         held = HL1_ON and by_votes and not (b <= LOST_BAL_MAX and own["free"] <= LOST_FREE_MAX)   # HL1: not yet hopeless
         lost = b <= BAL_ROUT or (by_votes and not held)
-        if lost and not GU.allows(getattr(self, "giveup", None), ind):   # GU1: lost needs balance AND own losses
+        if lost and not (GU.allows(getattr(self, "giveup", None), ind)   # GU1: lost needs balance AND own losses
+                         and getattr(self, "contact_ok", True)):          # GU2: and the first contact + 120 s
             lost, held = False, held or by_votes                           # (profile); by votes: critical
         if lost:
             lvl = "lost"
@@ -283,6 +282,8 @@ class Verdict:
             del self.hist[:len(self.hist) - RATE_S - 30]
         ind["rate_own"], ind["rate_foe"], ind["trend"] = self._rates(tick)
         self.giveup = GU.profile(tac)   # GU1: give-up profile of the battle (kind, side)
+        GU.track_contact(tac, st, ind)   # GU2 (owner 13.12.): the first contact, for the 120 s gate
+        self.contact_ok = GU.contact_ok(tac, st)
         lvl, core, mod = self.judge(ind)
         ind["core"], ind["mod"] = core, mod
         self.ind = ind

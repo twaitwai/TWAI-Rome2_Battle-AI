@@ -28,6 +28,7 @@ tac._clt, owned by twai_framer). Switch ADV3_ON (off: the old texts). Never rais
 import sys
 
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
+from twai_unitq import err_always as _err_always   # P2b B err
 
 ADV3_ON = True          # owner rule 01.12.: Claude hears what the engine refused; held units are not offered as free
 ADV3_MAX_LINES = 6      # refusal lines per briefing
@@ -52,10 +53,7 @@ def _mem(tac):
 
 
 def _err(tac, e):
-    try:
-        tac.log("ADV3 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa
-        pass
+    _err_always(tac, "ADV3 error: %s: %s", e)
 
 
 def note(tac, uid, kind, target, text):

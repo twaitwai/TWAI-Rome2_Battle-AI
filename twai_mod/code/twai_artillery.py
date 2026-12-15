@@ -29,6 +29,8 @@ import time
 
 import twai_siege as SG
 from twai_siege import dist, pos, norm
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
+from twai_unitq import LogTailBase as _LogTailBase   # P2b B logtail
 
 AMMO_OFF_MARKER = "twai_ammochoice_off.txt"
 ARTY_OFF_MARKER = "twai_arty_off.txt"
@@ -107,7 +109,7 @@ def ranges(tac, u):
     """(range, minimum range) of a unit: game value from the state, else the default projectile, else the unit data."""
     ent = SG.ammo_table().get(u["type"]) or {}
     p = proj_table().get(ent.get("d") or "")
-    rng = u.get("range") or (p[0] if p else None) or (tac.db.get(u["type"]).get("missile") or {}).get("range") or 120
+    rng = db_range(tac.db, u) or (p[0] if p else None) or u.get("range") or 120
     mn = p[1] if p else 0
     return float(rng), float(mn or 0)
 
@@ -453,38 +455,8 @@ def parse_log_line(line):
     return None
 
 
-class LogTail:
+class LogTail(_LogTailBase):
     """New lines of twai_log.txt every few seconds (own position, independent of the Z23 reader)."""
 
-    def __init__(self, path, every_s=3.0):
-        self.path = path
-        self.every = every_s
-        self.t = 0.0
-        self.pos = None
-
-    def poll(self, now=None):
-        now = time.time() if now is None else now
-        if now - self.t < self.every:
-            return []
-        self.t = now
-        try:
-            size = os.path.getsize(self.path)
-        except OSError:
-            return []
-        if self.pos is None or size < self.pos:
-            self.pos = size if self.pos is None else 0
-            if self.pos == size:
-                return []
-        try:
-            with open(self.path, "rb") as f:
-                f.seek(self.pos)
-                data = f.read(size - self.pos)
-            self.pos = size
-        except OSError:
-            return []
-        out = []
-        for line in data.decode("utf-8", errors="replace").splitlines():
-            r = parse_log_line(line)
-            if r:
-                out.append(r)
-        return out
+    def parse(self, line):
+        return parse_log_line(line)

@@ -32,6 +32,7 @@ State tac._late1. Never raises. Switch LATE1_ON (False: no state, no log, roles 
    - A late general keeps the general rule (role "general" as set_plan gives it, the siege general branch).
    Log "LATE1s:" once per unit and decision. State tac._late1s. Switch LATE1S_ON (False: today's siege orders).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -49,11 +50,7 @@ def state(tac):
     return s
 
 
-def _cent(us):
-    us = list(us)
-    if not us:
-        return None
-    return (sum(u["x"] for u in us) / len(us), sum(u["z"] for u in us) / len(us))
+from twai_unitq import centre_of_units as _cent
 
 
 def _army(uid):
@@ -215,12 +212,10 @@ def _s_say(tac, key, text):
         tac.log(text)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def late_units(tac, st):
@@ -285,7 +280,7 @@ def _join(tac, st, sa, u, used):
     import twai_gatequeue as GQ
     SG = sys.modules.get("twai_siege") or __import__("twai_siege")
     uid, c, now = u["id"], tac.city, st["tick"]
-    if uid in used or u.get("routing") or uid in sa.follow or uid in sa.jobs or uid in sa.no_follow \
+    if uid in used or TRIP.rt(u, "T01-294", "twai_late._join") or uid in sa.follow or uid in sa.jobs or uid in sa.no_follow \
             or uid in (getattr(tac, "hands_off", None) or ()) or (sa.burn and uid in sa.burn.get("units", ())):
         return
     if c.is_inside(u["x"], u["z"]) is True or tac.elevated(u) is True:

@@ -70,8 +70,7 @@ SRC_ORDER = ("Claude", "PT1", "DD1", "GH2", "SEEK1", "VIS1c", "VIS1e", "SPG1", "
 _ID = re.compile(r"\b[AE]\d+\.\d+\b")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def mode():
@@ -111,11 +110,7 @@ def claim_hold(tac, cls, src, hold):
         return hold
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _meta(tac, now):
@@ -171,7 +166,11 @@ def _pr2(tac, uid, now, h):
     return uid in ((tac.__dict__.get("_pr2") or {}).get("job") or {})
 
 
-ADAPTERS = {"JG1": _jg1, "CMD4": _cmd4, "DD1": _dd2, "GH5": _gh5, "EL3": _el3, "MX1": _mx1, "PR2": _pr2}
+def _cau1(tac, uid, now, h):
+    return bool(_mod("twai_caution").offering(tac, uid, now))
+
+
+ADAPTERS = {"CAU1": _cau1, "JG1": _jg1, "CMD4": _cmd4, "DD1": _dd2, "GH5": _gh5, "EL3": _el3, "MX1": _mx1, "PR2": _pr2}
 
 
 def job_live(tac, uid, owner, now, h=None):
@@ -187,8 +186,7 @@ def job_live(tac, uid, owner, now, h=None):
 
 # ---------------------------------------------------------------- premise (rule 4)
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
 def gof_name(gof, name):

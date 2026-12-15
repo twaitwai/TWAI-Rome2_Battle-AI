@@ -42,6 +42,7 @@ run; switches DD2_ON for groups, DD2G_ON for his general):
 Log "DD2: ...". Never raises. No import of twai_tactics.
 All values are chosen by us (owner 29.11.: decisions left to us); the owner may change them.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -80,64 +81,39 @@ DD2_MELEE_KEEP = True     # fix 02.12.2026: a striker of the running job keeps i
 NAME = "DD1 strike %s DD2"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _unit(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _unit
 
 
-def _ang(a, b):
-    return math.degrees(math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))))
+from twai_unitq import ang_unit as _ang
 
 
-def _names(us):
-    return ", ".join(sorted((u["id"] for u in us), key=lambda i: (len(i), i)))
+from twai_unitq import ids_sorted as _names
 
 
-def _pw(tac, u):
-    try:
-        return max(0.0, float(tac.power(u)))
-    except Exception:  # noqa: BLE001
-        return float(u.get("men") or 0)
+from twai_unitq import power_nonneg as _pw
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
 
 
-def _gen(tac, u):
-    try:
-        return bool(tac.is_general(u))
-    except Exception:  # noqa: BLE001
-        return bool(u.get("general"))
+from twai_unitq import is_general as _gen
 
 
-def _rider(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").is_cav_u(tac, u))
-    except Exception:  # noqa: BLE001
-        return u.get("kind") == "cav"
+from twai_unitq import is_rider_lk as _rider
 
 
-def _spear(tac, u):
-    try:
-        return bool(_mod("twai_linekeep").spear_type(tac, u))
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import is_spear_lk as _spear
+from twai_unitq import say_every as _say_every   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _missile(tac, u):
@@ -162,17 +138,11 @@ def _centre(us):
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_dd2")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_dd2"] = {"tick": None, "job": None, "said": {}}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_dd2", now, lambda: {"tick": None, "job": None, "said": {}})
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -10 ** 9) >= DD2_SAY_S:
-        m["said"][key] = now
-        tac.log(text)
+    _say_every(tac, m, key, now, text, DD2_SAY_S)
 
 
 def value(tac, ours, his):
@@ -224,13 +194,7 @@ def spear_front(tac, u, tgt, his):
     return None
 
 
-def plain(tac, st):
-    """The field step of a plain field battle (twai_localplan.plain_field, the gate of TERR2b and LV1): no ambush,
-    village, fort, settlement, siege, sea or river crossing battle and no unknown battle type."""
-    try:
-        return bool(_mod("twai_linekeep").gate(tac, st)) and bool(_mod("twai_localplan").plain_field(tac)[0])
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import plain_field as plain
 
 
 def busy_riders(tac):
@@ -283,7 +247,7 @@ def strikers(tac, st, groups, foes, now, keep=()):
     out = []
     for u in tac.own(st):
         uid = u["id"]
-        if (uid in off or _gen(tac, u) or u.get("routing") or _role(tac, u) not in STRIKE_ROLES
+        if (uid in off or _gen(tac, u) or TRIP.rt(u, "T01-133", "twai_detailstrike.strikers") or _role(tac, u) not in STRIKE_ROLES
                 or (u.get("men") or 0) < DD2_MEN_SHARE * max(1, (tac.init_men or {}).get(uid) or u.get("men") or 1)
                 or (uid not in keep and LK.melee(u, foes))):
             continue
@@ -416,9 +380,9 @@ def _apply(tac, st, groups, foes):
         _stop(tac, m, "no plain field step")
         return
     foes = tac.foes(st) if foes is None else foes
-    his = [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not e.get("routing")
+    his = [e for e in foes or () if e.get("side") == "E" and (e.get("men") or 0) > 0 and not TRIP.rt(e, "T01-134", "twai_detailstrike._apply")
            and e.get("kind") != "ship"]
-    own = [u for u in tac.own(st) if not u.get("routing")]
+    own = [u for u in tac.own(st) if not TRIP.rt(u, "T01-135", "twai_detailstrike._apply")]
     body = [u for u in own if not _gen(tac, u)] or own
     if not his or not body:
         _stop(tac, m, "no enemy seen")

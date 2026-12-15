@@ -29,6 +29,7 @@ ARB3 holds", "ARB5b: t=.. <uid> <src> task refused by its leader <leader> (<why>
 resolver memory, written through twai_propose._meta). Field only (the resolver slot). Never raises.
 Switch ARB5B_ON False: note() records nothing, the resolver hooks return at once: today's resolver exactly.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import copy
 import sys
 
@@ -40,7 +41,8 @@ FAMILY = {"PT1": "special", "SPG1": "special", "GE1": "emergency", "GE2": "emerg
           "SPG1f": "emergency"}
 # owner 06.12. base ranking: 1 emergency (save the general, rout escape), 2 bound in melee, 3 help a losing friend,
 # 4 the formation's job, 5 special task, 6 free unit. The gap of 200 is larger than any class priority (0 to 115).
-TIER_BASE = {"emergency": 1000, "melee": 800, "relief": 600, "formation": 400, "special": 200, "free": 0}
+TIER_BASE = {"emergency": 1000, "melee": 800, "relief": 600, "formation": 400, "special": 200, "free": 0,
+             "caution": 300}   # caution (CAU1, W2.3): only a CAU1 offer is in it; not in TIERS (the 6 owner tiers)
 TIERS = ("emergency", "melee", "relief", "formation", "special", "free")
 # writer -> tier where its class says something else (guessed for the owner: see Nachtrag_ARB5b)
 TIER_SRC = {"H4": "relief", "SU1": "relief",             # SU1 is class emergency 90, the owner puts help at 3
@@ -58,8 +60,7 @@ GOAL_SHIFT = {
 CMD5_LINE1_WHY = "line 1 with an enemy in front"   # CMD5 lender rule 2.2 (twai_cmdhelp.lendable), read as the ask
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _new(now):
@@ -95,10 +96,7 @@ def _say(tac, b, key, now, text):
     if last is not None and now is not None and now - last < ARB5B_SAY_S:
         return
     b["said"][key] = now
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+    _ulog(tac, text)   # P2b T17 M1
 
 
 def on(tac=None):
@@ -179,6 +177,8 @@ def live(c):
 def tier(c):
     """The owner's rank class of a candidate (TIERS): the writer table, a line 1 slot, then the class."""
     src = c.get("src")
+    if c.get("cau") is not None:   # CAU1 offer (only exists with CAU1_ON)
+        return "caution"
     if c.get("kind") == "claim" and src in FAMILY:
         return FAMILY[src]
     if src in TIER_SRC:
@@ -198,7 +198,8 @@ def goal(tac):
 
 def score(c, eff, gl):
     t = tier(c)
-    return TIER_BASE.get(t, 0) + (GOAL_SHIFT.get(gl) or {}).get(t, 0) + eff
+    extra = _mod("twai_caution").shift(gl, t) if t in ("caution", "formation") else 0   # CAU1 columns (0 with it off)
+    return TIER_BASE.get(t, 0) + (GOAL_SHIFT.get(gl) or {}).get(t, 0) + extra + eff
 
 
 def key(c, rk, gl):
@@ -208,7 +209,11 @@ def key(c, rk, gl):
 
 def active(cands):
     """twai_propose.decide hook: the goal rank decides (switch on and a FAMILY claim among the candidates)."""
-    return bool(ARB5B_ON) and any(mine(c) for c in cands or ())
+    if not ARB5B_ON:
+        return False
+    if any(mine(c) for c in cands or ()):
+        return True
+    return bool(_mod("twai_caution").CAU1_ON) and any(c.get("cau") is not None for c in cands or ())   # CAU1 offer
 
 
 def choose(tac, uid, dim, cands, now, rank):

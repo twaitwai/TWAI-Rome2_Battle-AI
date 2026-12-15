@@ -23,12 +23,10 @@ SG1_ATT_WAIT_S = 20   # TWAI guess: the equipment must be gone this long before 
 EQUIP = ("tower", "ram", "engine", "ladder")
 
 
-def _sg(sa):
-    return sys.modules[type(sa).__module__]
+from twai_unitq import module_of as _sg
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def mem(sa):

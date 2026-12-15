@@ -21,6 +21,8 @@ import twai_relief2 as R2
 import twai_spearguard as SPG
 import twai_strikelane as SL   # GS1: a free strike side, no lane through own units
 import twai_genrider as RG   # SU1g: the general covers a losing own rider (RG.SU1G_ON)
+import twai_su1reinf as RF   # SU1 reinforce: the general reinforces a losing own line unit from behind (SU1_REINFORCE_ON)
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 SU1_FRONT_DEG, SU1_REAR_DEG = 60.0, 120.0   # contact sectors off the facing: front < 60 deg, sides, rear > 120 deg
 SU1_WRAP_OVER, SU1_WRAP_MEN, SU1_NEIGH_M = 0.25, 1.2, 15.0   # neighbour: near edge within w/2 + 15 m, abreast
@@ -46,20 +48,45 @@ SU1_GEN_REST_S, SU1_GEN_FREE_S, SU1_GEN_GANG = 30, 15, 1.0   # rest after a stri
 SU1_GEN_SLACK_S = 20.0    # late-spot cover only when the general arrives by t_left + this (rule 4 for him too)
 SU1_GEN_GAIN = 0.6        # after SU1_GEN_FREE_S the general must have closed to this share of the start distance
 SU1_LATE_COST, SU1_SAY_GAP_S, INF = 100.0, 10, 1e9
+# SU1 fix 14.12. (owner game test 20261214_005304, 01:30:45/46): GEN3 ended its strike on E1.5 because the free enemy
+# rider E1.1 would catch the general on his way back; one tick later SU1 started the same strike on E1.5 (SU1 checked
+# neither GEN3's rider timing nor H5's enemy foot on the way), GS1 took the shortest side past the bound E1.3 and the
+# spears E1.6. Now a new SU1 general strike (not SU1g) must pass GEN3's rider timing (twai_genrear.timing), and the
+# first side whose way is clear of enemy foot (twai_genstrike.way_side, H5's check) goes to GS1 (prefer_side); with
+# every way blocked SU1 still strikes (a flanked own unit needs him in the scrum) by GS1's shortest free side.
+SU1_GATE_ON = True        # False = SU1 starts its general strike exactly as before
+# SU1 fix 15.12. (owner 15.12., players: "the general stays completely uninvolved", scene bank Mixes_1412 finding 3: general
+# idle 237 to 382 s in the attack scenes, melee 0 in four): a holding player opens neither a flanked own rider nor an H4
+# spot, so SU1 never struck. Now, in an EVEN line fight (army stats ratio between twai_posture.DEFEND_AT and ATTACK_AT, at
+# least SU1_EVEN_LINE_N own foot units in melee with enemy foot) the general strikes the bound enemy foot unit whose own
+# opponents are losing (GP strength under SU1_EVEN_LOSE_R, the worst first) when GEN3's gates hold (twai_genrear._gen_why,
+# _cand_why: radius, free spears, a free GS1 side), GEN3's rider timing holds (twai_genrear.timing) and a GS1 side is clear
+# of enemy foot AND of free enemy riders (way_side strict). Last pick after the flanked rider, the H4 spot and SU1g.
+SU1_EVEN_ON = True        # False = no strike in an even line fight (as before)
+SU1_EVEN_LINE_N = 2       # own foot units in melee with enemy foot that make a line fight
+SU1_EVEN_LOSE_R = 1.0     # the own units on the bound enemy are worth less than this of it (GP strength, 1.0 = even)
+SU1_EVEN_TRY_N = 3        # candidates (worst fight first) that ask GEN3's gates, a clean side and the timing per tick
+SU1_EVEN_FOOT = ("melee_inf", "spear_inf", "pike_inf")   # the line fight units of both sides
+# SU1 fix 15.12. (owner 15.12.): the strike above never fires in a continuous line (every side passes enemy foot, a free rider
+# vetoes the timing). When every strike candidate is vetoed the general REINFORCES THE LINE instead: he joins the melee of the
+# worst losing own foot unit from behind it, on the same enemy (twai_su1reinf: way behind the own line, the CMD4c danger guard,
+# GE1 and the worn rules; he leaves when the unit routs, the line wins or the guard fires). Safety stays first.
+SU1_REINFORCE_ON = True   # False = no reinforce, the general stays out of the even line fight as before
 
 _p = lambda u: (u["x"], u["z"])   # noqa: E731
 _d = lambda a, b: math.hypot(a["x"] - b["x"], a["z"] - b["z"])   # noqa: E731
+_csp = lambda: __import__("twai_cavspear")   # noqa: E731 (SP2 fix 15.12.: the one spear gate, lazy: no import order change)
 _T = lambda tac: sys.modules[type(tac).__module__]   # noqa: E731 (twai_tactics without an import cycle)
 _alive = lambda u: u is not None and R2._alive(u)   # noqa: E731
 _cav = lambda tac, u: R2._role(tac, u) in CAV_ROLES or u.get("kind") == "cav"   # noqa: E731
 _h1 = lambda tac, what, uid: getattr(getattr(tac, "h1", None), what, lambda _: None)(uid)   # noqa: E731 (None: no H1)
 
 
-def _shot(tac, e):   # range of an enemy missile unit with ammunition (state, json, else 150 m), 0 for others
+def _shot(tac, e):   # range of an enemy missile unit with ammunition (json, state, else 150 m), 0 for others
     if R2._role(tac, e) not in MISSILE_ROLES and e.get("kind") != "ranged" or e.get("ammo", 1) == 0:
         return 0.0
     try:
-        r = e.get("range") or ((tac.db.get(e["type"]) or {}).get("missile") or {}).get("range")
+        r = db_range(tac.db, e) or e.get("range")
     except Exception:  # noqa
         r = None
     return float(r or GS.H5_MISSILE_M)
@@ -247,6 +274,8 @@ class Support:
                           "%s routed, %s is far from %s" % (j["spot"], hid, j["foe"]))):
             if bad():
                 return why
+        if _csp().SP2_FIELD_ON and not _csp().spear_ok(tac, st, v, e, (), "SU1")[0]:
+            return "spear gate: the spears are free or threw a rider out"   # SP2 fix 15.12.
         if j["kind"] == "flank" and _alive(a):
             cl = _closing(tac, e, a)
             if _d(a, e) > SU1_CALM_R * FFL.radius(tac, e, R2._role(tac, e)) and (cl is None or cl[0] < SU1_CLOSE_MS):
@@ -293,6 +322,8 @@ class Support:
             for v in pool:
                 eta = None if v["id"] in rs and rs[v["id"]][0] != e["id"] else self._eta(tac, v, e)
                 mates = [m for m in own if m["id"] != v["id"] and _d(m, e) <= SU1_MATE_M]
+                if _csp().SP2_FIELD_ON and not _csp().spear_ok(tac, st, v, e, [m["id"] for m in mates], "SU1")[0]:
+                    continue   # SP2 fix 15.12.: no rider relief on free spears or on spears that threw a rider out
                 if (eta is None or eta > win   # GP2: flank by unit count against the one enemy (1.0 off)
                         or sum(GP.ratio(tac, x, e) for x in [v] + mates) * GP.flank_u(tac, [v] + mates, [e]) < SU1_GANG_MIN):
                     continue
@@ -329,8 +360,15 @@ class Support:
         except Exception:  # noqa
             return 0.0
 
+    def _reach(self, tac, g, x):   # the general reaches x within SU1_GEN_REACH_S
+        return (self._eta(tac, g, x) or INF) <= SU1_GEN_REACH_S
+
+    def _gang(self, tac, g, own, x, hl=()):   # GP2: the general and own units within SU1_MATE_M of x against x (+ hl)
+        ms = [m for m in own if m is g or _d(m, x) <= SU1_MATE_M]
+        return sum(GP.strength(tac, m, x, hl) for m in ms) * GP.flank_u(tac, ms, [x] + list(hl))
+
     def _gen_pick(self, tac, st, g, own, touch, now):
-        reach = lambda x: (self._eta(tac, g, x) or INF) <= SU1_GEN_REACH_S   # noqa: E731
+        reach = lambda x: self._reach(tac, g, x)   # noqa: E731
         last, cands, out = getattr(tac, "last_groups", None) or [], [], (tac.__dict__.get("_f5") or {}).get("out") or {}
         for c in own:
             near = touch.get(c["id"]) or []
@@ -339,9 +377,7 @@ class Support:
             tgt = next((x.get("target") for x in last if c["id"] in (x.get("units") or ())), None)
             cands += [(x, c) for x in near if x["id"] != tgt and (len(near) >= 2 or tgt is not None)   # a flanker:
                       and FFL.off(c.get("bearing"), FFL.bearing(_p(c), _p(x))) > SU1_FRONT_DEG]   # not its target, side
-        def gang(x, hl=()):   # GP2: flank by unit count (1.0 off)
-            ms = [m for m in own if m is g or _d(m, x) <= SU1_MATE_M]
-            return sum(GP.strength(tac, m, x, hl) for m in ms) * GP.flank_u(tac, ms, [x] + list(hl))
+        gang = lambda x, hl=(): self._gang(tac, g, own, x, hl)   # noqa: E731 (GP2: flank by unit count, 1.0 off)
         cands = [(x, c) for x, c in cands if R2._role(tac, x) != "elephant" and reach(x) and gang(x) >= SU1_GEN_GANG]
         if cands:
             x, c = min(cands, key=lambda t: (SPG.spear_db(tac, t[0]), -GP.ratio(tac, g, t[0])))
@@ -360,6 +396,45 @@ class Support:
                 return s["foe"], s["u"], "covers %s, no helper in time" % s["u"]["id"]
         return None
 
+    def _even_pick(self, tac, st, g, own, touch, now):
+        """SU1 fix 15.12.: (enemy, own unit it binds, reason) for the bound enemy foot unit whose own opponents lose in an
+        even line fight, or None (see SU1_EVEN_ON). Never raises (None)."""
+        try:
+            PO, GR3 = (sys.modules.get(n) or __import__(n) for n in ("twai_posture", "twai_genrear"))
+            r = PO.ratio(tac, st)
+            if r is None or not PO.DEFEND_AT <= r <= PO.ATTACK_AT:
+                return None
+            foot = lambda u: R2._role(tac, u) in SU1_EVEN_FOOT   # noqa: E731
+            bound = {}   # enemy id -> (enemy, [own foot units on it])
+            for c in own:
+                for x in touch.get(c["id"]) or ():
+                    if c["id"] != g["id"] and _alive(c) and foot(c) and _alive(x) and foot(x):
+                        bound.setdefault(x["id"], (x, []))[1].append(c)
+            if len({c["id"] for _x, cs in bound.values() for c in cs}) < SU1_EVEN_LINE_N:
+                return None
+            foes, cands = tac.foes(st), []
+            for x, cs in bound.values():
+                if not any(FFL.off(x.get("bearing"), FFL.bearing(_p(x), _p(c))) <= SU1_FRONT_DEG for c in cs):
+                    continue   # not a frontal fight (an own unit already on his side or rear): no even strike
+                fv = sum(GP.strength(tac, c, x, [f for f in touch[c["id"]] if f is not x]) for c in cs) * GP.flank_u(tac, cs, [x])
+                hl = [f for f in foes if f is not x and _d(f, x) <= SU1_MATE_M]
+                if fv < SU1_EVEN_LOSE_R and self._reach(tac, g, x) and self._gang(tac, g, own, x, hl) >= SU1_GEN_GANG:
+                    cands.append((fv, SPG.spear_db(tac, x), x, min(cs, key=lambda c: GP.ratio(tac, c, x))))
+            if not cands or GR3._gen_why(tac, st, g, foes, own, now) is not None:   # GEN3's gates for the general
+                return None
+            home = (sys.modules.get("twai_genradius") or __import__("twai_genradius")).home(tac, st, g)
+            for fv, _sp, x, c in sorted(cands, key=lambda t: t[:2])[:SU1_EVEN_TRY_N]:
+                if (isinstance(GR3._cand_why(tac, st, g, x, foes, own, now, home), str) or not SL.GS1_ON
+                        or (GS.H5_WAY_ON and GS.way_side(tac, g, x, foes, own, True)[0] is None)
+                        or not GR3.timing(tac, st, g, x, foes, own, GR3.GEN3_STRIKE_S)[0]):
+                    continue
+                return x, c, "even fight, army ratio %.2f: %s loses to %s (%.2f)" % (r, c["id"], x["id"], fv)
+            if SU1_REINFORCE_ON:   # SU1 reinforce: no safe flank or rear strike: he joins the losing own unit from behind it
+                return RF.pick(tac, st, g, foes, own, cands, now)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
     def general(self, tac, st, g, foes):
         now = st["tick"]
         if tac.phase not in ("engage", "pursuit") or getattr(tac, "hopeless", False) or not GS.mounted(tac, g):
@@ -370,12 +445,13 @@ class Support:
         if j:
             e, c = st["by_id"].get(j["foe"]), st["by_id"].get(j["for"])
             lw = RG.leave(tac, st, g, j, foes, now)   # SU1g: his losses, his men share, the forecast
+            lw = "SU1g: %s" % lw if lw else RF.leave(tac, st, g, j, foes, own, touch, now)   # SU1 reinforce: its own leaves
             for bad, why in ((lambda: not _alive(e) or e.get("visible") is False, "%s routs or dies" % j["foe"]),
                              (lambda: now - j["t0"] >= SU1_GEN_FREE_S and (not _alive(c) or not touch.get(c["id"])),
                               "%s is free or gone" % j["for"]),
                              (lambda: share < SU1_GEN_END_MEN or (_h1(tac, "level", g["id"]) or 0) >= SU1_ABORT_LEVEL,
                               "the general is worn"),
-                             (lambda: lw, "SU1g: %s" % lw),
+                             (lambda: lw, lw),
                              (lambda: now - j["t0"] > SU1_GEN_S, "%d s over" % SU1_GEN_S),
                              (lambda: not j.get("su1g") and _gn2_end(tac, st, g, foes), "GN2 radius"),
                              (lambda: GNP.reach_lost(tac, g, e, j, now) if GNP.GN1_ON else now - j["t0"] >= SU1_GEN_FREE_S
@@ -385,21 +461,33 @@ class Support:
                     tac.log("SU1: general %s ends his strike on %s (%s)" % (g["id"], j["foe"], why))
                     return None
         else:
-            got = (None if share < SU1_GEN_MEN or GS.striking(tac) or CPP.su1_blocked(tac, now)   # CPP1: GEN3 too
-                   or now - self.rest < SU1_GEN_REST_S
-                   else self._gen_pick(tac, st, g, own, touch, now))
+            held = (share < SU1_GEN_MEN or GS.striking(tac) or CPP.su1_blocked(tac, now)   # CPP1: GEN3 too
+                    or now - self.rest < SU1_GEN_REST_S)
+            got = None if held else self._gen_pick(tac, st, g, own, touch, now)
             sg = None if got else RG.pick(tac, st, g, foes, self, now)   # SU1g: a losing own rider, GEN3 no block
             got = got or sg
-            if got is None or any(x["id"] != got[0]["id"] for x in mine) or not PTX.gen_ok(tac, st, g, got[0], foes):
+            if got is None and not held and SU1_EVEN_ON:   # SU1 fix 15.12.: last, an even line fight (SU1g keeps its turn)
+                got = self._even_pick(tac, st, g, own, touch, now)
+            rf = RF.is_rf(got)   # SU1 reinforce: the CMD4c danger guard of RF.pick replaces PT1's escape forecast (a line fight)
+            if got is None or any(x["id"] != got[0]["id"] for x in mine) or not (rf or PTX.gen_ok(tac, st, g, got[0], foes)):
                 return None
             if not sg and not _gn2_ok(tac, st, g, got, foes):   # SU1g: its reach in time replaces the radius
                 return None
-            if SL.GS1_ON and not SL.ok(tac, g, got[0], own):   # GS1: a free side, the target not surrounded
+            # SU1 reinforce: no GS1 side and no strike timing for a reinforce (RF.pick checked way and danger)
+            if SL.GS1_ON and not rf and not SL.ok(tac, g, got[0], own):   # GS1: a free side, the target not surrounded
                 return None
-            self.gen = j = {"foe": got[0]["id"], "for": got[1]["id"], "t0": now, "d0": _d(g, got[0])}
+            if not sg and not rf and SU1_GATE_ON and not su1_gate(tac, st, g, got[0], foes, own, now):   # SU1 fix 14.12.
+                return None
+            self.gen = j ={"foe": got[0]["id"], "for": got[1]["id"], "t0": now, "d0": _d(g, got[0]), "rf": rf}
             if sg:
                 RG.started(tac, st, g, j, now)   # SU1g: marks the job, ends a running GEN3 strike
-            tac.log("SU1: general strikes %s in the rear (%s)" % (got[0]["id"], got[2]))
+            tac.log("SU1: general %s %s (SU1 fix 15.12.)" % (g["id"], got[2]) if rf else
+                    "SU1: general strikes %s in the rear (%s)" % (got[0]["id"], got[2]))
+        if j.get("rf"):   # SU1 reinforce: the reinforce group (move behind the unit, then attack); none ends the job
+            grp = RF.group(tac, st, g, j, own, foes)
+            if grp is None:
+                self.gen, self.rest = None, now
+            return grp
         tac.notes[g["id"]] = "General: SU1 rear strike on %s (for %s)" % (j["foe"], j["for"])
         grp = {"name": "General SU1 rear strike", "units": [g["id"]], "task": "attack", "target": j["foe"],
                "attack_from": "rear", "run": True, "on_target_lost": "halt", "cycle": False}
@@ -408,6 +496,35 @@ class Support:
             if grp is None:
                 self.gen, self.rest = None, now
         return grp
+
+
+def su1_gate(tac, st, g, x, foes, own, now):
+    """SU1 fix 14.12.: True when a new SU1 general strike on x may start: GEN3's rider timing (twai_genrear.timing:
+    ride in, GEN3_STRIKE_S of strike, the run back, against every free enemy rider) must hold. The first GS1 side
+    whose way is clear of enemy foot (H5's twai_genstrike.way_side) is handed to GS1 (prefer_side); none clear:
+    GS1's shortest free side as before. Logged at most once per target and reason in SU1_SAY_GAP_S. Never raises
+    (an error lets the strike start as before)."""
+    try:
+        GR3 = sys.modules.get("twai_genrear") or __import__("twai_genrear")
+        why, side = None, None
+        ok, e, eta, need = GR3.timing(tac, st, g, x, foes, own, GR3.GEN3_STRIKE_S)
+        if not ok:
+            why = ("GEN3 timing: %s free %.0f s away, way back %.0f s" % (e["id"], eta or 0.0, need or 0.0)
+                   if e is not None else "GEN3 timing: speed unknown")
+        elif GS.H5_WAY_ON:
+            side, _b = GS.way_side(tac, g, x, foes, own)
+        if why:
+            said = tac.__dict__.setdefault("_su1gate", {})
+            key = (g["id"], x["id"], why[:12])
+            if now - said.get(key, -INF) >= SU1_SAY_GAP_S:
+                said[key] = now
+                tac.log("SU1: general %s no strike on %s (%s) (SU1 fix 14.12.)" % (g["id"], x["id"], why))
+            return False
+        if side and SL.GS1_ON:
+            SL.prefer_side(tac, g["id"], x["id"], side)   # GS1 rides the side whose way was checked
+        return True
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _gn2_ok(tac, st, g, got, foes):   # GN2 (owner 21.11.): radius round his place; any error: old rule

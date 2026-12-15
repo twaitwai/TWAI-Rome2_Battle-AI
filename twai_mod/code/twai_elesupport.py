@@ -41,8 +41,8 @@ EL5_CONE_DEG = 60.0       # guessed: the front cone, this many degrees either si
 EL5_SAY_S = 15            # the same "counts as backed" line again after this long at the earliest
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _es():
@@ -55,13 +55,7 @@ def _mem(tac):
 
 
 def _broken(tac, ex):
-    mem = _mem(tac)
-    if not mem["broken"]:
-        mem["broken"] = True
-        try:
-            tac.log("EL5 error: %s: %s (EL3 without block support this time)" % (type(ex).__name__, ex))
-        except Exception:  # noqa
-            pass
+    _err_mem(tac, _mem(tac), "EL5 error: %s: %s (EL3 without block support this time)", ex, key="broken")
 
 
 def _foot_target(tac, t):

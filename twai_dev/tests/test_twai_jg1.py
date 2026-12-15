@@ -161,9 +161,9 @@ near = dict(free, **{"A1.1": (0, -70)})
 _c2, CR.CAV2_ON = CR.CAV2_ON, False   # the pre-CAV2 cover (a near general who does not ride along); CAV2: test_twai_cav2
 tn, gsn, logn = run(scene(100, near, **SLOWR))
 CR.CAV2_ON = _c2
-check("4b E1.6 free 250 m off, not much slower: no hunt with the cover far; the own general near covers it (CMD4 2.0)",
+check("4b E1.6 free 250 m off, not much slower: no hunt with the cover far; the own general near covers it (CMD4 1.5, owner 15.12.)",
       jg(gs) is None and any("JG1: no hunt" in s and "E1.6 catches it" in s for s in logs) and jg(gsn) is not None
-      and any("JG1: A1.5 hunts" in s and "cover ratio" in s and "need 2.0" in s for s in logn), (logs[-2:], logn[-2:]))
+      and any("JG1: A1.5 hunts" in s and "cover ratio" in s and "need 1.5" in s for s in logn), (logs[-2:], logn[-2:]))
 
 # 5. abort: the hunt runs, then his riders are free and close: the hunt ends, the rider is back in its hammer group
 logs = []

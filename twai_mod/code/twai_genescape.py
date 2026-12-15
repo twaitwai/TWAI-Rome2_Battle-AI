@@ -18,6 +18,7 @@ GE1_ON. Field battles only: in a siege (twai_pikepin.field False) every hook ret
 5. ARB1c (GE1_ARB_ON): every tick the job gives a unit a group (the general, the foot unit he rides to, the helpers),
    arb() writes its emergency claim (twai_arbclaim); at "escape over" (_end) the claims are released.
 Never raises. Imports TWAI modules lazily (twai_genplus imports this module)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import importlib
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -43,12 +44,10 @@ def _T(tac):   # the tactician's module (tests load it under other names, not al
     return sys.modules.get(type(tac).__module__) or importlib.import_module("twai_tactics")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing") and u.get("visible") is not False
+from twai_unitq import alive_visible as _alive
 
 
 def _mods():
@@ -121,11 +120,7 @@ def arb(tac, j, uids, why, now, free=False, src=None):
             pass
 
 
-def _level(tac, uid):
-    try:
-        return getattr(getattr(tac, "h1", None), "level", lambda _: None)(uid) or 0
-    except Exception:  # noqa
-        return 0
+from twai_unitq import h1_level0 as _level
 
 
 def job(tac, now=None):
@@ -208,7 +203,8 @@ def _end(tac, m, j, why, now):
     tac.log("GE1: general %s escape from %s over (%s)" % (j["gen"], j["chaser"], why))
 
 
-def _keep(tac, st, g, j, now):
+def _keep(tac, st, g, j, now, closing=None):
+    """End reason of a running GE1 job (GE2 passes its closing(tac, g, c): a chaser that closes in is not "far"), or None."""
     NR = _mods()[0]
     c = st["by_id"].get(j["chaser"])
     if not _alive(c):
@@ -216,11 +212,12 @@ def _keep(tac, st, g, j, now):
     if now - j["t0"] > GE1_JOB_S:
         return "%d s" % GE1_JOB_S
     d = _d(g, c)
-    others = [a for a in tac.own(st) if a["id"] != g["id"] and not a.get("routing")]
-    hold = next((a for a in others if NR.touching(a, [c])), None) if d > _T(tac).CONTACT else None
-    if hold is not None:
-        return "%s caught by %s" % (c["id"], hold["id"])
-    j["far"] = (j["far"] if j["far"] is not None else now) if d > GE1_FOLLOW_M else None
+    if d > _T(tac).CONTACT:
+        hold = next((a for a in tac.own(st) if a["id"] != g["id"] and not TRIP.rt(a, "T01-211", "twai_genescape._keep") and NR.touching(a, [c])), None)
+        if hold is not None:
+            return "%s caught by %s" % (c["id"], hold["id"])
+    far = d > GE1_FOLLOW_M and not (closing and closing(tac, g, c))
+    j["far"] = (j["far"] if j["far"] is not None else now) if far else None
     if j["far"] is not None and now - j["far"] >= GE1_LOST_S:
         return "clear of %s" % c["id"]
     return None

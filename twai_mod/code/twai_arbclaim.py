@@ -24,6 +24,8 @@ import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 from twai_arbiter import OWNERS, owner_of
+from twai_unitq import err_always as _err_always   # P2b B err
+from twai_unitq import detach as _detach   # P2b B detach
 
 ARB1_ON = True
 ARB1_SAY_S = 10     # a refused line for the same unit and writers at most this often
@@ -54,10 +56,7 @@ def _PT():
 
 
 def _err(tac, e):
-    try:
-        tac.log("ARB1 error: %s: %s" % (type(e).__name__, e))
-    except Exception:   # noqa: BLE001
-        pass
+    _err_always(tac, "ARB1 error: %s: %s", e)
 
 
 def field(tac):
@@ -213,15 +212,7 @@ def take(tac, groups, uid, new_group, src, why, now, until=None):
             return None
         if active(tac) and _MC().veto(tac, uid, cls_of(src)[0], src_of(src), now, new_group):
             return None   # ARB3: an emergency does not move a unit held in melee out of it
-        for i in range(len(groups) - 1, -1, -1):
-            g = groups[i]
-            if g is new_group or uid not in (g.get("units") or []):
-                continue
-            ng = _without(g, uid)
-            if ng["units"]:
-                groups[i] = ng
-            else:
-                del groups[i]
+        _detach(groups, uid, new_group)
         units = new_group.setdefault("units", [])
         if uid not in units:
             units.append(uid)

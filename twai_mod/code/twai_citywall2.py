@@ -26,6 +26,7 @@ SG1 fix 08.12. (Taras 20261208_204318): siege_assign gate and wall pools (free: 
 gate_holder (near the gate by street first), choke_assign (choke_keep), choke_group (choke_rear, choke_face).
 Claims: twai_arbclaim.take moves the units, group names "SG1 ..." (twai_arbiter.OWNERS row "SG1 "; in a siege ARB1
 writes no claim by its design). Logs start with "SG1: ". Never raises. No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -82,12 +83,10 @@ def _T():
     return sys.modules.get("twai_tactics")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def on(part=True):
@@ -128,8 +127,8 @@ def kind(tac, u):
     if PK.pike(tac.db, u["type"]):
         return "pike"
     T = _T()
-    if T is not None and any(k in T.PHALANX for k in (d.get("active_abilities") or [])):
-        return "hoplite"
+    if T is not None and (any(k in T.PHALANX for k in (d.get("active_abilities") or [])) or PK.unk_kind(tac.db, u["type"]) == "hoplite"):
+        return "hoplite"   # W0.2: a hoplite type without unit data by its key
     if T is not None and T.is_spear(d, tac.db.role_of(u)):
         return "spear"
     return "sword"
@@ -201,7 +200,7 @@ def tier(tac, st, sr, pool, spot=None):
 # ---------------------------------------------------------------- SG1 fix 08.12.: the threat at hand first
 def _ground(tac, st):
     """Enemies on the ground inside the city (not on the wall, not routing)."""
-    return [e for e in tac.foes(st) if not e.get("routing") and tac.foe_in(e) and not tac.foe_on_wall(e)]
+    return [e for e in tac.foes(st) if not TRIP.rt(e, "T01-071", "twai_citywall2._ground") and tac.foe_in(e) and not tac.foe_on_wall(e)]
 
 
 def _near(ground, pts, r):
@@ -231,7 +230,7 @@ def critical(tac, st, u, ground=None):
         return True     # the busy hysteresis
     if any(_d(_p(e), _p(u)) < SG1_CRIT_M for e in his):
         return True
-    own = [o for o in tac.own(st) if o["id"] != u["id"] and o.get("men", 0) > 0 and not o.get("routing")
+    own = [o for o in tac.own(st) if o["id"] != u["id"] and o.get("men", 0) > 0 and not TRIP.rt(o, "T01-072", "twai_citywall2.critical")
            and tac.elevated(o) is not True and _d(_p(o), _p(u)) < SG1_BUSY_M]
     return CMD.ratio_class(sum(float(tac.power(o)) for o in own), sum(float(tac.power(e)) for e in his)) != "strong"
 
@@ -367,7 +366,7 @@ def choke_targets(tac, u, job, inside_foes, near):
             fc = tuple(job["face"])
             L = _d(fc, pt)
             ax = ((fc[0] - pt[0]) / L, (fc[1] - pt[1]) / L) if L >= 1.0 else (0.0, 0.0)
-        front = [e for e in inside_foes if not e.get("routing") and not tac.foe_on_wall(e)
+        front = [e for e in inside_foes if not TRIP.rt(e, "T01-073", "twai_citywall2.choke_targets") and not tac.foe_on_wall(e)
                  and (e["x"] - pt[0]) * ax[0] + (e["z"] - pt[1]) * ax[1] >= 0.0
                  and min(_d(_p(e), pt), _d(_p(e), _p(u))) < SG1_FRONT_M]
         if not front:
@@ -442,7 +441,7 @@ def choke_rear(tac, u, job, inside_foes):
             if L < 1.0:
                 return []
             ax = ((fc[0] - pt[0]) / L, (fc[1] - pt[1]) / L)
-        return [e for e in inside_foes if not e.get("routing") and not tac.foe_on_wall(e)
+        return [e for e in inside_foes if not TRIP.rt(e, "T01-074", "twai_citywall2.choke_rear") and not tac.foe_on_wall(e)
                 and _d(_p(e), pt) < SG1_REAR_M and (e["x"] - pt[0]) * ax[0] + (e["z"] - pt[1]) * ax[1] < 0.0]
     except Exception as e:  # noqa: BLE001
         _err(tac, "choke_rear", e)
@@ -459,7 +458,7 @@ def door_threats(tac, st, foes):
     """{door k: (door, nearest threat distance, eta)}: enemy foot on the wall or at a ladder (eta 0), or a tower or ladder
     dock (eta: seconds until its deck fills, None unknown) within SG1_DOOR_WALL_M of the door top. eta is the soonest."""
     c = tac.city
-    pts = [(_p(e), 0.0) for e in foes if not e.get("routing") and tac.foe_is_foot(e) and tac.foe_on_wall(e)]
+    pts = [(_p(e), 0.0) for e in foes if not TRIP.rt(e, "T01-075", "twai_citywall2.door_threats") and tac.foe_is_foot(e) and tac.foe_on_wall(e)]
     pts += [(_p(e), 0.0) for e in (getattr(tac, "ladder_foes", None) or []) if not e.get("routing")]
     pts += [(tuple(t["dock"]), t.get("eta")) for t in (getattr(tac, "dock_threats", None) or []) if t.get("dock")]
     out = {}
@@ -517,7 +516,7 @@ def doors(tac, st, foes, groups, used):
             tac.log(LBL + "%s leaves wall door %d (no enemy on the wall near it for %d s), back into the reserve" % (
                 uid, j["k"], SG1_DOOR_KEEP_S))
     held = {j["k"] for j in hold.values()}
-    live = [e for e in foes if not e.get("routing")]
+    live = [e for e in foes if not TRIP.rt(e, "T01-078", "twai_citywall2.doors")]
     for k, (d, near, eta) in sorted(thr.items(), key=lambda kv: kv[1][1]):
         if k in held or len(hold) >= SG1_DOOR_MAX or eta is None:
             continue
@@ -543,7 +542,7 @@ def doors(tac, st, foes, groups, used):
             "a dock %.0f m from it fills in about %.0f s" % (near, eta)
         tac.log(LBL + "%s (%s) blocks wall door %d at (%.0f, %.0f) from below, %s: he stays on the wall for the missiles "
                 "(city.3)" % (best["id"], kind(tac, best), k, d["ground"][0], d["ground"][1], what))
-    ground = [e for e in foes if not e.get("routing") and tac.foe_in(e) and not tac.foe_on_wall(e)]
+    ground = [e for e in foes if not TRIP.rt(e, "T01-080", "twai_citywall2.doors") and tac.foe_in(e) and not tac.foe_on_wall(e)]
     for uid, j in sorted(hold.items()):
         u = by[uid]
         d = j["door"]
@@ -597,7 +596,7 @@ def choke_falls(tac, st, foes, why):
             tac.log(LBL + "the first choke point fell (%s broke): fall back street by street" % ", ".join(m["first"]))
             return why + "; the first choke point fell"
         hm = min(_street_m(tac, _p(u)) for u in alive)
-        past = [e for e in foes if not e.get("routing") and tac.foe_is_foot(e) and tac.foe_in(e)
+        past = [e for e in foes if not TRIP.rt(e, "T01-083", "twai_citywall2.choke_falls") and tac.foe_is_foot(e) and tac.foe_in(e)
                 and not tac.foe_on_wall(e) and _street_m(tac, _p(e)) + SG1_PAST_M < hm]
         if not past:
             say(tac, "hold", "the walls fell, the first choke point still holds (%s): no fall back yet (city.7)" % (
@@ -626,7 +625,7 @@ def last_stand(tac, st, foes, groups, used):
     m, by, now = mem(tac), st["by_id"], st["tick"]
     if not (m["square"] and getattr(tac, "fb", None) is not None):
         return
-    ground = [e for e in foes if not e.get("routing") and tac.foe_in(e) and not tac.foe_on_wall(e)]
+    ground = [e for e in foes if not TRIP.rt(e, "T01-084", "twai_citywall2.last_stand") and tac.foe_in(e) and not tac.foe_on_wall(e)]
     for uid in m["last"]:
         u = by.get(uid)
         if u is None or not tac.alive(u) or u.get("routing") or _directed(tac, uid, now):

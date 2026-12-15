@@ -42,19 +42,10 @@ DG1_REAL = True        # fix 19.11. (field only): a new withdraw needs real mele
 START_LOSS_S = 10      # ... men lost within this many seconds (as NR1's melee rule); the free test keeps LOSS_S
 
 
-def _dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dist
 
 
-def _half(u, e):
-    """Half the two unit widths in metres (0 for a missing or bad width)."""
-    s = 0.0
-    for v in (u.get("width"), e.get("width")):
-        try:
-            s += max(0.0, float(v or 0.0))
-        except (TypeError, ValueError):
-            pass
-    return s / 2.0
+from twai_unitq import half_widths as _half
 
 
 def _state(com):

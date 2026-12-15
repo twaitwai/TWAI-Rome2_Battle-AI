@@ -19,30 +19,21 @@ GE6_RIDER_M = 60.0      # ... or any guard in melee while a rider of his stands 
 GE6_SEEN_S = 2          # DG1: a unit held within this many steps counts as held (twai_gamespeed.window)
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
 
 
-def _rider(tac, e):
-    try:
-        return bool(_mod("twai_linekeep").is_cav_u(tac, e))
-    except Exception:  # noqa
-        return e.get("kind") == "cav"
+from twai_unitq import is_rider_lk as _rider   # P2b T17 M9
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_ge6")
-    if m is None:
-        m = tac.__dict__["_ge6"] = {"held": {}, "said": {}}
-    return m
+    return _mem_get(tac, "_ge6", lambda: {"held": {}, "said": {}})
 
 
 def _err(tac, ex):

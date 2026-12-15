@@ -5,6 +5,8 @@ arb1e; claims of other modules are written by hand (GE1, GE3, H2, MS1, Claude). 
 higher class and takes a free one; an F3 gang rider in melee is not pulled out by F5 (one owner, no ping-pong); the
 switches off restore the old behaviour. Start: python twai_dev\\tests\\test_twai_arb2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import copy
 import os
 

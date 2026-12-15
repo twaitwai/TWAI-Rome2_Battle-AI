@@ -32,6 +32,7 @@ Part B, keep-away. Only while no GE1 or GE2 job runs and only on the general's s
   Over when the chaser routs, is gone or is beyond GE3_SEE_M, after GE3_RESCUE_S, or when the rider fails. Else the
   halt.
 Never raises ("GE3 error: ..."). No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -40,6 +41,7 @@ import twai_cmdcav as CMD4   # CMD4: no keep-away from a rider the cavalry group
 import twai_guardhold as GH6   # GE6: a guard in melee near the general is not released
 import twai_advhint as ADH   # ADV45 review fix: no sticky guard of a rider without javelins on spears
 import twai_arb5b as B5B     # ARB5b: the job group of a GE3 claim for the resolver (B5B.ARB5B_ON)
+import twai_genhome as GHM   # GE4 fix 14.12.: 2+ generals in the field, guards per general (GHM.GE4_MULTI_ON)
 
 GE3_ON = True            # GE3 (owner 21.11.): sticky guards on the rider at the general, keep-away from faster riders
 GE3_HOLD_S = 10          # A: a guard not in melee stays this long after its last guard group
@@ -67,20 +69,14 @@ SLOT_NAMES = ("General", "General evades")     # the general's slot moves in Tac
 EXIT = ("Withdraw", "Retreat", "Last stand", "Hopeless cav", "General endgame", "Claude:")   # never taken from these
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _xz(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _xz
 
 
-def _seg(p, a, b):
-    """Distance of point p from the segment a-b."""
-    vx, vz = b[0] - a[0], b[1] - a[1]
-    n = vx * vx + vz * vz
-    k = 0.0 if n < 1e-9 else max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / n))
-    return _d(p, (a[0] + vx * k, a[1] + vz * k))
+from twai_unitq import seg_dist as _seg   # P2b T11 M1
+from twai_unitq import err_msg as _err_msg   # P2b B err
 
 
 def _NR():
@@ -113,22 +109,12 @@ def _meta(tac, now):
 
 
 def _err(tac, ex):
-    msg = "%s: %s" % (type(ex).__name__, ex)
-    try:
-        m = tac.__dict__.get("_ge3")
-        seen = m["err"] if isinstance(m, dict) and isinstance(m.get("err"), set) else set()
-        if msg in seen:
-            return
-        seen.add(msg)
-        tac.log("GE3 error: %s" % msg)
-    except Exception:  # noqa
-        pass
+    m = tac.__dict__.get("_ge3")
+    _err_msg(tac, m["err"] if isinstance(m, dict) and isinstance(m.get("err"), set) else set(), "GE3 error: %s", ex)
 
 
-def _say(tac, m, key, text):
-    if m["said"].get(key) != text:
-        m["said"][key] = text
-        tac.log(text)
+from twai_unitq import say_changed as _say
+from twai_unitq import detach as _detach   # P2b B detach
 
 
 def apply(tac, st, groups, foes, used):
@@ -142,7 +128,13 @@ def apply(tac, st, groups, foes, used):
         now = st["tick"]
         m = _meta(tac, now)
         g = next((u for u in tac.own(st) if tac.is_general(u)), None)
-        _guards(tac, st, groups, foes, used, m, g, now)
+        gens = GHM.guard_gens(tac, st) if GHM.GE4_MULTI_ON else []
+        if len(gens) >= 2:   # GE4 fix 14.12.: every assigned general has his own guards (nearest own units)
+            _extra_box(tac, st, groups, foes, used, m, g, gens, now)
+            for k, gg in enumerate(gens):
+                _guards(tac, st, groups, foes, used, m, gg, now, gens, k == 0)
+        else:
+            _guards(tac, st, groups, foes, used, m, g, now)
         if g is not None:
             _keepaway(tac, st, groups, foes, used, m, g, now)
     except Exception as ex:  # a running battle must not stop because of one rule
@@ -150,6 +142,45 @@ def apply(tac, st, groups, foes, used):
 
 
 # ---------------------------------------------------------------- Part A: sticky guard
+def _extra_box(tac, st, groups, foes, used, m, first, gens, now):
+    """GE4 fix 14.12.: the tactician's guard box (Z13z7) serves the first general only. Every other assigned general with
+    an enemy within GENERAL_BOX_THREAT_M gets up to GENERAL_BOX_N guards (free own units within GENERAL_BOX_M, units of
+    his own home group first, spears and heavy foot before the rest); the guards then live on in GE3's memory."""
+    T = GE._T(tac)
+    cap, thr, rad = int(T.GENERAL_BOX_N), float(T.GENERAL_BOX_THREAT_M), float(T.GENERAL_BOX_M)
+    ACL, mem = _acl(), tac.ge3
+    for g in gens:
+        if first is not None and g["id"] == first["id"]:
+            continue
+        threats = [e for e in foes if _d(_xz(e), _xz(g)) < thr]
+        have = sum(1 for uid in mem if GHM.guard_owner(tac, st, uid, gens) == g["id"])
+        if not threats or have >= cap:
+            continue
+        ids = set((GHM.home(tac, st, g) or {}).get("ids") or ())
+        free = [a for a in tac.own(st) if _free(tac, st, groups, foes, g, a) and a["id"] not in mem
+                and not _hname(groups, a["id"]).startswith(GUARD) and _d(_xz(a), _xz(g)) < rad
+                and GHM.guard_owner(tac, st, a["id"], gens) == g["id"]]
+        free.sort(key=lambda a: (0 if a["id"] in ids else 1, _d(_xz(a), _xz(g)), a["id"]))
+        for a in free:
+            if have >= cap:
+                break
+            ok = ADH.box_free(tac, a, threats)
+            if not ok:
+                continue
+            e = min(ok, key=lambda f: _d(_xz(f), _xz(g)))
+            if ACL is not None and not ACL.may_take(tac, a["id"], "GE3", now, log=True, job=("attack", e["id"])):
+                continue
+            grp = {"name": "%s %s" % (GUARD, a["id"]), "units": [a["id"]], "task": "attack", "target": e["id"],
+                   "run": True, "on_target_lost": "nearest"}
+            _move(tac, ACL, groups, a["id"], grp, now, "guard box of general %s on %s" % (g["id"], e["id"]))
+            used.add(a["id"])
+            mem[a["id"]] = {"eid": e["id"], "since": now, "seen": now}
+            tac.notes[a["id"]] = "guards the general %s: attacks %s" % (g["id"], e["id"])
+            tac.log("GE3: %s guards general %s against %s (%.0f m from him, GE4 fix)" % (
+                a["id"], g["id"], e["id"], _d(_xz(a), _xz(g))))
+            have += 1
+
+
 def _box(name):
     """The tactician's own box group "Guard general <uid>" (not GE1, GE2 or GE3)."""
     return name.startswith(GUARD + " ") and not name[len(GUARD) + 1:].startswith(("GE1", "GE2", "GE3"))
@@ -170,7 +201,7 @@ def _adopt(tac, st, mem, m, now):
         return
     new = []
     if cur is None or cur[1] != eid:      # the job ended: the unit holding the chaser stays on it
-        h = next((a for a in tac.own(st) if a["id"] != gen and not a.get("routing") and _NR().touching(a, [c])), None)
+        h = next((a for a in tac.own(st) if a["id"] != gen and not TRIP.rt(a, "T01-218", "twai_genguard._adopt") and _NR().touching(a, [c])), None)
         if h is not None:
             new.append(h["id"])
     elif foot and cur[2] is None:         # a fight switch: the old foot unit stays on the chaser
@@ -225,7 +256,7 @@ def _PU():
     return P if P.PU2_ON and getattr(P, "PU2B_ON", False) else None
 
 
-def _give_way(tac, st, groups, foes, used, m, mem, g, now, ACL, P):
+def _give_way(tac, st, groups, foes, used, m, mem, g, now, ACL, P, mine=None):
     """PU2b: in phase pursuit or goal pursue a guard rider (tactician box or GE3 memory) gives way to a PU2 chase on a
     router with P.PU2B_MEN men or more (P.chase_for) when CMD4 answers the rider it guards against or that rider is
     more than GE3_FAR_M from the general. The unit leaves its box group and `used`, so PU2 can take it this tick."""
@@ -233,6 +264,8 @@ def _give_way(tac, st, groups, foes, used, m, mem, g, now, ACL, P):
     pairs = [(uid, x.get("target")) for x in groups if _box(str(x.get("name") or ""))
              for uid in x.get("units") or () if uid != g["id"]]
     pairs += [(uid, r["eid"]) for uid, r in mem.items() if uid != (m.get("resc") or {}).get("uid")]
+    if mine is not None:   # GE4 fix 14.12.: only the guards of this general
+        pairs = [(uid, eid) for uid, eid in pairs if mine(uid)]
     for uid, eid in pairs:
         c = by.get(eid or "")
         if c is None or uid not in by or not (CMD4.answers(tac, eid, now) or _d(_xz(c), _xz(g)) > GE3_FAR_M):
@@ -278,24 +311,17 @@ def _move(tac, ACL, groups, uid, grp, now, why):
     if ACL is not None and getattr(ACL, "ARB1_ON", False):
         if ACL.take(tac, groups, uid, grp, "GE3", why, now, until=now + GE3_HOLD_S) is not None:
             return True
-    for i in range(len(groups) - 1, -1, -1):
-        x = groups[i]
-        if x is grp or uid not in (x.get("units") or []):
-            continue
-        nx = dict(x, units=[v for v in x["units"] if v != uid])
-        if x.get("positions"):
-            nx["positions"] = [p for p in x["positions"] if p.get("unit") != uid]
-        if nx["units"]:
-            groups[i] = nx
-        else:
-            del groups[i]
+    _detach(groups, uid, grp)
     if not any(x is grp for x in groups):
         groups.append(grp)
     return True
 
 
-def _guards(tac, st, groups, foes, used, m, g, now):
+def _guards(tac, st, groups, foes, used, m, g, now, gens=None, first=True):
     mem = tac.ge3
+    mine = None   # GE4 fix 14.12.: with several generals a guard belongs to the nearest one (unknown unit: the first)
+    if gens is not None and g is not None:
+        mine = lambda uid: GHM.guard_owner(tac, st, uid, gens) in (g["id"], None if first else g["id"])  # noqa: E731
     inguard, box_on = set(), {}
     for x in groups:
         nm = str(x.get("name") or "")
@@ -310,7 +336,8 @@ def _guards(tac, st, groups, foes, used, m, g, now):
             mem[uid] = {"eid": eid, "since": r["since"] if r and r["eid"] == eid else now, "seen": now}
             if _box(nm):
                 box_on[eid] = box_on.get(eid, 0) + 1
-    _adopt(tac, st, mem, m, now)
+    if first:
+        _adopt(tac, st, mem, m, now)
     ACL = _acl()
     if g is None:
         for uid in list(mem):
@@ -318,11 +345,13 @@ def _guards(tac, st, groups, foes, used, m, g, now):
         return
     P = _PU()
     if P is not None:
-        _give_way(tac, st, groups, foes, used, m, mem, g, now, ACL, P)
+        _give_way(tac, st, groups, foes, used, m, mem, g, now, ACL, P, mine)
     cands = []
     rid = (m.get("resc") or {}).get("uid")
     for uid, r in list(mem.items()):
         if uid in inguard or uid == rid:          # the rider of a running rescue: Part B holds it
+            continue
+        if mine is not None and not mine(uid):    # GE4 fix 14.12.: another general's guard
             continue
         why, melee = _why_not(tac, st, foes, g, uid, r, now)
         if why:

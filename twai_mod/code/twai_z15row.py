@@ -54,8 +54,7 @@ TEXT = {("Z15b", "fight"): "Z15b turns to fight catcher", ("Z15b", "stay"): "Z15
         ("B8", "retarget"): "B8 target lost, retargets to", ("B8", "hold"): "B8 target lost, holds"}
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def dry_hold(ex, u, g, nearest, kr):
@@ -103,15 +102,10 @@ def _mem(tac, now):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
-def _dist(a, b):
-    return math.hypot(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"]))
+from twai_unitq import dist_xz_float as _dist
 
 
 def _line(ex, st, uid, case, row, foe, radius):

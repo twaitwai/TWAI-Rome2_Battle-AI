@@ -34,6 +34,8 @@ Log "CMD9a: elephants commit right (break, strong 1.6)", "CMD9a: A1.9 waits behi
 "CMD9a: A1.9 skips E1.12 (free skirmishers)", "CMD9a: A1.9 worn: skips E1.3 (own A1.2, A1.5 within 40 m)"; one line
 per key per CMD9_SAY_S; one "CMD9a error" line ever. No import of twai_tactics or the elephant modules at load
 (sys.modules lookups: twai_elshock imports this module). Switch CMD9A_ON."""
+from twai_unitq import sector_of_units   # P2b T15 M5
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -69,16 +71,15 @@ STANDOFF = "break the stand-off"
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _r(x, f="%.2f"):
-    return f % x if isinstance(x, (int, float)) else "-"
+from twai_unitq import fmt_num as _r
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _reach():
@@ -87,12 +88,7 @@ def _reach():
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd9aerr"):
-            tac.__dict__["_cmd9aerr"] = True
-            tac.log("CMD9a error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd9aerr", "CMD9a error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -109,9 +105,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD9_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD9a: " + text)
+    _say_every(tac, m, key, now, "CMD9a: " + text, CMD9_SAY_S)
 
 
 def hold(m, raw, now, valid, focus_s=CMD9_FOCUS_S, keep_s=CMD9_KEEP_S):
@@ -193,10 +187,7 @@ def snapshot_parts(tac, st, board):
     """Board reads shared by CMD9a and CMD9b: uid -> sector, line 1 contact per sector, line 1 ids per sector, open
     CMD3 requests [(unit, enemies)] with harm_s at most CMD9_REQ_HARM_S, live CMD5 loan threats, free enemy riders."""
     secs, forms = board["sectors"], board["formations"]
-    sec = {}
-    for s in SECTORS:
-        for uid in list((secs.get(s) or {}).get("own") or ()) + list((secs.get(s) or {}).get("enemy") or ()):
-            sec[uid] = s
+    sec = sector_of_units(secs, SECTORS)   # P2b T15 M5
     l1, l1c = {}, {}
     for uid, v in ((forms.get("line1") or {}).get("units") or {}).items():
         s = (v or {}).get("sector")
@@ -498,7 +489,7 @@ def exit_away(tac, st, u, t, foes, own, p):
         if x is None or u["id"] not in x[1]["members"]:
             return p
         EL = _mod("twai_elephant")
-        mates = [a for a in own if a["id"] != u["id"] and not a.get("routing")]
+        mates = [a for a in own if a["id"] != u["id"] and not TRIP.rt(a, "T01-101", "twai_cmdeleph.exit_away")]
         best, bv = None, -1e18
         for k in range(12):
             a = math.radians(30.0 * k)

@@ -3,6 +3,7 @@ hand-over, (2) VIL4H_GEN_NORMAL_OFF_ON no general hammer at battle state normal,
 box leaves VIL4e entry holders in their slots. Stub objects only."""
 import _twaipath  # noqa: F401,E402
 import twai_landing as LND
+LND.LND1_PULL_TEST_FILE = "twai_test_pullfree_never.txt"   # the owner's test file in the game folder must not change this test
 import twai_vildef as VD
 
 fails = []

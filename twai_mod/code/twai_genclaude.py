@@ -13,15 +13,14 @@ import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 import twai_genstay as GW
+from twai_unitq import err_mem as _err_mem   # P2b B err
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 GW3_ON = True
 
 
 def _mem(tac):
-    m = tac.__dict__.get("gw3")
-    if m is None:
-        m = tac.__dict__["gw3"] = {"run": {}, "said": set(), "err": False}
-    return m
+    return _mem_get(tac, "gw3", lambda: {"run": {}, "said": set(), "err": False})
 
 
 def _log_once(tac, key, text):
@@ -35,13 +34,7 @@ def _log_once(tac, key, text):
 
 
 def _err(tac, ex):
-    m = _mem(tac)
-    if not m["err"]:
-        m["err"] = True
-        try:
-            tac.log("GW3: error (%s: %s), old rule" % (type(ex).__name__, ex))
-        except Exception:  # noqa
-            pass
+    _err_mem(tac, _mem(tac), "GW3: error (%s: %s), old rule", ex)
 
 
 # ---------------------------------------------------------------- (a) Claude's withdraw
@@ -68,7 +61,7 @@ def withdraw_refused(tac, st, u, foes):
 
 # ---------------------------------------------------------------- (b) Claude's attack
 def _home_move(tac, st, g, grp, groups, GR):
-    h = GR.home(tac, st)
+    h = GR.home(tac, st, g)
     new = {"name": "General GW3 back", "units": [g["id"]], "task": "move", "to": [h[0], h[1]], "shape": "free",
            "positions": [{"unit": g["id"], "x": h[0], "z": h[1]}], "run": True}
     grp["units"] = [x for x in grp["units"] if x != g["id"]]
@@ -136,7 +129,7 @@ def attack(tac, st, g, grp, groups):
 def _why_start(tac, st, g, t, foes, GR):
     """GN2's reason in words (start_ok logged it already as its own line)."""
     import math
-    h = GR.home(tac, st)
+    h = GR.home(tac, st, g)
     d = math.hypot(h[0] - t["x"], h[1] - t["z"])
     if d > GR.GN2_RADIUS_M:
         return "%.0f m from his place behind the centre, limit %.0f m" % (d, GR.GN2_RADIUS_M)

@@ -41,25 +41,21 @@ SIDES = (("rear", 180.0), ("left", -GS1_SIDE_DEG), ("right", GS1_SIDE_DEG))
 _SAID = {}                # executor side (FR1 leg): (unit, target, what) -> tick
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _dd(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _dd
 
 
 def _ang(v):
     return math.degrees(math.atan2(v[0], v[1]))
 
 
-def _vec(deg):
-    r = math.radians(deg)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit as _vec   # P2b T08 M1
 
 
-def _off(a, b):
-    return abs((a - b + 180.0) % 360.0 - 180.0)
+from twai_unitq import ang_diff as _off
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _half(u):
@@ -97,13 +93,7 @@ def _say(tac, key, text):
 
 
 def _broken(tac, ex):
-    m = _mem(tac)
-    if not m["broken"]:
-        m["broken"] = True
-        try:
-            tac.log("GS1 error: %s: %s (old strike rules)" % (type(ex).__name__, ex))
-        except Exception:  # noqa
-            pass
+    _err_mem(tac, _mem(tac), "GS1 error: %s: %s (old strike rules)", ex, key="broken")
 
 
 def _facing(t, g, own):

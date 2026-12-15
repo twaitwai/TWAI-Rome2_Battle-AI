@@ -29,12 +29,10 @@ WD_FOUGHT_ON = True     # owner 01.12.2026: never walk through enemies to a free
 WD_FOUGHT_M = 15.0      # an enemy on the wall counts as fought with one of ours on the wall this close
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def blocked(now, d, ground_foes, fail):

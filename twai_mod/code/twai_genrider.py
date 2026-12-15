@@ -12,7 +12,7 @@ too many himself.
   with men share >= H5_MEN_MIN, no H5 strike, SU1's rest over, in melee with no other enemy; he reaches the enemy
   rider within SU1_GEN_REACH_S and by t_left + SU1_GEN_SLACK_S (SU1's own reach); the forecast (twai_forecast.decide,
   the general with the rider as mate against the enemy rider, its helpers and who comes) gives a ratio of at least
-  twai_cmdcav.CMD4_GEN_R (2.0); no free enemy rider cuts off his way back (GN2's cutter). GN2's 100 m radius does not
+  twai_cmdcav.CMD4_GEN_R (1.5, owner 15.12.); no free enemy rider cuts off his way back (GN2's cutter). GN2's 100 m radius does not
   apply: reach in time replaces it.
 - The job is SU1's general job (group "General SU1 rear strike": ARB class emergency, above GEN3's shape) with SU1's
   end rules except the GN2 radius, plus three leave rules: his men lost in 10 s over SU1G_LOSS_10S of his start men,
@@ -28,8 +28,7 @@ SU1G_REACH_S = 45.0       # owner 07.12. ("raise to 45 s"): his ride to a losing
 SU1G_SLACK_S = 30.0       # owner 07.12. (with the 45 s): he may arrive this long after the rider's time left
 
 
-def _m(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _m
 
 
 def _mem(tac, now):
@@ -83,7 +82,7 @@ def _why_not(tac, st, g, x, c, s, foes, sup, now):
         return "eta %s s over %.0f s" % ("?" if eta is None else "%.0f" % eta, lim), None
     GR = _m("twai_genradius")
     if GR.GN2_ON and GR._field(tac):
-        e = GR._cutter(tac, st, g, (x["x"], x["z"]), GR.home(tac, st), foes, x["id"], True)
+        e = GR._cutter(tac, st, g, (x["x"], x["z"]), GR.home(tac, st, g), foes, x["id"], True)
         if e is not None:
             return "%s cuts off the way back" % e["id"], None
     r = ratio(tac, st, g, x, c, foes)

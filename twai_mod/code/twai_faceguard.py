@@ -32,6 +32,7 @@ instead of writing back its stored one, so a re-aim here survives the swap.
 Logs: "FACE1: start face from ...", "FACE1: re-aims the line ...". Never raises. Switch twai_tactics.FACE1_ON.
 State tac._face1.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_enemyview as VI   # VIS1: one memory of enemies seen earlier (ghosts)
@@ -59,14 +60,10 @@ FACE1C_ON = True           # GT2 (game test 20261129_172557 battle 2, chosen by 
 FACE1C_LINK_M = 250.0      # chosen by us: units this close to each other (chain) form one group
 
 
-def _unit(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _unit
 
 
-def _ang(a, b):
-    c = max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))
-    return math.degrees(math.acos(c))
+from twai_unitq import ang_unit as _ang   # P2b T08 M2
 
 
 def _rot(v, deg):
@@ -102,8 +99,7 @@ def _vec(bearing):
     return (math.sin(r) if cw else -math.sin(r), math.cos(r))
 
 
-def _now(st):
-    return int(st.get("tick") or 0)
+from twai_unitq import tick_int as _now
 
 
 def _mem(tac, now):
@@ -163,7 +159,7 @@ def start_point(tac, st, mine, mc, fc):
                 _say(tac, m, "seen", "FACE1: start face from %d enemies seen earlier (bearing %d)" % (
                     len(pts), round(_brg(d) or 0)))
                 return (mc[0] + d[0] * 300.0, mc[1] + d[1] * 300.0)
-        land = [u for u in mine if u.get("kind") != "ship" and not u.get("routing")]
+        land = [u for u in mine if u.get("kind") != "ship" and not TRIP.rt(u, "T01-174", "twai_faceguard.start_point")]
         d, r = circ_mean([u.get("bearing") for u in land])
         if d is not None and r >= FACE1_MIN_R:
             _say(tac, m, "deploy", "FACE1: start face from the deployment of %d units (bearing %d, spread %.2f), "
@@ -175,10 +171,7 @@ def start_point(tac, st, mine, mc, fc):
     return fc
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def tolerance(ttc):
@@ -233,8 +226,7 @@ def _deferred(tac, fwd, cm):
     return None
 
 
-def _centre(us):
-    return (sum(float(e["x"]) for e in us) / len(us), sum(float(e["z"]) for e in us) / len(us))
+from twai_backtoback import _centre   # P2b T15 M8
 
 
 def main_point(tac, vis):
@@ -275,7 +267,7 @@ def _update(tac, st, line1, foes):
             or ((getattr(tac, "battle", None) or {}).get("kind") == "naval")
             or tac.anchor is None or tac.face is None):
         return None
-    front = [u for u in line1 if tac.alive(u) and not u.get("routing")] or \
+    front = [u for u in line1 if tac.alive(u) and not TRIP.rt(u, "T01-175", "twai_faceguard._update")] or \
         [u for u in tac.own(st) if not tac.is_general(u)]
     if not front or any(LK.melee(u, vis) for u in front):
         m.pop("cap", None)

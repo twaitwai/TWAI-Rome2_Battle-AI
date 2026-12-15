@@ -29,8 +29,7 @@ PA3_AHEAD_M = 20.0   # mover and goal at most this much deeper (toward the enemy
 PA3_NEAR_M = 150.0   # the enemy centre: visible enemies within this of the nearest one to the first blocker (guessed)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(ex):

@@ -3,6 +3,9 @@ advance, hold, close up, refuse. The seed 1 simulator of test_twai_tactics plus 
 faces +z from the anchor (0, 0), lateral = x), types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_cmd6b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_wingpic").REPLY1_PIC_ON = False   # REPLY1 fix 15.12. pin: the wing picture changes this pinned battle (off run: flank 44, rear 16, own 5, foe 7, max switches 8 vs the pinned 25/35/4/8/10)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 __import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: the simulated battle compares CMD6b on/off, not the withdraw timing
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): pins the exact seed 1 battle before CMD6b (cost numbers)
 __import__("twai_overranks").CMD7D_ON = False   # this test pins exact simulated battles measured before CMD7d (CMD7d on: flank 29, rear 42, own 3, foe 8, max switches 8 vs the pinned 25/35/4/8/10)

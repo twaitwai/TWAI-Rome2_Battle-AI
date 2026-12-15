@@ -11,6 +11,7 @@ PT3: answer schema field "tasks" and a START PLAN DATA line on the deployed orde
 Intake (`take`, set_plan hook): tasks of an answer, lock-only entries for opposite and escort, and the deployed order
 (owner 18.11.: crossing opposite pairs are re-paired in the deployed order, the next briefing warns). Switch
 twai_plantask.PT1_ON."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import time
@@ -20,6 +21,7 @@ import twai_cavhold as CH  # CH1: cavalry outnumbered (refuse, failed, briefing)
 import twai_pikes as PK
 import twai_plantask as PT
 import twai_ridercast as PF  # PF1: forecast before a rider task on free enemy cavalry (PF.PF1_ON)
+from twai_unitq import db_range   # owner 12.12.: the database range counts first
 
 PT1_OFF_S = 5            # a unit off its task this long without an emergency is reported to Claude
 PT1_ASK_GAP_S = 60       # at most one "Plan task broken" ask per this
@@ -276,7 +278,7 @@ def blocked(tac, st, u, x):
     """True when every route (straight, or a dogleg round a pike block) passes within PT1_PIKE_M of a pike front."""
     PK = sys.modules.get("twai_pikes") or __import__("twai_pikes")
     _p, _d, PT1_PIKE_M = PT._p, PT._d, PT.PT1_PIKE_M
-    pikes = [e for e in tac.foes(st) if e["id"] != x["id"] and not e.get("routing") and e.get("bearing") is not None
+    pikes = [e for e in tac.foes(st) if e["id"] != x["id"] and not TRIP.rt(e, "T01-392", "twai_plancheck.blocked") and e.get("bearing") is not None
              and PK.pike(tac.db, e.get("type"))]
     if not pikes:
         return False
@@ -306,7 +308,7 @@ def blocked(tac, st, u, x):
 def fire_blocked(tac, st, u, x, t=None):
     """Fix 18.11. (owner, field): a shooter needs a route to a firing point within its range round x (else blocked)."""
     T, r = PT._T(), tac.eff_role(u)
-    rng = float(u.get("range") or ((tac.db.get(u["type"]) or {}).get("missile") or {}).get("range") or 0)
+    rng = float(db_range(tac.db, u) or u.get("range") or 0)
     if not (PT.field(tac) and rng and (r == "missile_cav" or (T.is_missile(r) and not T.is_cav(r)))):
         return blocked(tac, st, u, x)
     if t is not None and PT._d(PT._p(u), PT._p(x)) <= rng:

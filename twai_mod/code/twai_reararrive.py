@@ -28,6 +28,7 @@ army (or wing): it decides the job of the arrived units; the orders are the exis
 twai_gather (GATHER1) skips rear units (skip()). State tac._rear1. Log prefix "REAR1:". Never raises.
 Switch REAR1_ON (False: no state, no log, today's roles and orders).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 REAR1_ON = True            # owner 17.11.: new switches on
@@ -55,15 +56,10 @@ def skip(tac, uid):
     return bool(s) and s["kind"].get(uid) == "rear"
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
-def _cent(us):
-    us = list(us)
-    if not us:
-        return None
-    return (sum(u["x"] for u in us) / len(us), sum(u["z"] for u in us) / len(us))
+from twai_unitq import centre_of_units as _cent
 
 
 def _ids(ids):
@@ -71,10 +67,7 @@ def _ids(ids):
     return GTR._ids(ids)   # "A1.13-A1.16" for a run, else a comma list (GATHER1's formatter)
 
 
-def _say(tac, s, key, text):
-    if key not in s["said"]:
-        s["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once as _say
 
 
 def groups(tac, st, foes, used):
@@ -192,7 +185,7 @@ def _attack(tac, st, s, rear, own, foes, used):
     import twai_tactics as T
     rear_ids = {u["id"] for u in rear}
     line = [a for a in own if a["id"] not in rear_ids]
-    live = [e for e in foes if not e.get("routing") and tac.alive(e)]
+    live = [e for e in foes if not TRIP.rt(e, "T01-419", "twai_reararrive._attack") and tac.alive(e)]
     if not live:
         return []
     by = {e["id"]: e for e in live}

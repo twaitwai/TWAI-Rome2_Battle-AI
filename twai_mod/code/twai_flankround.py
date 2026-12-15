@@ -33,6 +33,7 @@ only its own keys for the same job (twai_exec.same_job). The plan changes almost
 "FR1: A1.8 holds" and "FR2: ... holds" lines came every second (22 and 41 times in battle 2) instead of once, the go
 latch ("in melee from the side or rear: stays") and the route hysteresis never held, FR1_MAX_S never ran out. Now
 MEM_KEYS are kept with the other job memory (same job only). Switch FR1M_ON (False: lost as before)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 import twai_strikelane as SL   # GS1: the general's last leg never runs through own units
@@ -62,12 +63,10 @@ _LINES = []
 
 # ---------------------------------------------------------------- helpers
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _say(text):
@@ -184,9 +183,7 @@ def _contact(t, u):
     return _d(_p(t), _p(u)) < max(FR1_MELEE_M, _half(t) + FR1_MELEE_PAD_M)
 
 
-def _bearing(a, b):
-    """Bearing like the bridge (0 = +z) from a to b."""
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
 # ---------------------------------------------------------------- side allocation (F3's order, executor memory)
@@ -445,7 +442,7 @@ def ways_blocked(db, u, t, st, how):
     enemy units that close every way round (order() would hold or hand over to FR2), else None. Same scope and
     route test as order(); the block kind from the database (LR1 runs before the tick's publish)."""
     try:
-        if not FR1_ON or not how or t is None or t.get("routing") or u.get("kind") not in ("inf", "cav", "other"):
+        if not FR1_ON or not how or t is None or TRIP.rt(t, "T01-190", "twai_flankround.ways_blocked") or u.get("kind") not in ("inf", "cav", "other"):
             return None
         if not (_block(t, st) or kind_db(db, t.get("type"))):
             return None

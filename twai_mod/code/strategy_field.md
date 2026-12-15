@@ -8,7 +8,7 @@ escort, focus, general_hunt, tasks and short directives.
 
 ## Hard rules (never break): field battles
 
-- Posture: attack at a power ratio of 1.3 or more, defend at 0.8 or less, your choice in between (field.2). Defending, attack only then, else hold for the whole 60 minutes (field.5). Attacking, march off at the start and take good ground first unless he already holds it (field.6).
+- Posture: attack at a power ratio of {{ATTACK_AT}} or more, defend at {{DEFEND_AT}} or less, your choice in between (field.2). Defending, attack only then, else hold for the whole 60 minutes (field.5). Attacking, march off at the start and take good ground first unless he already holds it (field.6).
 - More mass: lengthen your line at once by one or two units and wrap his ends with the free units. Less mass: a convex line with the flanks on forest, slopes or water, and a ring facing outward with the general and the missiles inside when he will encircle you (field.7).
 - Your javelin cavalry hunts his general E1.1 by itself when he is in reach and the ride is safe, never a suicide ride (cavalry.19).
 - escort: one plain spear unit with your general whenever he has shock cavalry; never a cavalry unit, pikes or hoplites (cavalry.9). Plain spears take charges standing and strike back 5 s later; a rider that rides off is not chased (field.4, spears.4).

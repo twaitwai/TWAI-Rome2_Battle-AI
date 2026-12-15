@@ -120,8 +120,8 @@ t, r = run([dict(BASE, **FAR)] * 3, logs=lo)
 ge, es = holder(r[-1], "A1.1"), holder(r[-1], "A1.6")
 check("2: on: slot behind the centre of line 1 (0, -170), group name kept 'General'",
       name(ge) == "General" and d(ge["to"], (0.0, -170.0)) < 3, ge)
-check("3: log 'GE4: general A1.1 behind the centre (0, -170) instead of behind A1.6' once",
-      lo.count("GE4: general A1.1 behind the centre (0, -170) instead of behind A1.6") == 1,
+check("3: log 'GE4: general A1.1 behind the centre (0, -170)' once (B-T04-1 fix 12.12.: the tactician's slot is that place already)",
+      lo.count("GE4: general A1.1 behind the centre (0, -170)") == 1,
       [x for x in lo if "GE4" in x])
 check("4: no threat: the escort is free (no escort group, in Line 2), escort_bound False",
       name(es) == "Line 2" and not GP.escort_bound(t, "A1.6") and not GP.needed(t), es)
@@ -189,7 +189,7 @@ check("10: log 'GE4: escort A1.6 needed: E1.5 behind the line, 219 m from the ge
       [x for x in lo if "GE4" in x])
 check("11: the shadow slot too goes behind the centre (0, -170), not behind the escort",
       name(ge) == "General" and d(ge["to"], (0.0, -170.0)) < 3
-      and any(x.startswith("GE4: general A1.1 behind the centre (0, -170) instead of behind") for x in lo), (ge, lo))
+      and any(x.startswith("GE4: general A1.1 behind the centre (0, -170)") for x in lo), (ge, lo))
 check("12: escort_bound(A1.6) True, any other unit False",
       GP.escort_bound(t, "A1.6") and not GP.escort_bound(t, "A1.10") and not GP.escort_bound(t, None))
 BEHIND_MS = dict(MS_POS, **{"E1.5": (200, -260)})

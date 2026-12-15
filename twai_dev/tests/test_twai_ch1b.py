@@ -4,6 +4,8 @@ after SW1, twai_plancheck.refuse / failed / brief_lines, twai_mcavcover._order).
 Equites against Equites is an even fight (gang ratio 1.0 per unit, the men ratio at equal quality).
 Start: python twai_dev/tests/test_twai_ch1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_wingpic").REPLY1_PIC_ON = False
+# REPLY1 fix 15.12.: pinned off: this file compares CH1's army ratio and the briefing number, the wing picture has its own ratio (test_twai_wingpic_1412.py)
 import copy
 import os
 import types

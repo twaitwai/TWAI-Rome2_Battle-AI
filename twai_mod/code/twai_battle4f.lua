@@ -1,3 +1,11 @@
+-- VIL1 fix mapfp 2026-12-15 (owner go 15.12.: get the map from the game): once per battle a sample of bm:buildings() (count,
+-- name, position, central_position; way B per item) into twai_buildings_map.txt for twai_mapfp.py. Crash guard kind mapfp
+-- (twai_mapfp_trying.txt -> twai_mapfp_bad.txt), off with twai_mapfp_off.txt, not in the cap= line. Section "VIL1 fix mapfp".
+-- PLANPROBE 2026-12-13 (LND1 fix, owner go): planner probe variants move, force_defend, snap, own_army behind twai_planprobe.txt (log only switch, kind planprobe)
+-- LND1 fix 2026-12-13b: way C default move_to_position (twai_planprobe.txt "defend" = old call)
+-- LND2probe watch 2026-12-12: pull source line and method lists (log only); 12.12. late: method lists off (bridge tick died)
+-- LND2probe watch 2026-12-11 (LND1 fix 11.12., owner go): log-only ship landing watch with twai_shipland_watch_on.txt,
+-- command events plus every ship of both sides per tick into twai_log.txt ("LND2probe watch:"), no order to any unit.
 -- LND2probe 2026-12-09 (12): way B2 off (attack_location(v, true) crashed the game). (11): B2 attack_location (owner go): way A skipped (no create_ship_controller in Rome II), way B2
 -- after way B: uc:attack_location on the beach point as (v) and (v, true), then on the land point inland, each 20 s.
 -- LND1 fix 2026-12-08 (9) (owner go for this Lua change): o=ID,land,<qx>,<qz>,<lx>,<lz> = ship landing probe for one ship,
@@ -246,6 +254,11 @@ local NIL7 = {"nil", "nil", "nil", "nil", "nil", "nil", "nil"}
 local GENERAL_FUNCS = {"is_commanding_unit", "is_general", "is_commander", "has_commander", "is_character"}
 local general_way = nil
 local general_probe_logged = false
+-- NG1 fix 14.12. (owner go, log only): ask each new unit for the general's rally/inspire abilities. Body in section
+-- "NG1 fix probe" below (it needs newcall); crash guard kind ng1probe, off with twai_ng1probe_off.txt.
+local NG1_PROBE_ON = true
+local ng1_probe = nil
+local ng1_ok = nil   -- NG1 fix 14.12. (b): true when the ability check gave a real answer in this battle (cap gen_sa)
 
 local function general_of(id, u)
 	if general_way then
@@ -301,6 +314,7 @@ local function update_roster()
 							typ = tostring(safe_call(u, "type")), slot = #order % EXTRA_EVERY, extra = NIL7,
 							gen = general_of(id, u)}
 						order[#order + 1] = id
+						if NG1_PROBE_ON and ng1_probe then pcall(ng1_probe, id, u, roster[id].typ) end
 						if not first then log("new unit " .. id .. " " .. roster[id].typ) end
 					end
 				end
@@ -650,6 +664,9 @@ end
 -- Z13y: new kinds of calls, each with its own crash guard (see the header). A kind whose first 3 calls all raise an error
 -- is off for the rest of the battle (Python sees it in the cap= line and falls back to the old orders).
 local NEW_KINDS = {"zone", "fire", "skirmish", "guard", "planner", "teleport", "sa", "withdraw", "rout", "melee", "drop", "shipland"}   -- Z26a: teleport; Z13z4: sa; Z13z7: withdraw; R1: rout; MM1: melee; GAL1: drop; LND1 fix 08.12. (4): shipland
+NEW_KINDS[#NEW_KINDS + 1] = "planprobe"   -- PLANPROBE 13.12.: crash guard only, not in the cap= line (Python has no use for it)
+NEW_KINDS[#NEW_KINDS + 1] = "mapfp"   -- VIL1 fix 15.12.: building fingerprint, crash guard only, not in the cap= line
+NEW_KINDS[#NEW_KINDS + 1] = "ng1probe"   -- NG1 fix 14.12.: ability probe, crash guard only, not in the cap= line
 local newk = {}
 
 local function newk_setup()
@@ -713,10 +730,71 @@ caps_line = function()
 	if not newk.zone then newk_setup() end
 	local on = {}
 	if not ammo.off then on[#on + 1] = "shot" end
-	for _, k in ipairs(NEW_KINDS) do if not newk[k].off then on[#on + 1] = k end end
+	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" then on[#on + 1] = k end end
 	if bend.on then on[#on + 1] = "end" end   -- SPD2: the bridge writes end=1 when the battle is over
 	if not newk.sa.off and ownsa.ok() then on[#on + 1] = "own_sa" end   -- PH4: field 20 for own units too
+	if NG1_PROBE_ON and ng1_ok and ng1_ok() then on[#on + 1] = "gen_sa" end   -- NG1 fix 14.12. (b): gen flag from the ability
 	return "cap=" .. table.concat(on, ",")
+end
+
+-- NG1 fix 14.12. (b), owner go: the general flag by ability. Game test 20261214_224408: can_perform_special_ability
+-- (com_rally / com_inspire_unit) was true exactly for the 4 generals (also a reinforcement general A1.9, not its first
+-- unit) and false for all 96 other units; is_behaviour_active was always false, has_special_ability always nil. So the
+-- check asks can_perform_special_ability only, for EVERY new unit (no cap on the check), and sets roster[id].gen =
+-- "true" (field 18 of the u= line) for a unit that has one of the two abilities. Log: one line per general found
+-- ("NG1: general by ability"), at most NG1_PROBE_VERBOSE short probe lines per battle. ng1_ok() turns cap gen_sa on once
+-- the call returned a real boolean (true or false) and the kind is not off: then Python takes the flag as the proof.
+-- Kind ng1probe guards the first call: can_perform_special_ability killed the bridge in G2/G2b ("at +5 s"), so
+-- twai_ng1probe_trying.txt is set before the first call and kept NG1_PROBE_HOLD ticks (cleared from the bridge tick, as
+-- mapfp); a stop in that time leaves the marker, the next load turns the check off (twai_ng1probe_bad.txt).
+-- NG1 fix 15.12. (owner: a general has rally and/or inspire, sometimes only one, sometimes something else): every
+-- commander ability com_* of the game data (twai_abilities_*.json, 28 keys; no unit type carries one, they come from the
+-- character), rally and inspire first. Any one true marks the general; the loop stops at the first hit.
+local NG1_KEYS = {"com_rally", "com_inspire_unit", "com_inspire_group", "com_rally_and_inspire", "com_rally_position",
+	"com_battle_rhythm", "com_brace", "com_fast_charge", "com_force_concentration", "com_into_the_breach", "com_loyalty",
+	"com_presence", "com_pride", "com_push", "com_raise_banner", "com_relentless", "com_second_wind",
+	"com_second_wind_group", "com_shock_and_awe", "com_spirit", "com_taunt", "com_taunt_group", "com_the_fear",
+	"com_the_fear_group", "com_unity", "com_war_cry", "com_war_cry_group", "com_we_stand_and_fight"}
+local NG1_PROBE_VERBOSE = 10
+local NG1_PROBE_HOLD = 10
+local ng1_lines, ng1_answered, ng1_hold = 0, false, nil
+
+-- bridge tick: the bridge ran on NG1_PROBE_HOLD ticks after the first probe call, marker cleared
+local function ng1_hold_tick()
+	if ng1_hold and tick >= ng1_hold then ng1_hold = nil; newk_mark("ng1probe", "") end
+end
+
+ng1_ok = function()
+	return ng1_answered and newk.ng1probe ~= nil and not newk.ng1probe.off
+end
+
+ng1_probe = function(id, u, typ)
+	if not newk.ng1probe then newk_setup() end
+	local g = newk.ng1probe
+	if g.off then return end
+	if not g.tested then   -- first call: own marker held NG1_PROBE_HOLD ticks (newcall would clear it at once)
+		g.tested = true
+		newk_mark("ng1probe", "NG1probe from " .. id .. " at tick " .. tick)
+		ng1_hold = tick + NG1_PROBE_HOLD
+	end
+	newcall("ng1probe", id, "NG1probe", function()
+		local vals, hit = {}, nil
+		for _, k in ipairs(NG1_KEYS) do   -- every new unit: the check itself is never capped
+			local v = safe_call(u, "can_perform_special_ability", k)
+			if v == true or v == false then ng1_answered = true end
+			if v == true and not hit then hit = k end
+			vals[#vals + 1] = k .. "=" .. tostring(v)
+			if hit then break end   -- NG1 fix 15.12.: one ability is enough
+		end
+		if hit then
+			if roster[id] then roster[id].gen = "true" end
+			log("NG1: general by ability " .. id .. " " .. tostring(typ) .. " (" .. hit .. ")")
+		end
+		if ng1_lines < NG1_PROBE_VERBOSE then   -- only the log lines are capped
+			ng1_lines = ng1_lines + 1
+			log("NG1probe " .. id .. " " .. tostring(typ) .. ": " .. table.concat(vals, " "))
+		end
+	end)
 end
 
 local function zvec(x, z, y)
@@ -744,12 +822,18 @@ end
 local planners = {}
 local the_planner = nil
 local retake_bad = false
+local retake_res = {}   -- LND2probe watch 12.12. (log only): id -> tick of the last retake (positive = ok, negative = failed)
+-- PLANPROBE 13.12. (LND1 fix, owner go): planner probe behind twai_planprobe.txt, functions after probe_busy below.
+-- army = ids held by the second planner (variant own_army); planner_retake leaves them alone while held.
+local pp = {read = false, v = nil, first = false, ships = {}, army = nil, p2 = nil, t2 = nil,
+	ARMY_R = 300, HOLD_S = 120}
 
 -- after every planner call: each unit TWAI still scripts (ctrl[], not with the planner) is taken back by its controller
 local function planner_retake()
 	for cid, c in pairs(ctrl) do
-		if not planners[cid] then
+		if not planners[cid] and not (pp.army and pp.army[cid]) then
 			local ok, err = pcall(function() c:take_control() end)
+			retake_res[cid] = ok and tick or -tick
 			if not ok and not retake_bad then
 				retake_bad = true
 				log("planner: take_control back failed on " .. tostring(cid) .. ": " .. tostring(err))
@@ -790,7 +874,9 @@ end
 local function planner_defend(id, uc, x, z, r)
 	local _, u = find(id)
 	if not u then return "unknown unit" end
-	return newcall("planner", id, "planner defend_position", function()
+	local okm, mv = pcall(pp.mv, id)   -- PLANPROBE 13.12.: variant move and a ship: move_to_position in pp.hand
+	mv = okm and mv
+	local res = newcall("planner", id, "planner defend_position", function()
 		if not the_planner then
 			the_planner = bm:alliances():item(ai_idx):create_ai_unit_planner()
 			log("planner: one AI unit planner for the alliance created (first unit " .. id .. ")")
@@ -800,9 +886,18 @@ local function planner_defend(id, uc, x, z, r)
 			the_planner:add_units(u)
 			planners[id] = true
 		end
-		the_planner:defend_position(zvec(x, z), r)
+		if not mv then the_planner:defend_position(zvec(x, z), r) end
 		planner_retake()
 	end)
+	if res == "ok" then
+		local okh, moved = pcall(pp.hand, id, x, z, mv)
+		if not okh then log("PLANPROBE: hand-over " .. id .. " err: " .. tostring(moved)) end
+		if mv and not (okh and moved) then   -- the move failed: the ship gets the normal defend order
+			local okd, errd = pcall(function() the_planner:defend_position(zvec(x, z), r) end)
+			log("PLANPROBE: " .. id .. " fallback defend_position " .. (okd and "ok" or ("err: " .. tostring(errd))))
+		end
+	end
+	return res
 end
 
 local PLANNER_OUT = {move = true, attack = true, halt = true, zone = true, attack_building = true, occupy = true}
@@ -930,6 +1025,146 @@ end
 local probe_busy = {}       -- id -> true while a probe 4f leads the unit (orders from Python are ignored)
 
 local record = false        -- Z13t: twai_record.txt in the game folder: the bridge only writes the state, no orders
+
+-- PLANPROBE 13.12. (LND1 fix, owner go, log only switch): twai_planprobe.txt (game or exchange folder, the open helper),
+-- first word = variant; no file = nothing changes. Hand-over = o=ID,defend for a ship (way C, planner_defend). Variants:
+-- move: the planner's move_to_position(land point) instead of defend_position (CA form in lib_script_ai_planner.lua:
+-- self.planner:move_to_position(pos)); force_defend and snap: no CA call form in the CA scripts, logged and skipped;
+-- own_army: at the first hand-over a second planner takes every scripted AI land unit (probe_busy: Python's orders are
+-- ignored, planner_retake leaves them alone) and defends their centre (radius 300); released when every handed ship
+-- flipped or is gone, or after 120 s. Each engine call under kind planprobe (twai_planprobe_trying.txt -> _bad.txt).
+pp.NOFORM = {force_defend = true, snap = true}
+
+function pp.setup()
+	pp.read = true
+	if not newk.planprobe then newk_setup() end
+	local found, word = false, nil
+	pcall(function()
+		local r = open("twai_planprobe.txt", "r")
+		if r then
+			found = true
+			local t = r:read("*a") or ""
+			r:close()
+			word = string.lower(string.match(t, "[%a_]+") or "")
+		end
+	end)
+	local why = nil
+	if not found and not newk.planprobe.off then
+		word = "move"   -- LND1 fix 13.12. (owner go, test 20261213_124858): move_to_position is the way C default
+	end
+	if not found and newk.planprobe.off then
+		why = "kind planprobe is off: " .. tostring(newk.planprobe.why) .. ", way C uses defend_position"
+	elseif word == "defend" then
+		why = "old way C call defend_position"
+	elseif newk.planprobe.off then
+		why = "kind planprobe is off: " .. tostring(newk.planprobe.why)
+	elseif word ~= "move" and word ~= "own_army" and not pp.NOFORM[word] then
+		why = "unknown variant, nothing changes"
+	else
+		pp.v = word
+	end
+	log("PLANPROBE: start, twai_planprobe.txt " .. (found and "found" or "not found (default move)") .. ", variant " ..
+		tostring(word or "-") .. (why and (" (" .. why .. ")") or
+		(pp.NOFORM[word] and " (no CA call form found: hand-over as normal, skipped)" or " (on)")))
+end
+
+-- variant move and the unit is a ship: planner_defend leaves out defend_position, pp.hand moves instead
+function pp.mv(id)
+	if not pp.read then pp.setup() end
+	local e = roster[id]
+	return pp.v == "move" and e ~= nil and e.kind == "ship" and newk.planprobe ~= nil and not newk.planprobe.off
+end
+
+-- one engine call under the crash guard of kind planprobe (marked before, cleared after), one log line
+function pp.call(label, fn)
+	local g = newk.planprobe
+	if not g or g.off then
+		log("PLANPROBE: " .. label .. " skipped (kind planprobe is off: " .. tostring(g and g.why) .. ")")
+		return false
+	end
+	newk_mark("planprobe", label)
+	local ok, err = pcall(fn)
+	newk_mark("planprobe", "")
+	log("PLANPROBE: " .. label .. " " .. (ok and "ok" or ("err: " .. tostring(err))))
+	return ok
+end
+
+-- after a guarded planner_defend that worked; returns true when move_to_position went out (variant move)
+function pp.hand(id, x, z, mv)
+	if not pp.read then pp.setup() end
+	local e = roster[id]
+	if not pp.v or not e or e.kind ~= "ship" then return false end
+	pp.ships[id] = true
+	local moved = false
+	if mv then
+		moved = pp.call(string.format("move %s move_to_position (%.1f,%.1f) t=%d", id, x, z, tick),
+			function() the_planner:move_to_position(zvec(x, z)) end)
+	end
+	if pp.first then return moved end
+	pp.first = true
+	if pp.NOFORM[pp.v] then
+		log("PLANPROBE: variant " .. pp.v .. ": no CA call form found, skipped")
+	elseif pp.v == "own_army" then
+		pp.hold()
+	end
+	return moved
+end
+
+-- own_army: the second planner takes every scripted AI land unit and defends their centre
+function pp.hold()
+	local ids, sx, sz = {}, 0, 0
+	for _, id in ipairs(order) do
+		local e = roster[id]
+		if e and e.u and e.side == "A" and ctrl[id] and e.kind ~= "ship" and not planners[id] and not probe_busy[id] then
+			local x, z = pos_of(e.u)
+			if x and z then ids[#ids + 1] = id; sx = sx + x; sz = sz + z end
+		end
+	end
+	if #ids == 0 then log("PLANPROBE: own_army: no scripted AI land unit, no second planner"); return end
+	local cx, cz = sx / #ids, sz / #ids
+	local made = pp.call("own_army create_ai_unit_planner t=" .. tick, function()
+		pp.p2 = bm:alliances():item(ai_idx):create_ai_unit_planner()
+	end)
+	if not made or not pp.p2 then return end
+	pp.army, pp.t2 = {}, tick
+	for _, id in ipairs(ids) do
+		local u = roster[id].u
+		if pp.call("own_army add_units " .. id, function() pp.p2:add_units(u) end) then
+			pp.army[id] = true
+			probe_busy[id] = true
+		end
+	end
+	pp.call(string.format("own_army defend_position (%.1f,%.1f) radius %d for %d units", cx, cz, pp.ARMY_R, #ids),
+		function() pp.p2:defend_position(zvec(cx, cz), pp.ARMY_R) end)
+end
+
+-- every tick (bridge tick): the start line; own_army: release after the last handed ship flipped or HOLD_S s
+function pp.tick()
+	if not pp.read then pp.setup() end
+	if not pp.army then return end
+	local afloat = nil
+	for sid in pairs(pp.ships) do
+		local e = roster[sid]
+		if e and e.u and e.kind == "ship" then afloat = sid; break end
+	end
+	if afloat and tick - pp.t2 < pp.HOLD_S then return end
+	local army = pp.army
+	pp.army = nil
+	local n = 0
+	for id in pairs(army) do
+		n = n + 1
+		local e = roster[id]
+		if e and e.u then
+			local u = e.u
+			pp.call("own_army remove_units " .. id, function() pp.p2:remove_units(u) end)
+		end
+		probe_busy[id] = nil
+	end
+	planner_retake()
+	log(string.format("PLANPROBE: own_army: second planner released at t=%d after %d s (%s), %d units back to TWAI",
+		tick, tick - pp.t2, afloat and (pp.HOLD_S .. " s over, " .. tostring(afloat) .. " still a ship") or
+		"every handed ship flipped or is gone", n))
+end
 
 -- F6 2026-11-22: after the game refused an ability ("calling 'perform_special_ability' on bad self (error: unit 'N' does
 -- not support this special ability)"), one line per unit and key with what the unit does at that moment: its current
@@ -1281,6 +1516,12 @@ local function exec(f)
 	end
 	local uc = get_ctrl(id)
 	if not uc then return "unknown unit" end
+	if lnd2.watch then   -- LND2probe watch 12.12. (log only): the bridge's last order per unit for the pull source line
+		pcall(function()
+			lnd2.lo = lnd2.lo or {}
+			lnd2.lo[id] = {t = tick, s = tostring(cmd) .. " " .. tostring(f[3]) .. "," .. tostring(f[4])}
+		end)
+	end
 	if cmd == "move" then
 		local x, z = tonumber(f[3]), tonumber(f[4])
 		if not x or not z then return "bad coords" end
@@ -1436,6 +1677,7 @@ local naval_start = nil    -- tick of battle start
 local naval_prev = {}      -- id -> {x, z, tick}
 local np                   -- Z18p probe state (set in the Z18p section further down)
 local np_record_extra       -- Z18p: function id -> extra columns of the 2 s ship line (set further down)
+local sw                   -- LND2probe watch (LND1 fix 11.12.): state and functions, set just before twai_bridge_tick
 
 local function nlog(line)
 	pcall(function()
@@ -1792,6 +2034,7 @@ end
 
 -- game calls this for every command event (global by name, as Battle_Manager_Battle_Results in lib_battlemanager.lua)
 function twai_naval_cmd(event)
+	if sw and sw.on and np.handler_ok then pcall(sw.cmd, event) end   -- LND2probe watch: fed from here while this handler is registered
 	local ok, err = pcall(function()
 		local name = tostring(safe_call(event, "get_name"))
 		local n = (np.cmdn[name] or 0) + 1
@@ -1840,6 +2083,7 @@ local function np_handler_on()
 		b:register_command_handler("twai_naval_cmd")
 	end)
 	log("Naval probe: command handler " .. (ok and "registered (twai_naval_cmd)" or ("failed: " .. tostring(err))))
+	if ok then np.handler_ok = true end   -- LND2probe watch: its own handler then stays silent (no double lines)
 end
 
 local function np_meas_start(label, id)
@@ -2800,6 +3044,568 @@ function twai_siege_tick()
 	end
 end
 
+-- LND2probe watch (LND1 fix 11.12., owner go): log only, NO order to any unit. Records how a ship lands when the player
+-- lands it by hand or the game AI lands it (research SHIP_own_landing.md section 5, probe P1, extended to both sides).
+-- On with twai_shipland_watch_on.txt in the exchange folder; off with twai_shipland_off.txt or twai_shipland_bad.txt.
+-- Crash guard of kind shipland (shared with o=ID,land): the first call of every getter, the command handler registration
+-- and the method listing write twai_shipland_trying.txt first; a crash leaves it filled and the next battle moves it to
+-- twai_shipland_bad.txt (watch and o=ID,land off until that file is deleted).
+-- Lines into twai_log.txt (the start button copies that file into the session folder), prefix "LND2probe watch:",
+-- at most sw.MAX per battle: command events (own handler twai_shipwatch_cmd from the battle start, or fed by
+-- twai_naval_cmd while the naval probe holds a handler; after 60 of one name only every 25th, but the last 10 are kept
+-- and written when a watched ship's ordered position changes, at its start and at its flip), per tick every unit with
+-- has_ships() true on both sides from its first move (at most sw.MAX_SHIPS per side, each until sw.AFTER_S s after its
+-- flip: has_ships true -> false, is_dismounted_ships false -> true or kind ship -> land). A ship line comes when a state value changes,
+-- every tick for 10 s after a change when it moved > 0.5 m, else when it moved > 2 m and 5 s passed. At the flip one FLIP
+-- line with the last 10 positions. Once per ship the method names of its unit object (metatable keys, no calls) and of an
+-- existing unitcontroller (none is created). Runs from the bridge timer, so also when Python is not running.
+-- 12.12. (still log only): "LND2probe land:" lines (sw.pull_tick, cap sw.LAND_MAX) for the AI land units while a ship
+-- is with the game AI planner, and once per battle method lists plus "LND2probe methods hit" lines (sw.methods_tick).
+sw = {on = nil, why = nil, lines = 0, MAX = 1500, cmd_lines = 0, MAX_CMD = 600, MAX_SHIPS = 8, AFTER_S = 30, nside = {AI = 0, player = 0}, recent = {},
+	EVERY_S = 5, MOVE_M = 2, DENSE_S = 10, ships = {}, tested = {}, handler = false, cmdn = {}, mlists = {},
+	errs = 0, capped = false,
+	-- 12.12. pull source line (land) and method lists (m*): own caps, own error counts, never sw.err
+	land_n = 0, LAND_MAX = 900, LAND_UNITS = 12, PULL_AFTER_S = 20, pull_until = nil, land_op = {}, land_errs = 0,
+	METHODS_ON = false, m_done = false, m_plan = false, m_plan_note = false, m_errs = 0, was_ship = {},
+	HIT = {"beach", "land", "disembark", "embark", "dock", "ship", "naval", "transport", "board"}}
+
+-- one log line; lines with must = true (track, flip, end, handler) may use the last 60 lines of the cap
+function sw.log(s, must)
+	if sw.lines >= sw.MAX or (not must and sw.lines >= sw.MAX - 60) then
+		if not sw.capped then sw.capped = true; log("LND2probe watch: line cap reached at tick " .. tick .. ", later ship lines dropped") end
+		return
+	end
+	sw.lines = sw.lines + 1
+	log("LND2probe watch: " .. s)
+end
+
+-- one getter (error = nil); the first call of each getter name runs under the crash guard of kind shipland
+function sw.get(o, m, who)
+	if sw.tested[m] then return safe_call(o, m) end
+	newk_mark("shipland", "LND2 watch getter " .. m .. " on " .. tostring(who))
+	local v = safe_call(o, m)
+	newk_mark("shipland", "")
+	sw.tested[m] = true
+	return v
+end
+
+function sw.setup()
+	sw.on = false
+	local on = false
+	pcall(function() local r = open("twai_shipland_watch_on.txt", "r"); if r then r:close(); on = true end end)
+	if not newk.shipland then newk_setup() end
+	local g = newk.shipland
+	if not on then
+		sw.why = "no twai_shipland_watch_on.txt"
+	elseif g and g.off then
+		sw.why = "kind shipland is off: " .. tostring(g.why)
+	else
+		sw.on = true
+		lnd2.watch = true   -- 12.12.: exec keeps the last order per unit (lnd2.lo) for the pull source line
+	end
+	log("LND2probe watch: " .. (sw.on and ("ON (twai_shipland_watch_on.txt): log only, ships of both sides, at most " ..
+		sw.MAX_SHIPS .. " moving ships per side, " .. sw.MAX .. " lines") or ("off (" .. tostring(sw.why) .. ")")))
+end
+
+-- one command event (name, tick, bool1, string1, unit, position)
+function sw.cmd(event)
+	if not sw.on then return end
+	local name = tostring(sw.get(event, "get_name", "command event"))
+	local n = (sw.cmdn[name] or 0) + 1
+	sw.cmdn[name] = n
+	local u = sw.get(event, "get_unit", "command event")
+	local uid = u ~= nil and np_id_of(u) or "nil"
+	local line = string.format("cmd %s t=%d n=%d bool1=%s string1=%s unit=%s%s pos=%s phase=%s", name, tick, n,
+		v2s(sw.get(event, "get_bool1", "command event")), v2s(sw.get(event, "get_string1", "command event")), uid,
+		sw.ships[uid] and " (watched ship)" or "", vec_str(sw.get(event, "get_position", "command event")), bphase)
+	local c = {t = tick, line = line, logged = false}
+	sw.recent[#sw.recent + 1] = c
+	if #sw.recent > 10 then table.remove(sw.recent, 1) end
+	if n > 60 and n % 25 ~= 0 then return end
+	if sw.cmd_lines >= sw.MAX_CMD then return end
+	sw.cmd_lines = sw.cmd_lines + 1
+	c.logged = true
+	sw.log(line)
+end
+
+-- held-back command lines of the last 3 ticks (throttled or over the cap) when a watched ship's order changes
+function sw.flush(why)
+	for _, c in ipairs(sw.recent) do
+		if not c.logged and c.t >= tick - 3 then
+			c.logged = true
+			sw.log("held back (" .. why .. "): " .. c.line, true)
+		end
+	end
+end
+
+-- the game calls this for every command event (global by name, as twai_naval_cmd)
+function twai_shipwatch_cmd(event)
+	if np.handler_ok then return end   -- the naval probe's handler feeds the watch: one source, no double lines
+	local ok, err = pcall(sw.cmd, event)
+	if not ok then log("LND2probe watch: command handler error: " .. tostring(err)) end
+end
+
+function sw.handler_on()
+	sw.handler = true
+	if np.handler_ok then sw.log("command events come from the naval probe handler (twai_naval_cmd)", true); return end
+	newk_mark("shipland", "LND2 watch register_command_handler")
+	local ok, err = pcall(function()
+		local b = bm.battle
+		if not b then error("bm.battle missing") end
+		b:register_command_handler("twai_shipwatch_cmd")
+	end)
+	newk_mark("shipland", "")
+	sw.log("command handler " .. (ok and "registered (twai_shipwatch_cmd)" or ("failed: " .. tostring(err))) ..
+		" at t=" .. tick .. " phase=" .. bphase, true)
+end
+
+-- sorted method names reachable on o: keys of its metatable and of the __index chain (names only, nothing is called)
+function sw.names(o)
+	local seen, out = {}, {}
+	local ok, err = pcall(function()
+		local t = getmetatable(o)
+		local depth = 0
+		while type(t) == "table" and depth < 4 do
+			depth = depth + 1
+			for k in pairs(t) do if type(k) == "string" and not seen[k] then seen[k] = true; out[#out + 1] = k end end
+			local idx = rawget(t, "__index")
+			if type(idx) ~= "table" then break end
+			for k in pairs(idx) do if type(k) == "string" and not seen[k] then seen[k] = true; out[#out + 1] = k end end
+			t = getmetatable(idx)
+		end
+		if depth == 0 then error("no readable metatable (" .. type(t) .. ")") end
+	end)
+	if not ok then return nil, tostring(err) end
+	table.sort(out)
+	return out
+end
+
+-- once per ship: method names of its unit and of an existing unitcontroller (the same list as before = one short line)
+function sw.methods(id, e)
+	newk_mark("shipland", "LND2 watch method names on " .. id)
+	local uc, ucid = ctrl[id], id
+	if not uc then for k, v in pairs(ctrl) do uc, ucid = v, k; break end end
+	local objs = {{"unit", e.u}}
+	if uc then objs[2] = {"unitcontroller (of " .. ucid .. ")", uc} end
+	for _, w in ipairs(objs) do
+		local list, why = sw.names(w[2])
+		if not list then
+			sw.log("methods " .. id .. " " .. w[1] .. ": " .. tostring(why))
+		else
+			local key = table.concat(list, " ")
+			if sw.mlists[key] then
+				sw.log("methods " .. id .. " " .. w[1] .. ": same " .. #list .. " names as " .. sw.mlists[key])
+			else
+				sw.mlists[key] = id .. " " .. w[1]
+				local k, parts = 0, math.ceil(#list / 25)
+				for i = 1, #list, 25 do
+					k = k + 1
+					sw.log(string.format("methods %s %s (%d names) %d/%d: %s", id, w[1], #list, k, parts,
+						table.concat(list, " ", i, math.min(i + 24, #list))))
+				end
+				if #list == 0 then sw.log("methods " .. id .. " " .. w[1] .. ": metatable has no string keys") end
+			end
+		end
+	end
+	if not uc then sw.log("methods " .. id .. ": no unitcontroller exists (the watch creates none)") end
+	newk_mark("shipland", "")
+end
+
+function sw.ship_tick(id, e, s)
+	local u = e.u
+	local x, z = pos_of(u)
+	local b = sw.get(u, "bearing", id)
+	local hs = sw.get(u, "has_ships", id)
+	local dm = sw.get(u, "is_dismounted_ships", id)
+	local mv = sw.get(u, "is_moving", id)
+	local idle = sw.get(u, "is_idle", id)
+	local op = vec_str(sw.get(u, "ordered_position", id))
+	local men = sw.get(u, "number_of_men_alive", id)
+	local sa = sw.get(u, "current_special_ability", id)
+	local bs = type(b) == "number" and string.format("%.2f", b) or v2s(b)
+	local spd = "nil"
+	if x and s.lx and tick > s.lt then
+		spd = string.format("%.1f", math.sqrt((x - s.lx) ^ 2 + (z - s.lz) ^ 2) / (tick - s.lt))
+	end
+	if x then
+		s.lx, s.lz, s.lt = x, z, tick
+		s.ring[#s.ring + 1] = string.format("(%.1f,%.1f,b%s)@%d", x, z, bs, tick)
+		if #s.ring > 10 then table.remove(s.ring, 1) end
+	end
+	local st = string.format("kind=%s has_ships=%s dismounted=%s moving=%s idle=%s ordered=%s men=%s sa=%s",
+		tostring(e.kind), v2s(hs), v2s(dm), v2s(mv), v2s(idle), op, numstr(men), v2s(sa))
+	if s.op and op ~= s.op then sw.flush(id .. " ordered changed") end
+	if not s.flip and (e.kind ~= "ship" or (s.hs == true and hs == false) or (s.dm == false and dm == true)) then
+		s.flip = tick
+		sw.flush(id .. " flip")
+		sw.log(string.format("FLIP %s side=%s t=%d has_ships %s->%s dismounted %s->%s kind=%s ordered before=%s now=%s " ..
+			"men=%s first soldiers at (%s,%s) | last positions: %s", id, s.side, tick, v2s(s.hs), v2s(hs), v2s(s.dm), v2s(dm),
+			tostring(e.kind), tostring(s.op), op, numstr(men), x and string.format("%.1f", x) or "nil",
+			z and string.format("%.1f", z) or "nil", table.concat(s.ring, " ")), true)
+		log("LND2probe watch: " .. id .. " landed at tick " .. tick .. " (FLIP line above)")
+	end
+	local moved = 0
+	if x and s.px then moved = math.sqrt((x - s.px) ^ 2 + (z - s.pz) ^ 2) end
+	local changed = st ~= s.st
+	if changed then s.dense = tick + sw.DENSE_S end
+	if changed or (x and not s.px) or (tick <= s.dense and moved > 0.5) or
+			(moved > sw.MOVE_M and tick - s.pt >= sw.EVERY_S) then
+		sw.log(string.format("ship %s t=%d pos=(%s,%s) bearing=%s speed=%s %s%s", id, tick,
+			x and string.format("%.1f", x) or "nil", z and string.format("%.1f", z) or "nil", bs, spd, st,
+			(changed and s.st) and " (changed)" or ""))
+		s.st, s.pt = st, tick
+		if x then s.px, s.pz = x, z end
+	end
+	if hs ~= nil then s.hs = hs end
+	s.dm, s.op = dm, op
+	if s.flip and tick - s.flip >= sw.AFTER_S then
+		s.done = true
+		sw.log("ship " .. id .. " watch ended (" .. sw.AFTER_S .. " s after the flip at t=" .. s.flip .. ")", true)
+	end
+end
+
+function sw.tick()
+	if sw.on == nil then sw.setup() end
+	if not sw.on then return end
+	-- the handler from the battle start (the deployment start crashed other probes); without phase events after 5 ticks
+	if not sw.handler and (bphase == "battle" or (bphase == "?" and tick >= 5)) then sw.handler_on() end
+	for _, id in ipairs(order) do
+		local e = roster[id]
+		local s = sw.ships[id]
+		local side = (e.side == "A") and "AI" or "player"
+		-- a slot from the ship's first move: the ships that land, not the first 8 in roster order
+		if not s and e.kind == "ship" and sw.nside[side] < sw.MAX_SHIPS and sw.get(e.u, "is_moving", id) == true and
+				sw.get(e.u, "has_ships", id) == true then
+			s = {ring = {}, hs = true, pt = tick, dense = -1, side = side}
+			sw.ships[id] = s
+			sw.nside[side] = sw.nside[side] + 1
+			sw.flush(id .. " first move")
+			sw.log(string.format("track %s side=%s army=%s type=%s t=%d phase=%s", id, s.side, tostring(e.a),
+				tostring(e.typ), tick, bphase), true)
+			sw.methods(id, e)
+		end
+		if s and not s.done then sw.ship_tick(id, e, s) end
+	end
+end
+
+-- 12.12. (a) pull source line: while a ship is with the game AI planner (way C; a unit that entered as a ship still
+-- counts after its flip) and PULL_AFTER_S s after the last one left it, one line per tick for each AI land unit the
+-- bridge scripts (ctrl[], not a ship, not with the planner, at most LAND_UNITS in roster order). ordered =
+-- unit:ordered_position(); own_order_changed = exec sent this unit an order in this tick (read_orders runs before the
+-- watch); ordered_changed = ordered differs from the unit's last line; retake = planner_retake result in this tick.
+function sw.pull_tick()
+	if sw.land_n > sw.LAND_MAX or sw.land_errs >= 3 then return end
+	local ship_in = nil
+	for pid in pairs(planners) do
+		local e = roster[pid]
+		if e and e.kind == "ship" then sw.was_ship[pid] = true end
+		if e and sw.was_ship[pid] and not ship_in then ship_in = pid end
+	end
+	if ship_in then
+		if not sw.pull_until then
+			log("LND2probe land: window opens at t=" .. tick .. " (" .. tostring(ship_in) .. " is with the game AI planner)")
+		end
+		sw.pull_until = tick + sw.PULL_AFTER_S
+	end
+	if not sw.pull_until then return end
+	if tick > sw.pull_until then
+		log("LND2probe land: window closed at t=" .. tick .. " (" .. sw.PULL_AFTER_S .. " s after the last ship left the planner)")
+		sw.pull_until = nil
+		return
+	end
+	local n = 0
+	for _, id in ipairs(order) do
+		if n >= sw.LAND_UNITS then break end
+		local e = roster[id]
+		if e and e.u and e.side == "A" and ctrl[id] and e.kind ~= "ship" and not planners[id] then
+			n = n + 1
+			if sw.land_n >= sw.LAND_MAX then
+				sw.land_n = sw.LAND_MAX + 1
+				log("LND2probe land: cap reached (" .. sw.LAND_MAX .. " lines) at t=" .. tick .. ", later land lines dropped")
+				return
+			end
+			sw.land_n = sw.land_n + 1
+			local u = e.u
+			local x, z = pos_of(u)
+			local op = vec_str(sw.get(u, "ordered_position", id))
+			local rr = retake_res[id]
+			local rs = (rr == tick and "ok") or (rr == -tick and "fail") or "none"
+			local lo = lnd2.lo and lnd2.lo[id]
+			local prev = sw.land_op[id]
+			sw.land_op[id] = op
+			log(string.format("LND2probe land: %s t=%d pos=(%s,%s) ordered=%s moving=%s idle=%s retake=%s last_order=%s " ..
+				"own_order_changed=%s ordered_changed=%s", id, tick, x and string.format("%.1f", x) or "nil",
+				z and string.format("%.1f", z) or "nil", tostring(op), v2s(sw.get(u, "is_moving", id)),
+				v2s(sw.get(u, "is_idle", id)), rs, lo and (tostring(lo.s) .. "@" .. tostring(lo.t)) or "none",
+				tostring(lo ~= nil and lo.t == tick), prev == nil and "first" or tostring(prev ~= op)))
+		end
+	end
+end
+
+-- 12.12. (b) one chunked method list in the line form of sw.methods (dedup via sw.mlists); returns the list or nil
+function sw.mlist(label, list, why)
+	if not list then sw.log("methods " .. label .. ": " .. tostring(why)); return nil end
+	local key = table.concat(list, " ")
+	if #list > 0 and sw.mlists[key] then
+		sw.log("methods " .. label .. ": same " .. #list .. " names as " .. sw.mlists[key])
+	else
+		sw.mlists[key] = label
+		local k, parts = 0, math.ceil(#list / 25)
+		for i = 1, #list, 25 do
+			k = k + 1
+			sw.log(string.format("methods %s (%d names) %d/%d: %s", label, #list, k, parts,
+				table.concat(list, " ", i, math.min(i + 24, #list))))
+		end
+		if #list == 0 then sw.log("methods " .. label .. ": no names") end
+	end
+	return list
+end
+
+-- one hit line per object: names that contain one of sw.HIT (case ignored)
+function sw.mhit(label, list)
+	local hit = {}
+	for _, nm in ipairs(list or {}) do
+		local l = string.lower(nm)
+		for _, p in ipairs(sw.HIT) do
+			if string.find(l, p, 1, true) then hit[#hit + 1] = nm; break end
+		end
+	end
+	log("LND2probe methods hit " .. label .. ": " .. (#hit > 0 and table.concat(hit, " ") or
+		(list and "none" or "none (no list)")))
+end
+
+-- function names of a Lua table (bm): own keys and the __index chain, raw values only, nothing is called
+function sw.fnames(t)
+	local seen, out = {}, {}
+	local ok, err = pcall(function()
+		local cur, depth = t, 0
+		while type(cur) == "table" and depth < 5 do
+			depth = depth + 1
+			for k, v in pairs(cur) do
+				if type(k) == "string" and not seen[k] and type(v) == "function" then seen[k] = true; out[#out + 1] = k end
+			end
+			local mt = getmetatable(cur)
+			if type(mt) ~= "table" then break end
+			cur = rawget(mt, "__index")
+		end
+	end)
+	if not ok then return nil, tostring(err) end
+	table.sort(out)
+	return out
+end
+
+-- one engine object: got under pcall and the crash guard of kind shipland, names via sw.names (no calls on it)
+function sw.mobj(label, get)
+	newk_mark("shipland", "LND2 watch method list " .. label)
+	local ok, o = pcall(get)
+	local list, why
+	if not ok then why = "get failed: " .. tostring(o)
+	elseif o == nil then why = "object is nil"
+	else list, why = sw.names(o) end
+	newk_mark("shipland", "")
+	sw.mhit(label, sw.mlist(label, list, why))
+	if ok then return o end
+	return nil
+end
+
+-- once per battle after the first battle tick: AI army, alliance, bm, bm.battle, buildings, units; the planner when
+-- way C has created it
+function sw.methods_tick()
+	if sw.m_errs >= 3 then return end
+	if not sw.m_done and (bphase == "battle" or (bphase == "?" and tick >= 5)) then
+		sw.m_done = true
+		local a = 1
+		for _, id in ipairs(order) do
+			local e = roster[id]
+			if e and e.side == "A" and e.kind == "ship" then a = e.a; break end
+		end
+		local army = sw.mobj("ai_army A" .. tostring(a), function() return army_of("A", a) end)
+		sw.mobj("alliance ai=" .. tostring(ai_idx), function() return bm:alliances():item(ai_idx) end)
+		local list, why = sw.fnames(bm)
+		sw.mhit("bm", sw.mlist("bm (Lua table, functions)", list, why))
+		pcall(function()
+			local ud = {}
+			for k, v in pairs(bm) do if type(v) == "userdata" then ud[#ud + 1] = tostring(k) end end
+			table.sort(ud)
+			sw.log("bm userdata fields: " .. (#ud > 0 and table.concat(ud, " ") or "none"))
+		end)
+		sw.mobj("bm.battle", function() return bm.battle end)
+		local bl = sw.mobj("buildings list", function() return bm:buildings() end)
+		if bl then
+			local cnt = nil
+			pcall(function() cnt = bl:count() end)
+			if type(cnt) == "number" and cnt > 0 then
+				sw.mobj("building 1", function() return bl:item(1) end)
+			else
+				sw.log("methods building 1: skipped (buildings count " .. tostring(cnt) .. ")")
+				log("LND2probe methods hit building 1: none (no building read)")
+			end
+		end
+		if army then sw.mobj("units of A" .. tostring(a), function() return army:units() end) end
+	end
+	if sw.m_done and not sw.m_plan then
+		if the_planner then
+			sw.m_plan = true
+			sw.mobj("planner", function() return the_planner end)
+		elseif not sw.m_plan_note then
+			sw.m_plan_note = true
+			sw.log("planner: not created yet (listed when way C creates it)")
+		end
+	end
+end
+
+-- both 12.12. parts, each in its own pcall with its own error count (never sw.err, the ship watch stays on)
+function sw.extra_tick()
+	local okl, errl = pcall(sw.pull_tick)
+	if not okl then
+		sw.land_errs = sw.land_errs + 1
+		log("ERR LND2probe land " .. tick .. ": " .. tostring(errl) .. (sw.land_errs >= 3 and " (land lines off)" or ""))
+	end
+	if not sw.METHODS_ON then return end   -- 12.12. (owner test 20261212_233319): off, every engine call returned a function
+	--                                        right after the method lists and the bridge tick died at t=63; the lists were logged
+	local okm, errm = pcall(sw.methods_tick)
+	if not okm then
+		sw.m_errs = sw.m_errs + 1
+		newk_mark("shipland", "")
+		log("ERR LND2probe methods " .. tick .. ": " .. tostring(errm) .. (sw.m_errs >= 3 and " (method lists off)" or ""))
+	end
+end
+
+-- an error in the watch: logged; after 3 errors the watch is off for this battle
+function sw.err(err)
+	sw.errs = sw.errs + 1
+	log("ERR LND2probe watch " .. tick .. ": " .. tostring(err))
+	if sw.errs >= 3 then sw.on = false; log("LND2probe watch: off for this battle after 3 errors") end
+end
+
+-- ---------------------------------------------------------------- VIL1 fix mapfp: building fingerprint
+-- VIL1 fix 2026-12-15 (owner go: "get the map from the game"): which settlement map the battle runs on, for Python
+-- (twai_mapfp.py). Once per battle from tick 2: bm:buildings():count() and a sample of at most twai_mfp.N items spread
+-- evenly over 1..count, twai_mfp.STEP items per tick. Every item comes from bm:buildings() anew (way B: way A gave
+-- functions instead of values from item 2 on, DPL1 30.11.). Per item only the getters DPL1 found on item 1: name,
+-- position, central_position (looked up on item 1, each call in pcall), vectors by get_x/get_z as the unit positions.
+-- File twai_buildings_map.txt next to twai_state.txt: "pending" at load, at the end in one write
+--   count=<n> / getters=<found> / b=<k>,<px>,<pz>,<cx>,<cz>,<name> per sampled item / end=<lines>
+-- or "off=<why>". Fewer than twai_mfp.MIN buildings (field battles: 1 to 7): count and end only, no item call.
+-- Crash guard kind mapfp: twai_mapfp_trying.txt is set from the first call until twai_mfp.HOLD ticks after the file is
+-- written (DPL1 stopped the bridge after its dump had ended), a marker left at the next load -> twai_mapfp_bad.txt, off.
+-- Off by hand with twai_mapfp_off.txt.
+-- Not in the cap= line. One log line "VIL1 fix mapfp: ...". No order, no state change.
+twai_mfp = {N = 150, STEP = 30, MIN = 100, START = 2, HOLD = 4, done = false, hold = nil, list = nil, pos = 0, out = nil,
+	count = nil, have = nil, ms = 0}
+
+function twai_mfp.write(text)
+	pcall(function()
+		local w = open("twai_buildings_map.txt", "w")
+		if w then w:write(text); w:close() end
+	end)
+end
+
+function twai_mfp.xz(v)
+	if v == nil then return nil, nil end
+	local x, z = safe_call(v, "get_x"), safe_call(v, "get_z")
+	if type(x) == "number" and type(z) == "number" then return x, z end
+	return nil, nil
+end
+
+function twai_mfp.num(v)
+	if type(v) ~= "number" then return "nil" end
+	return string.format("%.1f", v)
+end
+
+function twai_mfp.finish(lines, note)
+	twai_mfp.done = true
+	twai_mfp.write(table.concat(lines, "\n") .. "\nend=" .. tostring(#lines - 2) .. "\n")
+	newk_mark("mapfp", "after the fingerprint at tick " .. tick)   -- kept HOLD ticks: a stop right after it counts too
+	twai_mfp.hold = tick + twai_mfp.HOLD
+	log("VIL1 fix mapfp: " .. note)
+end
+
+-- first tick: off check, count, getters on item 1, the sample list
+function twai_mfp.begin()
+	local M = twai_mfp
+	if not newk.mapfp then newk_setup() end
+	local g = newk.mapfp
+	if g == nil or g.off then
+		M.done = true
+		local why = g and tostring(g.why) or "no crash guard"
+		M.write("off=" .. why .. "\n")
+		log("VIL1 fix mapfp: off (" .. why .. "), no building fingerprint")
+		return
+	end
+	newk_mark("mapfp", "count and getters at tick " .. tick)
+	local n = nil
+	pcall(function() n = bm:buildings():count() end)
+	M.count = n
+	if type(n) ~= "number" then
+		M.finish({"count=nil", "getters="}, "bm:buildings() not readable, no building fingerprint")
+		return
+	end
+	if n < M.MIN then
+		M.finish({"count=" .. n, "getters="}, "count=" .. n .. ", too few buildings for a settlement map, no items read")
+		return
+	end
+	local b1 = nil
+	pcall(function() b1 = bm:buildings():item(1) end)
+	M.have = {}
+	local names = {}
+	for _, fn in ipairs({"name", "position", "central_position"}) do
+		if b1 ~= nil and has_fn(b1, fn) then M.have[fn] = true; names[#names + 1] = fn end
+	end
+	M.out = {"count=" .. n, "getters=" .. table.concat(names, " ")}
+	if not (M.have.position or M.have.central_position) then
+		M.finish(M.out, "count=" .. n .. ", item 1 has no position getter, no items read")
+		return
+	end
+	M.list = {}
+	local want = math.min(M.N, n)
+	for i = 1, want do
+		local k = 1 + math.floor((i - 1) * n / want)
+		if M.list[#M.list] ~= k then M.list[#M.list + 1] = k end
+	end
+	M.pos = 0
+end
+
+-- one chunk of the sample (way B per item)
+function twai_mfp.chunk()
+	local M = twai_mfp
+	local t0 = clock()
+	newk_mark("mapfp", "sample from item " .. tostring(M.list[M.pos + 1]) .. " at tick " .. tick)
+	local last = math.min(#M.list, M.pos + M.STEP)
+	for i = M.pos + 1, last do
+		local k = M.list[i]
+		local b = nil
+		pcall(function() b = bm:buildings():item(k) end)
+		if b ~= nil then
+			local nm = M.have.name and safe_call(b, "name") or nil
+			local px, pz = nil, nil
+			local cx, cz = nil, nil
+			if M.have.position then px, pz = twai_mfp.xz(safe_call(b, "position")) end
+			if M.have.central_position then cx, cz = twai_mfp.xz(safe_call(b, "central_position")) end
+			if px or cx then
+				M.out[#M.out + 1] = string.format("b=%d,%s,%s,%s,%s,%s", k, twai_mfp.num(px), twai_mfp.num(pz), twai_mfp.num(cx),
+					twai_mfp.num(cz), type(nm) == "string" and (string.gsub(nm, "[%s,;=]", "_")) or "nil")
+			end
+		end
+	end
+	M.pos = last
+	M.ms = M.ms + (clock() - t0) * 1000
+	if M.pos >= #M.list then
+		M.finish(M.out, string.format("count=%d, %d of %d sampled items written to twai_buildings_map.txt (getters %s) in %.0f ms",
+			M.count, #M.out - 2, #M.list, string.sub(M.out[2], 9), M.ms))
+	end
+end
+
+function twai_mfp_tick()
+	local M = twai_mfp
+	if M.hold and tick >= M.hold then M.hold = nil; newk_mark("mapfp", "") end   -- the bridge ran on: marker cleared
+	if M.done or tick < M.START then return end
+	if M.list == nil then M.begin(); return end
+	M.chunk()
+end
+
+twai_mfp.write("pending\n")   -- at load: a file of the last battle is never read as this one's
+
 function twai_bridge_tick()
 	local start = clock()
 	local ok, err = pcall(function()
@@ -2815,6 +3621,8 @@ function twai_bridge_tick()
 		write_state()
 		local okq, errq = pcall(lnd2.tick)   -- LND1 fix 08.12. (4): ship landing probe
 		if not okq then log("ERR LND2probe " .. tick .. ": " .. tostring(errq)) end
+		local okpp, errpp = pcall(pp.tick)   -- PLANPROBE 13.12.: start line, own_army release
+		if not okpp then log("ERR PLANPROBE " .. tick .. ": " .. tostring(errpp)) end
 		t0 = clock()
 		read_orders()
 		add("orders", t0)
@@ -2828,6 +3636,25 @@ function twai_bridge_tick()
 	if not oks then log("ERR siege " .. tick .. ": " .. tostring(errs)) end
 	local oke, erre = pcall(twai_engine_tick)
 	if not oke then log("ERR engine " .. tick .. ": " .. tostring(erre)) end
+	if twai_mfp and (not twai_mfp.done or twai_mfp.hold) then   -- VIL1 fix 15.12.: building fingerprint for twai_mapfp.py, outside the main pcall
+		local okf, errf = pcall(twai_mfp_tick)
+		if not okf then
+			twai_mfp.done = true
+			twai_mfp.hold = nil
+			pcall(newk_mark, "mapfp", "")
+			pcall(twai_mfp.write, "off=error " .. tostring(errf) .. "\n")
+			log("ERR mapfp " .. tick .. ": " .. tostring(errf))
+		end
+	end
+	if ng1_hold then   -- NG1 fix 14.12.: probe crash marker, outside the main pcall
+		local okg, errg = pcall(ng1_hold_tick)
+		if not okg then ng1_hold = nil; pcall(newk_mark, "ng1probe", ""); log("ERR ng1probe " .. tick .. ": " .. tostring(errg)) end
+	end
+	if sw.on ~= false then   -- LND2probe watch (LND1 fix 11.12.): log only, outside the main pcall, runs without Python
+		local okw, errw = pcall(sw.tick)
+		if not okw then pcall(sw.err, errw) end
+		if sw.on then pcall(sw.extra_tick) end   -- 12.12.: pull source line and method lists (log only)
+	end
 	-- UI3: nothing after the pcalls may raise into the engine (kept from UI2).
 	pcall(function()
 		local dt = clock() - start
@@ -2836,7 +3663,7 @@ function twai_bridge_tick()
 	end)
 end
 
-log("twai_battle4f.lua loaded (version 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles)")
+log("twai_battle4f.lua loaded (version 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles)")
 pcall(function()
 	local r = open("twai_record.txt", "r")
 	if r then r:close(); record = true end

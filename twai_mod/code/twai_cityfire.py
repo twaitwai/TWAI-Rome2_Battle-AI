@@ -27,6 +27,7 @@ heights are known; no data range: no order). Checked again every tick:
           is in range, it gets fire, or it no longer waits on its wall place.
   Coming down in time is unchanged (Tactician._siege_wall_unit). Galleries cannot be told from towers in the state.
 Logs start with "SG1: ". Never raises. No import of twai_tactics."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_arbclaim as ARB
@@ -39,12 +40,10 @@ ARCHER_TYPES = ("arrow",)    # settlement.8: bows shoot over walls (twai_units m
 SG1_AIM_K = 0.90             # TWAI guess (SG1b): a wall attack order only on targets within this share of the data range
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _p
 
 
 def _d3(u, e):
@@ -62,7 +61,7 @@ def aim_range(tac, u):
 
 
 def aimable(e):
-    return not e.get("routing") and (e.get("men") or 0) > 0 and e.get("visible") is not False and not e.get("hidden")
+    return not TRIP.rt(e, "T01-063", "twai_cityfire.aimable") and (e.get("men") or 0) > 0 and e.get("visible") is not False and not e.get("hidden")
 
 
 def mtype(tac, u):
@@ -175,7 +174,7 @@ def soak_only(tac, u, foes, rng):
     """city.6: within rng only towers or ladders (no ram, no unit that carries nothing)."""
     soak = False
     for e in foes:
-        if e.get("routing") or (e.get("men") or 0) <= 0 or _d(_p(e), _p(u)) > rng:
+        if TRIP.rt(e, "T01-064", "twai_cityfire.soak_only") or (e.get("men") or 0) <= 0 or _d(_p(e), _p(u)) > rng:
             continue
         if kind_of(tac, e) not in SOAK:
             return False

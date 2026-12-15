@@ -3,6 +3,8 @@ on the simulator through the field scenes with the repo switch defaults, again, 
 scene 2 with LH1 off; checks crashes, invariant bounds, the closed line, the bait pike, switch restore, determinism.
 Start: python twai_dev\\tests\\test_twai_iv3.py (re-runs itself with PYTHONHASHSEED=0; about 30 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_churnfix").FX1_DRY_HAMMER_ON = False   # FX1 fix 14.12. pin (dry missiles hammer into a bound enemy at once): the scene counts were calibrated with the old no ammunition spot; guarded in test_twai_missfix_1412.py
+__import__("twai_skirmfoot").SK2_FOOT_OFF_ON = False   # SK2 fix 14.12. pin (no foot skirmish in field battles): old scene course kept; guarded in test_twai_missfix_1412.py
 __import__("twai_strength").STR1_ON = False   # STR1 07.12.: the switches-off control counts were calibrated with the old cost forecast (re-baseline in STR1b)
 __import__("twai_reply").REPLY1_ON = False   # REPLY1 pin 07.12.: switches-off control scene 4 at 26 (limit 25) by the course of fx1's scene 4
 import json
@@ -15,6 +17,8 @@ if os.environ.get("PYTHONHASHSEED") != "0":   # same set order as twai_scene.mai
 
 import importlib  # noqa: E402
 import twai_scene as S  # noqa: E402
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import twai_lineintact as LH  # noqa: E402
 
 fails = []

@@ -34,6 +34,7 @@ touched, they guard the Claude process, not the army. Switch SPD3_ON off: the ol
 """
 import math
 import time
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 SPD1_ON = True
 SPD1_HIST_N = 8          # remembered Python step ticks
@@ -74,10 +75,7 @@ def reset_bridge():
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_spd1")
-    if m is None:
-        m = tac.__dict__["_spd1"] = {"ticks": [], "same": 0}
-    return m
+    return _mem_get(tac, "_spd1", lambda: {"ticks": [], "same": 0})
 
 
 def update(tac, st):

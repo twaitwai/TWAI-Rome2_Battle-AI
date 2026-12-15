@@ -37,6 +37,7 @@ stores a missing start, a kept in-line guard is re-tested as line 1, and a guard
 until SP3C_HOLD_S game seconds after the last rider near its end (it faces the nearest rider; a rider on the 300 m
 edge does not flip it). Switch SP3C_ON (off: exactly as before).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
@@ -63,8 +64,7 @@ SP3C_ON = True            # fix 23.11. (owner: new switches on); False = the old
 SP3C_HOLD_S = 8           # guessed: a guard decision holds this many game seconds against "no cavalry within"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _R5():
@@ -75,20 +75,16 @@ def _GE():
     return _mod("twai_genescape")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _bearing(a, b):
-    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360.0
+from twai_unitq import bearing_deg as _bearing
 
 
-def _off(a, b):
-    return abs((b - a + 180.0) % 360.0 - 180.0)
+from twai_unitq import off_deg as _off
 
 
 def _lf_on():
@@ -103,19 +99,12 @@ def _back():
     return SP3B_BACK_M if _lf_on() else SP3B_BACK_OLD_M
 
 
-def _side(s_):
-    return "right" if s_ > 0 else "left"
+from twai_genrescue2 import _side   # P2b T15 M8
+from twai_unitq import err_msg as _err_msg   # P2b B err
 
 
 def _err(tac, ex):
-    msg = "%s: %s" % (type(ex).__name__, ex)
-    try:
-        seen = tac.__dict__.setdefault("_sp3b_err", set())
-        if msg not in seen:
-            seen.add(msg)
-            tac.log("SP3b error: %s" % msg)
-    except Exception:  # noqa
-        pass
+    _err_msg(tac, tac.__dict__.setdefault("_sp3b_err", set()), "SP3b error: %s", ex)
 
 
 def _touch(u, foes):
@@ -132,11 +121,7 @@ def _mem(tac, now):
     return m
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
 
 
 def _hold_name(groups, uid):
@@ -182,7 +167,7 @@ def suicide(tac, a, e, foes, own, pins):
     F2 = _mod("twai_front2")
     reach, ratio = float(F2.H2_SUPPORT_M), float(F2.H2_SUICIDE_RATIO)
     grp = [f for f in foes if f["id"] != e["id"] and _d(_p(f), _p(e)) <= reach and not pins.get(f["id"])] + [e]
-    mates = [o for o in own if o["id"] != a["id"] and not o.get("routing")
+    mates = [o for o in own if o["id"] != a["id"] and not TRIP.rt(o, "T01-610", "twai_wingguard.suicide")
              and any(_d(_p(o), _p(f)) <= reach for f in grp)]
     mine = _power(tac, a) + sum(_power(tac, o) for o in mates)
     theirs = sum(_power(tac, f) for f in grp)
@@ -228,7 +213,7 @@ def _apply(tac, st, groups, foes, used):
     fwd, lat = tac.axes()
     ln = [u for u in tac.with_role(st, "line1") if tac.alive(u)]
     own = tac.own(st)
-    riders = [e for e in foes if not e.get("routing") and _cav(tac, e) and GE._alive(e)] if ln else []
+    riders = [e for e in foes if not TRIP.rt(e, "T01-611", "twai_wingguard._apply") and _cav(tac, e) and GE._alive(e)] if ln else []
     riders = [e for e in riders if not CMD4.answers(tac, e["id"], now)]   # CMD4: the cavalry group answers it
     try:
         if not riders:
@@ -355,6 +340,8 @@ def _one(tac, st, groups, foes, used, m, R5, ACL, own, ln, lt, half, mid, riders
                 or tac.roles.get(a["id"]) not in roles \
                 or hn.startswith(("Claude:", "Plan:", "Guard general", "General")) \
                 or not ACL.may_take(tac, a["id"], "SP3", now):
+            return False
+        if _mod("twai_cmdlead").advancing(tac, a["id"]):   # SO1 fix 15.12.: CMD6b advances the whole line 1: no guard
             return False
         if RH.holds(tac, a, "SP3b", own, foes, groups=groups, now=now):   # H4c: a reliever on its H4 loan
             return False

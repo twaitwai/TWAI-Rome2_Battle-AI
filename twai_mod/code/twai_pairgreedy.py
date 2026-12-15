@@ -29,6 +29,7 @@ Rule (switch PG1_ON; hooks at the top of twai_pairfront._frozen and _contact, fr
   The busy mark and the melee pair are held PG1B_HOLD_S after the last touch (no thrashing at the 25 m edge).
 Never raises: on an error PR1's own pairing runs ("PG1 error: ...").
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import twai_linekeep as LK
 import twai_pikefront as PF   # PIKE1: a pike in the lane costs more (the cover first)
 
@@ -96,7 +97,7 @@ def reserved(tac, st, mine, ff):
     by = st.get("by_id") or {}
     live = {e["id"]: e for e in ff}
     out = {}
-    own = [o for o in tac.own(st) if o["id"] not in mids and not o.get("routing")]
+    own = [o for o in tac.own(st) if o["id"] not in mids and not TRIP.rt(o, "T01-357", "twai_pairgreedy.reserved")]
     for o in own:
         for e in PRF._touch(o, ff):
             out.setdefault(e["id"], o["id"])

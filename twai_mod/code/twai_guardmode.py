@@ -15,6 +15,7 @@ sent (logged once). Units SIEGE_GUARD_DOCK already put in guard (tac.extras_sent
 Hook: Tactician.siege_finish after the Z13y extra lines (final groups; the lines are added after the release filter,
 so a released holder still gets its off line). Defence only (siege_def). Logs "GRD1: A1.4 guard mode on (holds: Block
 A1.4)" / "off (attack E1.5)", one per change. State tac._grd1. Never raises (no lines on an error, logged once)."""
+from twai_unitq import first_group_of   # P2b T15 M1
 import math
 
 GRD1_ON = False            # switch GRD1. Off since 07.12.: the bridge has no guard_mode call (game test), and the owner says TWAI already holds the units in place, guard mode would only add complexity
@@ -101,10 +102,7 @@ def _lines(tac, st, groups):
             tac.log(LBL + "the bridge reports no guard call (cap), no guard mode sent")
         return []
     by = st["by_id"]
-    grp = {}
-    for g in groups:
-        for x in g.get("units") or ():
-            grp.setdefault(x, g)
+    grp = first_group_of(groups)   # P2b T15 M1
     dock = getattr(tac, "extras_sent", None) or {}
     out = []
     for uid in sorted(set(m["on"]) | set(m["ok"])):

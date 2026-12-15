@@ -4,6 +4,9 @@ Unit checks on a small fake tactician, then the IV3 scenes (twai_scene, the real
 fix taken out on its own: owner flips are counted per unit from the group names (twai_arbiter.owner_of).
 Start: python twai_dev\\tests\\test_twai_fx1.py (re-runs itself with PYTHONHASHSEED=0; about 60 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_churnfix").FX1_DRY_HAMMER_ON = False   # FX1 fix 14.12. pin (dry missiles hammer into a bound enemy at once): the scene counts were calibrated with the old no ammunition spot; guarded in test_twai_missfix_1412.py
+__import__("twai_skirmfoot").SK2_FOOT_OFF_ON = False   # SK2 fix 14.12. pin (no foot skirmish in field battles): old scene course kept; guarded in test_twai_missfix_1412.py
+__import__("twai_support").SU1_GATE_ON = False   # SU1 fix 14.12. pin (GEN3 rider timing gate): scene 4 ADV45 off control moves to 16/66 (fewer, no churn); guarded in test_twai_riderfix_1412.py
 __import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: the scenes count violations and flips, not the withdraw timing
 __import__("twai_strength").STR1_ON = False   # STR1 07.12.: scene 4 control flip counts were calibrated with the old cost forecast (re-baseline in STR1b)
 # REPLY1 pin 07.12.: CH1 holds the outnumbered hammers A1.2, A1.3 (wing 0.46, 0.12); scene 4 then takes another course
@@ -21,6 +24,8 @@ if os.environ.get("PYTHONHASHSEED") != "0":   # same set order as twai_scene.mai
     sys.exit(subprocess.call([sys.executable] + sys.argv, env=dict(os.environ, PYTHONHASHSEED="0")))
 
 import twai_scene as S  # noqa: E402  (sets a temp TWAI_GAME first)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import twai_arbiter as ARB  # noqa: E402
 import twai_general2 as G2  # noqa: E402
 import twai_advhint as ADH  # noqa: E402

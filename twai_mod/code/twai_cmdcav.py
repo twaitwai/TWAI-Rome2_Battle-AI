@@ -10,7 +10,7 @@ Owner rules (owner 23.11. evening, Plan_CMD 7a):
   joins are judged and led as ONE group against the free enemy riders.
 - One score per unit: twai_gangpower.ratio (men, attack, defence, armour, bonuses; matchup based). Every member counts
   with its full score, the general too. No expected javelin damage, no CH1_JAV_CAP (CH1 keeps it for its own judge).
-- The group acts at a ratio of CMD4_SOLO_R (1.5) without the general and CMD4_GEN_R (2.0) with him.
+- The group acts at a ratio of CMD4_SOLO_R (1.5) without the general and CMD4_GEN_R (1.5, owner 15.12.; 2.0 until then) with him.
 - Never a back turned to a faster or closer enemy (cavalry.18): ESC1 judges every move of the group (its pass runs
   after CMD4); ESC1 never judges the general, so CMD4 calls twai_escape.can_escape for his way back itself.
 - Tactic: the javelin riders skirmish, the melee riders and the general screen them between the skirmishers and the
@@ -67,6 +67,7 @@ Hooks of other modules (all read tac._cmd4 of this or the last tick, all False w
 Log "CMD4:" only on a state change and when the general joins or leaves. Never raises ("CMD4 error: ..." once per
 battle, the groups stay as they were). No import of twai_tactics.
 """
+from twai_unitq import clamp_pt   # P2b T16 M5
 import math
 import sys
 
@@ -77,7 +78,7 @@ import twai_easykill as EK   # GT2 EK1: an easy kill at a good ratio is charged,
 CMD4_ON = True             # owner 23.11.: new switches on; False = the engine exactly as before
 CMD4B_ON = True            # CMD4b (owner 24.11.): the general stays in a group that holds CMD4_GEN_R (hold_general)
 CMD4_SOLO_R = 1.5          # owner 23.11.: the cavalry group without the general acts at this ratio
-CMD4_GEN_R = 2.0           # owner 23.11.: ... with the general taking part at this ratio
+CMD4_GEN_R = 1.5           # owner 15.12. (was 2.0, owner 23.11.): ... with the general taking part at this ratio
 CMD4_KEEP_D = 0.3          # guessed (orchestrator brief): a running group keeps on down to its threshold minus this
 CMD4_STATE_S = 5           # guessed: after a fall back the hold lasts at least this long (s)
 CMD4_FALL_S = 10           # guessed: a fall back lasts this long (s), then hold
@@ -100,31 +101,24 @@ ACTIVE = ("screen", "charge")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _val(mod, name, default):
-    try:
-        return float(getattr(_mod(mod), name))
-    except Exception:  # noqa
-        return default
+from twai_unitq import mod_const as _val
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _r(v):
     return "none" if v is None or v == INF else "%.2f" % v
 
 
-def _name(g):
-    return str((g or {}).get("name") or "")
+from twai_unitq import group_name as _name
+from twai_unitq import err_mem as _err_mem   # P2b B err
 
 
 def _mem(tac, now):
@@ -137,14 +131,7 @@ def _mem(tac, now):
 
 
 def _err(tac, m, e):
-    if m is not None and m.get("err"):
-        return
-    if m is not None:
-        m["err"] = True
-    try:
-        tac.log("CMD4 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa
-        pass
+    _err_mem(tac, m, "CMD4 error: %s: %s", e)
 
 
 def _fresh(m, now):
@@ -232,12 +219,7 @@ def hold_general(tac, st, g, foes):
 
 
 # ---------------------------------------------------------------- who belongs to the group
-def _level(tac, uid):
-    f = getattr(getattr(tac, "h1", None), "level", None)
-    try:
-        return f(uid) if f else None
-    except Exception:  # noqa
-        return None
+from twai_unitq import h1_level as _level
 
 
 def _claim_cls(tac, uid, now):
@@ -421,10 +403,7 @@ def _attack(tac, st, u, e, what, fire=False, melee=False):
 
 
 def _move(tac, u, pt, face, what, run=None):
-    try:
-        pt = tuple(tac.clamp_to_map(pt))
-    except Exception:  # noqa
-        pass
+    pt = clamp_pt(tac, pt)   # P2b T16 M5
     return {"name": PREFIX + "%s %s" % (u["id"], what), "units": [u["id"]], "task": "move", "to": [pt[0], pt[1]],
             "shape": "free", "positions": [{"unit": u["id"], "x": pt[0], "z": pt[1]}], "face": [face[0], face[1]],
             "run": (_d(_p(u), pt) > CMD4_RUN_M) if run is None else run}
@@ -589,6 +568,18 @@ def apply(tac, st, groups, foes=None):
         _err(tac, m, e)
 
 
+def _ku1(ctx, core, x, near, r, go, thr):
+    """W2.1 KU1 shadow: the group core against the committed target (else the first rider in reach) with the group's
+    value r, its answer (act / keep) and its threshold. Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        x = x or (near[0] if near else None)
+        if KU.KU1_MODE == "shadow" and core is not None and x is not None:
+            KU.shadow(ctx.tac, ctx.st, "CMD4", core, x, KU.kind_of(ctx.tac, ctx.st, core, x, False, ctx.own), r, go, thr)
+    except Exception as e:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(ctx.tac, "log", None), "KU1", e)
+
+
 def _ids(xs):
     return ", ".join(sorted(x["id"] for x in xs))
 
@@ -663,6 +654,8 @@ def _apply(tac, st, groups, foes, m, now):
             r_s, r = r, value(ctx, with_g, _plus(ens, cm))
             if r >= CMD4_GEN_R:
                 mode, team, need = "gen", with_g, "%s with the general, needs %.1f" % (_r(r), CMD4_GEN_R)
+        _ku1(ctx, core, cm, near, r, mode is not None, CMD4_GEN_R if mode == "gen" or (mode is None and gen_in)
+             else CMD4_SOLO_R)   # W2.1: KU1 shadow, log only
         if mode is None:
             return
         if cm is None and EK.EK1_ON:   # GT2 EK1: no rider commits: an easy kill at a good ratio is charged
@@ -694,6 +687,7 @@ def _apply(tac, st, groups, foes, m, now):
                 _gen_note(tac, m, gu["id"], True, "ratio %s with him, %s without" % (_r(r2), _r(r)), now)
                 mode, team, r, cm, cwhy, keep = "gen", with_g, r2, cm2, why2, CMD4_GEN_R - CMD4_KEEP_D
         m["mode"], m["r"] = mode, r
+        _ku1(ctx, core, tgt or cm, near, r, not (save or r < keep), keep)   # W2.1: KU1 shadow, log only
         if save or r < keep:
             _set(tac, m, now, "fall", "cavalry group falls back (%s): %s" % (
                 "goal save the army" if save else "ratio %s under %.1f" % (_r(r), keep), _ids(team)))

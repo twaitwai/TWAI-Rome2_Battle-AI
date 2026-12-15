@@ -53,24 +53,16 @@ CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "chariot", "elephant", "ge
 LINE_ROLES = ("line1", "line2", "reserve")
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _cent(ps):
-    ps = list(ps)
-    if not ps:
-        return None
-    return sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)
+from twai_unitq import centre_of_points as _cent
 
 
-def _norm(dx, dz):
-    n = math.hypot(dx, dz)
-    return (dx / n, dz / n) if n > 1e-6 else None
+from twai_unitq import unit_dxz as _norm
 
 
 def state(tac):
@@ -99,11 +91,7 @@ def update(tac, st, foes=None):
 
 
 # ---------------------------------------------------------------- helpers
-def _say(tac, s, key, cls, text):
-    """Log text once per key and reason class (the numbers in it change every tick)."""
-    if s["said"].get(key) != cls:
-        s["said"][key] = cls
-        tac.log(text)
+from twai_unitq import say_class as _say   # P2b T17 M3
 
 
 def _ids(ids):

@@ -59,28 +59,21 @@ KEEP_PREFIX = ("Relief", "Last stand", "Withdraw", "Retreat", "Escape", "Spear",
 NO_CHECK = ("Last stand", "Withdraw", "Retreat", "Escape", "Relief", "Guard general")
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _unit(v):
-    n = math.hypot(v[0], v[1])
-    return (v[0] / n, v[1] / n) if n > 1e-6 else None
+from twai_unitq import unit_vec as _unit
 
 
 def _width(u):
     return float(u.get("width") or H2_WIDTH_M)
 
 
-def _power(tac, u):
-    try:
-        return float(tac.power(u))
-    except Exception:  # noqa
-        return float(u.get("men") or 0)
+from twai_unitq import power as _power
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _acl():
@@ -118,9 +111,7 @@ def arb_mark(c, prefix, src, on):
 
 
 def _say(tac, mem, key, now, text):
-    if mem["said"].get(key) is None or now - mem["said"][key] >= H2_SAY_S:
-        mem["said"][key] = now
-        tac.log(text)
+    _say_every(tac, mem, key, now, text, H2_SAY_S)
 
 
 def _word(tac, e, role):

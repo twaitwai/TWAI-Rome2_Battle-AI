@@ -57,16 +57,13 @@ NEVER = ("withdraw", "rout", "keep", "release")
 FB_NAMES = ("Fall back ", "SG1 mouth ", "Rearguard ")   # RG1 FB_PREFIX: the walls-lost fall back always goes out
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _deg(v, w):
@@ -77,16 +74,12 @@ def _deg(v, w):
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
-def _now(st):
-    return int(st.get("tick") or 0)
+from twai_unitq import tick_int as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_ws1b")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_ws1b"] = {"tick": None, "done": None, "lat": {}, "prev": {}, "said": {}, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_ws1b", now, lambda: {"tick": None, "done": None, "lat": {}, "prev": {}, "said": {}, "err": False})
 
 
 def _err(tac, where, e):
@@ -99,10 +92,7 @@ def _err(tac, where, e):
         pass
 
 
-def _say(tac, m, uid, key, text):
-    if m["said"].get(uid) != key:
-        m["said"][uid] = key
-        tac.log(text)
+from twai_unitq import say_class as _say   # P2b T17 M3
 
 
 def in_front(tac, u, e, fwd=None):

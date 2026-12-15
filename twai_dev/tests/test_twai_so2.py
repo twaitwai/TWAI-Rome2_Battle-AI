@@ -11,6 +11,7 @@ import time
 import types
 
 import twai_battlefield as BF
+BF.SO1R_ON = False   # SO1 fix 15.12.: this test is about the old attacker/defender flip of a sally (see test_twai_so1r.py for the kept role)
 import twai_general2 as G2
 import twai_giveup as GU
 import twai_prebattle_check as PC

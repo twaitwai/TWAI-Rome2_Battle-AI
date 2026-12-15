@@ -39,6 +39,8 @@ Logs: "SV3: A1.5 evades E1.2 early (58 m, closing 2.5 m/s, turn margin 45 m)",
       "SV3b: A1.5 holds the fire attack on E1.4 (E1.2 closing, 64 m of 70 m), 14 s" (then "shoots E1.3 instead"
       or "waits at (x, z)"), "SV3b: A1.5 cool-down on E1.2 over (E1.2 stops), fire attacks free".
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -69,8 +71,7 @@ SV3B_SAY_S = 10             # a hold line for the same rider and target at most 
 ROLE = "missile_cav"
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _val(mod, name, default):
@@ -80,12 +81,10 @@ def _val(mod, name, default):
         return default
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _bear(a, b):
@@ -93,25 +92,18 @@ def _bear(a, b):
     return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
 
 
-def _off(a, b):
-    """Absolute difference of two bearings, 0 to 180."""
-    return abs((a - b + 180.0) % 360.0 - 180.0)
+from twai_unitq import ang_diff as _off
 
 
-def _dir(deg):
-    r = math.radians(deg)
-    return (math.sin(r), math.cos(r))
+from twai_unitq import bearing_unit as _dir   # P2b T08 M1
 
 
-def _role(tac, u):
-    try:
-        return tac.db.role_of(u)
-    except Exception:  # noqa: BLE001
-        return None
+from twai_unitq import role as _role
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _alive(e):
-    return not e.get("routing") and (e.get("men") or 0) > 0 and e.get("visible") is not False \
+    return not TRIP.rt(e, "T01-163", "twai_evadeturn._alive") and (e.get("men") or 0) > 0 and e.get("visible") is not False \
         and e.get("kind") != "ship"
 
 
@@ -124,13 +116,7 @@ def _mem(tac):
 
 
 def _say(tac, key, text, every=30):
-    m, now = _mem(tac), getattr(tac, "tick", 0) or 0
-    if now - m["said"].get(key, -9999) >= every:
-        m["said"][key] = now
-        try:
-            tac.log(text)
-        except Exception:  # noqa: BLE001
-            pass
+    _say_every(tac, _mem(tac), key, getattr(tac, "tick", 0) or 0, text, every, safe=True)
 
 
 def _seg(p, a, b):

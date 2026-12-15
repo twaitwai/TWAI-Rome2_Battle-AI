@@ -30,6 +30,7 @@ stood 9 to 52 s (mean 19 s) in the Package S hold for Claude's start plan. Now a
     VIL2h start ask sends it even after Claude's first plan.
 Sieges and sea battles have no local start plan (the siege module leads, no hold there). Log prefix "LV6b:".
 """
+from twai_unitq import append_json_line   # P2b T17 M7
 import json
 import time
 
@@ -252,8 +253,4 @@ def _record(cmdr, st, sit, answer, warn, why):
            "briefing": "", "answer": answer, "warnings": list(warn),
            "tokens": {"cache_read_input_tokens": None, "cache_creation_input_tokens": None, "output_tokens": None},
            "source": "base", "situation": sit}
-    try:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    append_json_line(path, rec)   # P2b T17 M7

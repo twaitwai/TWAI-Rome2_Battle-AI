@@ -11,6 +11,9 @@ Start: python twai_dev\\tests\\test_twai_zr2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 # REPLY1 pin: scene 4 F4 needs the lone javelin hammer A1.2 near the faster E1.2; REPLY1 holds it (no wing hammer, 0.45)
 __import__("twai_reply").REPLY1_ON = False
+# ARB5 rider pin: scene 4 F4 needs CH1 to hold A1.2 so Z15b turns it on E1.2 at t=140; the rider resolver lets the
+# hammer charge E1.2 already at t=133 (same target, no Z15b tick). The rider family is tested in test_twai_arb5_rider.py
+__import__("twai_propose").ARB5_RIDER_LIVE_ON = False
 import ast
 import inspect
 import math

@@ -48,10 +48,23 @@ they return their input when it is missing or the switch is off; never raise):
   stance   twai_cmdline.bf1_line1_ok: no new BF1 flanker from a refused sector.
   held     the line 1 leader's book row of a unit (for a later CMD8 gate, not wired).
 Log "CMD6b: ..." one line per key per CMD6B_SAY_S, one "CMD6b error" line ever. No import of twai_tactics.
-Switch CMD6B_ON (False: every hook returns its input, the engine as before)."""
+Switch CMD6B_ON (False: every hook returns its input, the engine as before).
+SO1 fix 15.12. (owner 15.12., scene bank Mixes_1412 finding 1, switch CMD6B_ALL_ON): after the first clash of the main
+lines (twai_standoff.met) the advance stance means the WHOLE line 1 goes at the enemy line, whatever the sector task:
+  _advance: every non-block unit attacks the enemy foot in its lane, else the nearest enemy foot (no hold, delay or
+  watch "stand level"), without the "level with the block" wait (the CO1 lead rule keeps the line together).
+  The pike block advances as one: the stance asks BA1 for one block attack directive (twai_defattack._block_attack,
+  every SO1_REPEAT_S, none while a block member is in contact), the PKW1 wall follows its directive.
+  advancing(tac, uid): the unit is a line 1 foot unit in an advance sector and not in melee. The holders that kept such
+  a unit out of the line ask it and yield (they write no group, so the unit stays a line writer's and the moves above
+  reach it): SP3b (twai_wingguard free), BF1 (twai_bindfirst _free), CO1 waits (twai_formation co2_free). LH1b already
+  hands the unit back to a "Line 1 LH1" group. Plan tasks (PT1), Claude directives, SW1, ESC1, F5, H2 and the GE4
+  escort are explicit or fight orders and stay. Before the first clash and with the switch off: exactly as before."""
+from twai_unitq import sector_of_units   # P2b T15 M5
 import sys
 
 CMD6B_ON = True             # owner 17.11.: new switches on
+CMD6B_ALL_ON = True         # SO1 fix 15.12. (owner 15.12.): after the first clash "break the stand-off" advances the WHOLE line 1
 CMD6B_SO_S = 15             # "break the stand-off" held this long: the wings advance (SO1's first push had its chance)
 CMD6B_ADV_MAX_S = 90        # an advance without line 1 contact ends after this long (back to pin)
 CMD6B_WING_M = 60.0         # a hold or delay wing stops this far from its lane enemy foot
@@ -80,21 +93,16 @@ NAME = "Line 1 CMD6b %s"
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
-def _lk():
-    return _mod("twai_linekeep")
+from twai_linebook import _lk   # P2b T15 M7
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd6berr"):
-            tac.__dict__["_cmd6berr"] = True
-            tac.log("CMD6b error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd6berr", "CMD6b error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -107,9 +115,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD6B_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD6b: " + text)
+    _say_every(tac, m, key, now, "CMD6b: " + text, CMD6B_SAY_S)
 
 
 def _clear(m):
@@ -122,12 +128,10 @@ def _frame(tac):
     return tuple(getattr(tac, "anchor", None) or (0.0, 0.0)), fwd, lat
 
 
-def _lat(p, a, lat):
-    return (p[0] - a[0]) * lat[0] + (p[1] - a[1]) * lat[1]
+from twai_unitq import lat_of as _lat   # P2b T15 M6
 
 
-def _dep(p, fwd):
-    return p[0] * fwd[0] + p[1] * fwd[1]
+from twai_unitq import dot2 as _dep   # P2b T07 s8
 
 
 def _median(v):
@@ -170,6 +174,16 @@ def _gaps(tac, line):
     return out
 
 
+def _all(tac):
+    """SO1 fix 15.12.: the whole line 1 advance applies (switch on, the first clash of the main lines has happened)."""
+    if not CMD6B_ALL_ON:
+        return False
+    try:
+        return bool(_mod("twai_standoff").met(tac))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _decide(tac, st, board, goal, m, now, line, foes):
     CG = _mod("twai_cmdgoal")
     secs, forms = board.get("sectors") or {}, board.get("formations") or {}
@@ -188,10 +202,7 @@ def _decide(tac, st, board, goal, m, now, line, foes):
             m["adv_end"], so = True, False
             _say(tac, m, ("advance", "end"), now, "advance ends: %d s without contact, line 1 back to pin" % (
                 now - m["adv"]))
-    sec = {}
-    for s in SECTORS:
-        for uid in list((secs.get(s) or {}).get("own") or ()) + list((secs.get(s) or {}).get("enemy") or ()):
-            sec[uid] = s
+    sec = sector_of_units(secs, SECTORS)   # P2b T15 M5
     big = (board.get("big") or {}).get("sectors") if isinstance(board.get("big"), dict) else None
     big = big if isinstance(big, dict) else {}
     close = {} if contact else _gaps(tac, line)
@@ -238,14 +249,15 @@ def _decide(tac, st, board, goal, m, now, line, foes):
     held = {h[0] for f in ("line1", "line2", "reserve") for h in ((forms.get(f) or {}).get("held") or ())}
     snap = {"tick": now, "line1": {"stance": stance, "why": {s: raw[s][1] for s in raw}}, "sec": sec,
             "contact": contact, "close": close, "tasks": dict(tasks), "held": held}
+    if _all(tac):   # SO1 fix 15.12.: the holders' yield asks for the line, the melee units and the switch state
+        snap["all"] = True
+        snap["line"] = {u["id"] for u in line}
+        snap["melee"] = {u["id"] for u in line if LK.melee(u, foes)}
     board["line1"] = snap["line1"]
     return snap
 
 
-def _held(tac, snap, uid):
-    """On a CMD5 loan (live book), in the BF1 unit set or marked held on the board (CMD2b)."""
-    return (uid in snap["held"] or uid in ((tac.__dict__.get("_cmd5") or {}).get("loans") or ())
-            or uid in ((tac.__dict__.get("_bf1") or {}).get("units") or ()))
+from twai_unitq import held as _held
 
 
 # ---------------------------------------------------------------- moves (advance, close, refuse)
@@ -283,6 +295,14 @@ def _walk(tac, u):
         return None
 
 
+def _nearest_foot(tac, u, foes):
+    """SO1 fix 15.12.: the nearest enemy foot unit (main line foot first) when no enemy stands in the lane, else None."""
+    LK = _lk()
+    ff = [e for e in _mod("twai_pairfront").foot_foes(tac, foes) if not e.get("routing")]
+    ff = [e for e in ff if not LK.is_missile_unit(tac, e)] or ff
+    return min(ff, key=lambda e: (LK.d_(LK.p_(u), LK.p_(e)), e["id"])) if ff else None
+
+
 def _advance(tac, st, m, snap, ctx, u, g, foes):
     uid, LK = u["id"], _lk()
     if uid in ctx["blk"]:
@@ -294,12 +314,15 @@ def _advance(tac, st, m, snap, ctx, u, g, foes):
     du, lo = ctx["prog"][uid], ctx["slot"](u)
     e = _mod("twai_pairfront").lane_enemy(tac, u, foes)
     task = snap["tasks"].get(snap["sec"].get(uid))
-    if task in FLANK_TASKS:
+    whole = bool(snap.get("all"))   # SO1 fix 15.12.: the whole line 1 attacks, whatever the sector task
+    if whole and e is None:
+        e = _nearest_foot(tac, u, foes)
+    if task in FLANK_TASKS or whole:
         if du - front > lead:   # CO1 depth rule: never more than the CO1 lead ahead of the block front
             far = [LK.p_(u)[0] + fwd[0] * 2000.0, LK.p_(u)[1] + fwd[1] * 2000.0]
             return {"name": NAME % uid, "units": [uid], "task": "halt", "pure": True, "face": far}, \
                 "waits for the block (%d m ahead)" % round(du - front)
-        if e is not None and du >= front - CMD6B_LEVEL_M:
+        if e is not None and (whole or du >= front - CMD6B_LEVEL_M):
             out = {"name": NAME % uid, "units": [uid], "task": "attack", "target": e["id"], "run": False,
                    "on_target_lost": "halt"}
             if g.get("melee"):
@@ -391,9 +414,7 @@ def _moves(tac, st, groups, foes, m, snap, line, now):
 
 
 # ---------------------------------------------------------------- commit (one owner per line 1 unit)
-def _live(tac, t):
-    return (t is not None and t.get("side") == "E" and (t.get("men") or 0) > 0 and not t.get("routing")
-            and not _lk().mounted(tac, t))
+from twai_linebook import _live   # P2b T15 M7
 
 
 def _commit(tac, st, groups, foes, m, line, now):
@@ -437,6 +458,23 @@ def _commit(tac, st, groups, foes, m, line, now):
         m["book"][uid] = {"target": t["id"], "since": assign[uid][1], "owner": "line 1", "group": name}
 
 
+def _block(tac, st, foes, m, snap, now):
+    """SO1 fix 15.12.: the pike block advances as one: BA1's block attack directive (SO1's own way), when a block member
+    stands in an advance sector, none of them is in contact (then the block fights) and the last one is SO1_REPEAT_S old."""
+    DA, SO = _mod("twai_defattack"), _mod("twai_standoff")
+    ids = set(_mod("twai_pikewall").block_ids(tac, st))
+    if not ids or now - m.get("blk", -INF) < SO.SO1_REPEAT_S:
+        return
+    mem = [u for u in tac.own(st) if u["id"] in ids]
+    if not any(snap["line1"]["stance"].get(snap["sec"].get(u["id"])) == "advance" for u in mem):
+        return
+    his = DA.his_units(tac, st)
+    if any(DA._d(DA._p(u), DA._p(e)) < SO.SO1_CONTACT_M for u in mem for e in his):
+        return
+    m["blk"] = now
+    DA._block_attack(tac, st, foes, now, "CMD6b")
+
+
 def settle(tac, st, groups, foes):
     """Hook Tactician.step after CMD.update: the stances of this tick, the stance moves on line writer groups, then
     the owner's target of each line 1 unit into tac.assign. Returns groups (changed in place). Never raises."""
@@ -454,6 +492,8 @@ def settle(tac, st, groups, foes):
         snap = _decide(tac, st, board, goal, m, now, line, foes)
         m["snap"] = snap
         _moves(tac, st, groups, foes, m, snap, line, now)
+        if snap.get("all"):
+            _block(tac, st, foes, m, snap, now)
         _commit(tac, st, groups, foes, m, line, now)
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
@@ -521,6 +561,22 @@ def lane_ok(tac, u, e):
     except Exception as ex:  # noqa: BLE001
         _err(tac, ex)
         return True
+
+
+def advancing(tac, uid, in_melee=False):
+    """SO1 fix 15.12.: True when uid is a line 1 foot unit in an advance sector after the first clash and out of melee:
+    the holders that would keep it out of the line (SP3b, BF1, CO1 waits) yield. False when off. in_melee=True (PT1 fix
+    15.12., a plan task that already yielded) also answers True for a unit in melee. Never raises."""
+    if not CMD6B_ON or not CMD6B_ALL_ON:
+        return False
+    try:
+        snap = _snap(tac)
+        if snap is None or not snap.get("all") or uid not in snap["line"] or (uid in snap["melee"] and not in_melee):
+            return False
+        return snap["line1"]["stance"].get(snap["sec"].get(uid)) == "advance"
+    except Exception as e:  # noqa: BLE001
+        _err(tac, e)
+        return False
 
 
 def held(tac, uid):

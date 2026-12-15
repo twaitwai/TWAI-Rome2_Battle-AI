@@ -37,19 +37,14 @@ RELEASE = ("role", "calm", "other")   # the unit back at its role default (or un
 HOLD_TASKS = ("move", "halt", "keep")              # only these jobs are kept or copied
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _prio(cls):
     return _mod("twai_arbclaim").CLASSES.get(cls, (0, 0))[0]
 
 
-def _field(tac):
-    try:
-        return _mod("twai_pikepin").field(tac)
-    except Exception:  # noqa: BLE001
-        return False
+from twai_unitq import pikepin_field as _field
 
 
 def _wall(name):

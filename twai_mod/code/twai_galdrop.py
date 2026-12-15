@@ -41,13 +41,10 @@ GAL1_TRIES = 3         # ... with its crew near it: the line again, this many li
 GAL1_HOLD_M = 15.0     # a crew this much farther from its gallery than at the take does not hold it (SE2_LEFT_M)
 
 
-def _sg(sa):
-    """The twai_siege module of this SiegeAttack (constants), without an import cycle."""
-    return sys.modules[type(sa).__module__]
+from twai_unitq import module_of as _sg
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(sa):

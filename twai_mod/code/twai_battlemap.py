@@ -455,11 +455,7 @@ def job(game_dir, battle, now=None, resume=None):
 
 # ---------------------------------------------------------------- tactician side
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+from twai_unitq import log as _log
 
 
 def update(tac, st):

@@ -27,10 +27,12 @@ import math
 import sys
 
 import twai_cavcycle as CC
+import twai_cavspear as CSP   # SP2 fix 15.12.: the one spear gate
 import twai_flankrule as FL   # FL1b (switch FL.FL1B_ON): no angle, side walk or attack_from on a free enemy
 import twai_front2 as F2
 import twai_gangpower as GP
 import twai_noretreat as NR
+import twai_wingpic as WPC   # REPLY1 fix 15.12.: no gang on a free rider or general of a cover side
 import twai_spearguard as SPG   # D1 19.11.: pike blocks only from more than SPG.PIKE_MIN_DEG (read only)
 import twai_tactics as T
 
@@ -54,13 +56,11 @@ F3_ARB2_ON = True         # ARB2 (Plan_ARB.md): pursuit and the angle rule leave
                           # (asks as F3, needs F3_ARB_ON); False = as before
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _unit(v):
-    n = math.hypot(v[0], v[1])
-    return (v[0] / n, v[1] / n) if n > 1e-6 else None
+from twai_unitq import unit_vec as _unit
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _mem(tac, now):
@@ -72,17 +72,10 @@ def _mem(tac, now):
 
 
 def _say(tac, mem, key, now, text):
-    if mem["said"].get(key) is None or now - mem["said"][key] >= F3_SAY_S:
-        mem["said"][key] = now
-        tac.log(text)
+    _say_every(tac, mem, key, now, text, F3_SAY_S)
 
 
-def _h1(tac, uid):
-    f = getattr(getattr(tac, "h1", None), "score", None)
-    try:
-        return f(uid) if f else None
-    except Exception:  # noqa
-        return None
+from twai_unitq import h1_score as _h1   # P2b T17 M8
 
 
 def _power(c, u, e):
@@ -339,6 +332,10 @@ def _target_ok(c, e, kind):
         return False
     if (_h1(c.tac, e["id"]) or 0) >= F3_BREAK_SKIP:
         return False
+    if CSP.SP2_FIELD_ON and not CSP.spear_ok(c.tac, c.st, None, e, (), "F3")[0]:
+        return False            # SP2 fix 15.12.: no gang on free spears or on spears that just threw a rider out
+    if WPC.veto(c.tac, c.st, None, e):
+        return False            # REPLY1 fix 15.12.: the wing there is "cover" (outnumbered), no lone gang (also ends one)
     if kind == "general":
         if ((c.tac.__dict__.get("_fe1h") or {}).get("hunt") or {}).get("eid") == e["id"]:
             return False        # FE1 hunts him already (twai_farfoes)
@@ -347,6 +344,18 @@ def _target_ok(c, e, kind):
         return False            # a covered general is no "away" target
     fight = [u for u in c.own if u["id"] in c.melee] + [f for f in c.foes_list if c.tac.contacts(f, c.own)]
     return all(T.dist(_p(f), _p(e)) >= F3_AWAY_M for f in fight if f["id"] != e["id"])
+
+
+def _ku1(c, e, team, power, need, go):
+    """W2.1 KU1 shadow: the nearest gang rider against e with the gang's power over the enemy power (F3_GANG_RATIO is
+    the gate) and F3's answer (a gang forms). Changes nothing."""
+    try:
+        KU = __import__("twai_judge")
+        if KU.KU1_MODE == "shadow" and team and need:
+            KU.shadow(c.tac, c.st, "F3", team[0], e, KU.kind_of(c.tac, c.st, team[0], e, False, c.own), power / need, go,
+                      F3_GANG_RATIO)
+    except Exception as ex:  # noqa: BLE001
+        __import__("twai_diag").swallow(getattr(c.tac, "log", None), "KU1", ex)
 
 
 def _form(c, e, kind, pool):
@@ -363,7 +372,9 @@ def _form(c, e, kind, pool):
         total += _power(c, u, e)
         if len(team) >= 2 and total * GP.flank_u(c.tac, team, n_e) >= F3_GANG_RATIO * need:   # GP2: flank (1.0 off)
             break
-    if total * GP.flank_u(c.tac, team, n_e) < F3_GANG_RATIO * need:
+    ftot = total * GP.flank_u(c.tac, team, n_e)
+    if ftot < F3_GANG_RATIO * need:
+        _ku1(c, e, team, ftot, need, False)   # W2.1: KU1 shadow, log only
         return None
     taken, out = _taken(c, e, {}), []
     for u in sorted(team, key=lambda u: -T.angle_between(c.front(e), (u["x"] - e["x"], u["z"] - e["z"]))):
@@ -373,6 +384,7 @@ def _form(c, e, kind, pool):
             taken.append(pk[1])
             out.append((u, how, pk[1]))
     total = sum(_power(c, u, e) for u, _h, _d in out) * GP.flank_u(c.tac, [u for u, _h, _d in out], n_e)
+    _ku1(c, e, [u for u, _h, _d in out] or team, total, need, len(out) >= 2 and total >= F3_GANG_RATIO * need)   # W2.1
     return (out, total, need) if len(out) >= 2 and total >= F3_GANG_RATIO * need else None
 
 

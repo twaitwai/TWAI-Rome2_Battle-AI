@@ -43,11 +43,7 @@ TIERS = {1: "CMD7 relieve", 2: "CMD7 soften", 6: "CMD7b duel"}
 INF = float("inf")
 
 
-def _mod(name):
-    try:
-        return sys.modules.get(name) or __import__(name)
-    except ImportError:
-        return None
+from twai_unitq import mod_or_none as _mod
 
 
 def _on(mod, flag):

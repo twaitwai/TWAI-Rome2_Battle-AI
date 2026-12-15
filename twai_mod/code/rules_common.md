@@ -13,7 +13,7 @@ The siege facts moved to strategy_siege_def.md and strategy_siege_att.md.
 - attack_from flank or rear and a walk round an enemy only against an enemy already in melee with one of your units. Pikes and hoplites are one block: no block unit gets attack_from, a walk round, a chase, escort or guard job; an attack for one block unit moves the whole block straight ahead (spears.8, spears.15).
 - One own unit per enemy side. A second from the same side only when the first is losing; more units take his free sides (flank left, flank right, rear, at least 60 deg apart), never two from one side (common.9, common.11, foot.5, foot.7, foot.14).
 - A unit in melee is never ordered away unless relieved or much faster (foot.3, orders.3). Never show the back to a faster enemy: a unit hit in the rear or caught turns and fights (cavalry.18).
-- Cavalry attacks his cavalry only with clear superiority (all your riders 1.3 times his free riders, or 1.5 times at the clash); an order against it is refused and you are asked again (cavalry.14, cavalry.17).
+- Cavalry attacks his cavalry only with clear superiority (all your riders {{CH1_ARMY_R}} times his free riders, or {{CH1_LOCAL_R}} times at the clash); an order against it is refused and you are asked again (cavalry.14, cavalry.17).
 - Elephants never attack alone and charge pikes only from the side or rear (large.3, large.4).
 - A unit leaves the field only with the withdraw action (endgame.3); your general only when there is truly no prospect left to save him (general.9).
 
@@ -37,7 +37,7 @@ The siege facts moved to strategy_siege_def.md and strategy_siege_att.md.
 
 ## What the engine does by itself (all battles)
 
-- A new directive for a unit that got a different one less than 12 s ago is queued and applied when the 12 s are over (the warning says so); do not repeat it.
+- A new directive for a unit that got a different one less than {{DIRECTIVE_CALM_S}} s ago is queued and applied when the {{DIRECTIVE_CALM_S}} s are over (the warning says so); do not repeat it.
 - The engine refuses an attack directive from a foot unit on enemy cavalry unless it can be caught: in melee with one of your units, within 60 m and standing or slow, or slow and trapped between your units on two sides. When the target rides away free, the directive ends after 4 s and you are told. Each enemy cavalry line says which of your foot units can catch it ("foot can catch").
 - In field battles javelin cavalry and horse archers with ammunition skirmish by themselves: they keep their distance and ride off towards your spears or reserve before an enemy melee unit reaches them. You need not order them to evade. Skirmish is off only while they have a contact task (hammer charge, counter, gang, hunt, chasing routers); with ammunition 0 they are melee cavalry.
 - The engine switches formations by itself, only when really needed: Defensive Formation when free shock cavalry rides at a unit that holds, Phalanx with enemy foot in front within 50 m; both go off when the unit has to move more than 30 m. The briefing marks the active formation with ON.

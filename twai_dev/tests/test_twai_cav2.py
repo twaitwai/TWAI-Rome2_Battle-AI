@@ -107,9 +107,12 @@ to = tactician(lo)
 h_old = jrun(to, scene(51, B2))
 CR.CAV2_ON = True
 old = jlines(lo, "A1.5 on E1.1: path direct, spot (-44, -140)")
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): the cover ratio 1.8 with the general is over the need now, so the game rule
+# hunts ("A1.5 hunts the general E1.1 (path direct, ...", need 1.5); with 2.0 it was "no hunt (A1.5 on E1.1: ..., need 2.0)"
+old = old or jlines(lo, "A1.5 hunts the general E1.1 (path direct, spot (-44, -140)")
 check("2a: CAV2 off (the game rule): the direct ride to the game's spot (-43, -141), caught in 44 to 45 s, and the cover "
-      "counts our general A1.1 who stays 172 m behind (need 2.0; game 2.1 hunt, this scene 1.8)",
-      len(old) == 1 and "catches it in 4" in old[0] and "need 2.0" in old[0], lo[-3:])
+      "counts our general A1.1 who stays 172 m behind (need 1.5, owner 15.12.; game 2.1 hunt, this scene 1.8: hunt)",
+      len(old) == 1 and "catches it in 4" in old[0] and "need 1.5" in old[0], lo[-3:])
 ln = []
 tn = tactician(ln)
 h_new = jrun(tn, scene(51, B2))
@@ -142,7 +145,10 @@ check("3d: CAV2 off: cover_cands() leaves both lists as they were", c0 is fake a
 lr = []
 tr = tactician(lr)
 tr.__dict__["_gh2"] = {"tick": 50, "job": {"gid": "E1.1", "ids": ["A1.1", "A1.4"]}, "said": {}, "cool": {}}
-jrun(tr, scene(51, B2))
+_GEN_R, CR_C4 = None, __import__("twai_cmdcav")
+_GEN_R, CR_C4.CMD4_GEN_R = CR_C4.CMD4_GEN_R, 2.0   # owner 15.12.: CMD4_GEN_R 1.5; pinned to 2.0, so "need 2.0" tells
+jrun(tr, scene(51, B2))                           # the general counts (the solo need is 1.5)
+CR_C4.CMD4_GEN_R = _GEN_R
 ride = jlines(lr, "A1.5 on E1.1: path direct")
 check("3e: B2 start with a GH2 mass of A1.1 and A1.4 on E1.1: the general rides along and counts (need 2.0)",
       len(ride) == 1 and "need 2.0" in ride[0], lr[-3:])

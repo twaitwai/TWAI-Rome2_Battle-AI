@@ -10,6 +10,10 @@ replay, VIL1 through / centre targets never within 10 m of each other after the 
 Real map roman_minor_city_c, types from twai_units.json. Start: python twai_dev\\tests\\test_twai_vil4a_fix3.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import twai_scene  # noqa: F401,E402  (a fresh temp game folder before any runtime import: the Commander guard)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
+import twai_vilattr as _VIL4D_PIN   # noqa: E402  VIL4d (13.12.2026) pinned off: this file checks the 09.12. attack mode;
+_VIL4D_PIN.VIL4D_PR_ON, _VIL4D_PIN.VIL4D_WD_ON = False, True   # VIL4d itself: test_twai_w1_1312.py
 import importlib
 import json
 import math

@@ -32,7 +32,9 @@ phase is not engage or the battle is no field battle; never raise):
 Log: "CMD6: line2 to left (weak 0.55, contact 3), reserve to right (main, strong 1.8)" on a focus change and every
 CMD6_LOG_S; "CMD6: left holds, asks for help (...)"; one line per key per CMD6_SAY_S; one "CMD6 error" line ever.
 No import of twai_tactics (it reads tac.board, tac.anchor, tac.roles and the unit dicts). Switch CMD6A_ON."""
+from twai_unitq import sector_of_units   # P2b T15 M5
 import sys
+import twai_cmdeleph as CE   # P2b T10: the shared hysteresis hold()
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 
 CMD6A_ON = True            # owner 17.11.: new switches on
@@ -58,25 +60,20 @@ FORMS = ("line1", "line2", "reserve")
 INF = float("inf")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def _lat(u, anchor, lat):
     return (float(u["x"]) - anchor[0]) * lat[0] + (float(u["z"]) - anchor[1]) * lat[1]
 
 
-def _r(x, f="%.2f"):
-    return f % x if isinstance(x, (int, float)) else "-"
+from twai_unitq import fmt_num as _r
+from twai_unitq import err_flag as _err_flag   # P2b B err
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _err(tac, e):
-    try:
-        if not tac.__dict__.get("_cmd6err"):
-            tac.__dict__["_cmd6err"] = True
-            tac.log("CMD6 error: %s: %s" % (type(e).__name__, e))
-    except Exception:  # noqa: BLE001
-        pass
+    _err_flag(tac, "_cmd6err", "CMD6 error: %s: %s", e)
 
 
 def _mem(tac, now):
@@ -89,9 +86,7 @@ def _mem(tac, now):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD6_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD6: " + text)
+    _say_every(tac, m, key, now, "CMD6: " + text, CMD6_SAY_S)
 
 
 def _clear(m):
@@ -103,22 +98,10 @@ def _clear(m):
 # ---------------------------------------------------------------- decision (once per tick)
 def _hold(m, k, raw, now, has_line1):
     """Hysteresis of focus k. Returns (used focus, changed)."""
-    used, since = m["used"][k]
-    lost = used is not None and not has_line1(used)
-    if lost:   # the sector lost its line 1 units: the focus ends at once
-        used, since = None, None
-        m["used"][k] = [None, None]
-    if raw == used:
-        m["cand"][k] = None
-        return used, lost
-    c = m["cand"][k]
-    if c is None or c[0] != raw:
-        c = m["cand"][k] = [raw, now]
-    if now - c[1] >= CMD6_FOCUS_S and (used is None or since is None or now - since >= CMD6_KEEP_S):
-        m["used"][k] = [raw, now]
-        m["cand"][k] = None
-        return raw, True
-    return used, lost
+    sub = {"used": m["used"][k], "cand": m["cand"][k]}   # P2b T10 M1: cmdeleph.hold works on one focus
+    r = CE.hold(sub, raw, now, has_line1, CMD6_FOCUS_S, CMD6_KEEP_S)
+    m["used"][k], m["cand"][k] = sub["used"], sub["cand"]
+    return r
 
 
 def _why(secs, s, base, eff, com=None):
@@ -178,10 +161,7 @@ def _decide(tac, st, board, m, now):
             _say(tac, m, ("ask", s), now, "%s %s, asks for help (ratio %s, contact %d, lost %d men/30 s)" % (
                 s, "delays" if tasks.get(s) == "delay" else "holds", _r(S.get("ratio")), S.get("contact") or 0,
                 S.get("lost") or 0))
-    sec = {}
-    for s in SECTORS:
-        for uid in list((secs.get(s) or {}).get("own") or ()) + list((secs.get(s) or {}).get("enemy") or ()):
-            sec[uid] = s
+    sec = sector_of_units(secs, SECTORS)   # P2b T15 M5
     l1 = {}
     for uid, v in ((forms.get("line1") or {}).get("units") or {}).items():
         l1.setdefault((v or {}).get("sector"), []).append(uid)
@@ -231,10 +211,7 @@ def _snap(tac, st):
     return snap if m["field"][1] else None
 
 
-def _held(tac, snap, uid):
-    """On a CMD5 loan (live book), in the BF1 unit set or marked held on the board (CMD2b)."""
-    return (uid in snap["held"] or uid in ((tac.__dict__.get("_cmd5") or {}).get("loans") or ())
-            or uid in ((tac.__dict__.get("_bf1") or {}).get("units") or ()))
+from twai_unitq import held as _held
 
 
 def _missile(tac, u):

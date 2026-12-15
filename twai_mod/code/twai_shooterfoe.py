@@ -26,6 +26,7 @@ What it does (field battles only: the same test that sends Tactician.step down t
 Log lines: "VIS1c: A1.x goes for hidden shooter E1.y at (x, z)" once per chase, "VIS1c: chase of E1.y by A1.x ends
 (<reason>)", "VIS1c error: ..." once. No import of twai_tactics. Never raises.
 """
+from twai_unitq import first_group_of   # P2b T15 M1
 import math
 
 import twai_arbclaim as AC
@@ -41,19 +42,13 @@ ATTACK_KEYS = ("target", "attack_from", "on_target_lost", "keep_range_m", "cycle
 BUSY_CLS = ("exit", "melee", "emergency", "directive", "task", "safety")
 
 
-def _now(st):
-    try:
-        return int(st.get("tick") or 0)
-    except (TypeError, ValueError):
-        return 0
+from twai_unitq import now_tick as _now
 
 
-def _p(u):
-    return float(u["x"]), float(u["z"])
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac, now):
@@ -65,11 +60,7 @@ def _mem(tac, now):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _err(tac, e):
@@ -222,10 +213,7 @@ def _apply(tac, st, groups):
                                                                                 round(spot[1])))
             c.update(last=now, spot=spot, run=bool(g.get("run")))
             sent.add(uid)
-    gm = {}
-    for g in groups:
-        for uid in g.get("units") or ():
-            gm.setdefault(uid, g)
+    gm = first_group_of(groups)   # P2b T15 M1
     for uid, c in sorted(chase.items()):
         if uid in sent:
             continue

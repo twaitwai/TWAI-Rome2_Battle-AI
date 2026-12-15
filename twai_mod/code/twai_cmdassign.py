@@ -46,23 +46,18 @@ INF = float("inf")
 WRITERS = ("SU1", "H4")    # writers whose jobs end by a re-route (their hooks)
 
 
-def _mod(name):
-    try:
-        return sys.modules.get(name) or __import__(name)
-    except ImportError:
-        return None
+from twai_unitq import mod_or_none as _mod
 
 
 def _H():
     return _mod("twai_cmdhelp")
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(u):
-    return u is not None and (u.get("men") or 0) > 0 and not u.get("routing")
+from twai_unitq import alive as _alive
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def _now(tac, st=None):
@@ -103,9 +98,7 @@ def _err(tac, m, e):
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -INF) >= CMD5B_SAY_S:
-        m["said"][key] = now
-        tac.log("CMD5b: " + text)
+    _say_every(tac, m, key, now, "CMD5b: " + text, CMD5B_SAY_S)
 
 
 def _rr(m5, uid, now):
@@ -149,8 +142,7 @@ def _stake(tac, board, uid):
     return H.CMD5_STAKE if f == "line1" or (main and sec == main) else 1.0
 
 
-def _contact():
-    return getattr(_mod("twai_tactics"), "CONTACT", 25.0)
+from twai_unitq import contact_m as _contact   # P2b T07 M1
 
 
 # ---------------------------------------------------------------- order of requests

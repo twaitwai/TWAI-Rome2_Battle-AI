@@ -22,6 +22,7 @@ Inputs (WV1): contact and the losing measure are beliefs; bearing, front sector,
 Field only by its caller (PK4 runs in Tactician.step's field group path; st["pa1_field"] is set right after it).
 State tac._pk5. Log "PK5:". Never raises (an error: logged once, PK4 goes on as today). Switch PK5_ON.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 
 PK5_ON = True             # PK5 (owner A2b, E 04.12.): bound pikes: wait off their front, flank them when they turn
@@ -33,22 +34,17 @@ PK5_BACK_DEG = 45.0       # chosen by us (hysteresis): a flank attack ends only 
 PK5_GRID_M = 5.0          # Tactician.step rounds every group target to this grid (the wait spot must survive it)
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import say_every as _say_every   # P2b B say
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_pk5")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_pk5"] = {"tick": None, "flank": {}, "stay": {}, "said": {}, "err": False}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_pk5", now, lambda: {"tick": None, "flank": {}, "stay": {}, "said": {}, "err": False})
 
 
 def _say(tac, m, key, now, text):
-    if now - m["said"].get(key, -999) >= PK5_SAY_S:
-        m["said"][key] = now
-        tac.log(text)
+    _say_every(tac, m, key, now, text, PK5_SAY_S)
 
 
 def _err(tac, e):
@@ -84,7 +80,7 @@ def spot(P, u, wait, cur):
 
 def winning(tac, u, P, foes, now):
     """(winning, why) for u in frontal melee with P: losing() of ARB7a (MK1 and H4 verdicts) made stricter."""
-    near = [e for e in foes if not e.get("routing") and tac.contacts(u, [e])] or [P]
+    near = [e for e in foes if not TRIP.rt(e, "T01-384", "twai_pikewait.winning") and tac.contacts(u, [e])] or [P]
     lo, MK = _mod("twai_mayleave").losing(tac, u, near, foes, now), _mod("twai_meleekeep")
     r = lo.get("ratio")
     ok = not lo["mk1"][0] and not lo.get("h4") and lo["his"] > max(MK.MK1_LOSS_MEN, lo["mine"]) \
@@ -128,7 +124,7 @@ def stay(tac, u, P, foes, now):
 
 
 def _binds(tac, b, P):
-    return b is not None and tac.alive(b) and not b.get("routing") and bool(tac.contacts(b, [P]))
+    return b is not None and tac.alive(b) and not TRIP.rt(b, "T01-385", "twai_pikewait._binds") and bool(tac.contacts(b, [P]))
 
 
 def binder(tac, st, own, u, P, cur, now, hold_m):

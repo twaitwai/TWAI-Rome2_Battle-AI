@@ -42,8 +42,8 @@ PHASES = ("form", "advance", "hold", "engage")
 WAIT = ("defend", "hold")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
+from twai_unitq import say_every as _say_every   # P2b B say
 
 
 def state(tac, now):
@@ -56,17 +56,14 @@ def state(tac, now):
 
 
 def _say(tac, s, key, now, text):
-    if now - s["said"].get(key, -10 ** 9) >= DEF2_SAY_S:
-        s["said"][key] = now
-        tac.log(text)
+    _say_every(tac, s, key, now, text, DEF2_SAY_S)
 
 
 def _c(us):
     return (sum(float(u["x"]) for u in us) / len(us), sum(float(u["z"]) for u in us) / len(us)) if us else None
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def gate(tac, st):

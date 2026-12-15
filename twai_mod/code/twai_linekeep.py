@@ -38,6 +38,7 @@ pair's place); against cavalry, chariots or elephants only as may_side allows (s
 LC1_NEAR_M). No fallback: LC1 has no keep rule for pairs and H2, a refused pick ends as LC1 would end it (the unit keeps
 its pair or the line). Switch LC3_ON.
 """
+from twai_unitq import log as _ulog   # P2b T17 M1
 import math
 import sys
 
@@ -60,20 +61,24 @@ def T():
     return sys.modules.get("twai_tactics") or __import__("twai_tactics")
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+def is_missile_unit(tac, u):
+    """P2b T05 M1: the unit's effective role is a missile role (False on any error)."""
+    try:
+        return T().is_missile(tac.eff_role(u))
+    except Exception:  # noqa
+        return False
 
 
-def p_(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import mod_get as _mod
 
 
-def d_(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import xz_float as p_
 
 
-def dot(a, b):
-    return a[0] * b[0] + a[1] * b[1]
+from twai_unitq import dist_pt as d_
+
+
+from twai_unitq import dot2 as dot
 
 
 def owner(g):
@@ -146,28 +151,13 @@ def spear_type(tac, u):
         return False
 
 
-def group_of(groups):
-    """uid -> group (first group that holds it)."""
-    out = {}
-    for g in groups:
-        for uid in g.get("units") or []:
-            out.setdefault(uid, g)
-    return out
+from twai_unitq import first_group_of as group_of   # P2b T15 M1
+from twai_unitq import detach as _detach   # P2b B detach
 
 
 def take_out(groups, uid):
     """uid out of every group (positions too); a group left without units is dropped. In place."""
-    for i in range(len(groups) - 1, -1, -1):
-        g = groups[i]
-        if uid not in (g.get("units") or []):
-            continue
-        ng = dict(g, units=[x for x in g["units"] if x != uid])
-        if g.get("positions"):
-            ng["positions"] = [q for q in g["positions"] if q.get("unit") != uid]
-        if ng["units"]:
-            groups[i] = ng
-        else:
-            del groups[i]
+    _detach(groups, uid)
 
 
 def put(groups, uid, g, at=None):
@@ -187,11 +177,7 @@ def find(groups, name):
     return next((g for g in groups if g.get("name") == name), None)
 
 
-def axes(tac):
-    try:
-        return tac.axes()
-    except Exception:  # noqa
-        return (0.0, 1.0), (1.0, 0.0)
+from twai_unitq import axes
 
 
 def say(tac, mem, uid, key, text):
@@ -199,10 +185,7 @@ def say(tac, mem, uid, key, text):
     if mem.get(uid) == key:
         return False
     mem[uid] = key
-    try:
-        tac.log(text)
-    except Exception:  # noqa
-        pass
+    _ulog(tac, text)   # P2b T17 M1
     return True
 
 

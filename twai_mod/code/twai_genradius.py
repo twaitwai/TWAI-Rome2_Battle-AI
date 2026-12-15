@@ -18,23 +18,18 @@ GN2_MARGIN_M = 10.0       # SPG1 30.11. (game test 20261130_151845 B3: SU1 cover
                           # over GN2_RADIUS_M is allowed and logged (0 = the hard limit as before)
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _xz(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as _xz
 
 
-def _T(tac):
-    return sys.modules[type(tac).__module__]
+from twai_unitq import module_of_tac as _T
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 
 def _mem(tac):
-    m = tac.__dict__.get("gn2")
-    if m is None:
-        m = tac.__dict__["gn2"] = {"said": {}, "err": False}
-    return m
+    return _mem_get(tac, "gn2", lambda: {"said": {}, "err": False})
 
 
 def _say(tac, key, text):
@@ -58,8 +53,14 @@ def _field(tac):
     return GE.field(tac) and not getattr(tac, "hopeless", False)
 
 
-def home(tac, st):
-    """His place behind the centre of line 1, or the old slot without GE4."""
+def home(tac, st, g=None):
+    """His place behind the centre of line 1, or the old slot without GE4. GE4 fix 14.12.: with g and an assigned home
+    (twai_genhome, 2+ generals in the field) the place behind his own line."""
+    if g is not None:
+        GH = sys.modules.get("twai_genhome") or __import__("twai_genhome")
+        h = GH.point(tac, st, g) if GH.GE4_MULTI_ON else None
+        if h is not None:
+            return h
     T = _T(tac)
     GP = sys.modules.get("twai_genpos") or __import__("twai_genpos")
     fwd = tac.axes()[0]
@@ -92,7 +93,7 @@ def start_ok(tac, st, g, p, foes, who, skip=None):
     try:
         if not _field(tac):
             return True
-        h = home(tac, st)
+        h = home(tac, st, g)
         d = _d(h, p)
         if d > GN2_RADIUS_M + GN2_MARGIN_M:
             _say(tac, (who, "r"), "GN2: %s refused: %.0f m from his place behind the centre (limit %.0f m)"
@@ -129,7 +130,7 @@ def end_why(tac, st, g, foes, who):
         NR = sys.modules.get("twai_noretreat") or __import__("twai_noretreat")
         if NR.touching(g, foes):
             return None
-        h = home(tac, st)
+        h = home(tac, st, g)
         d = _d(h, _xz(g))
         why = None
         if d > GN2_RADIUS_M + GN2_SLACK_M:

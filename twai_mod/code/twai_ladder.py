@@ -51,8 +51,7 @@ LAD1_LOG_N = 6   # changes named in one "log" line (the rest counted)
 LAD1_SUM_S = 60  # chosen: one "LAD1: plan rows" summary line of tac._rx at most this often
 
 
-def _mod(name):
-    return sys.modules.get(name) or __import__(name)
+from twai_unitq import mod_get as _mod
 
 
 def on(st):
@@ -68,11 +67,7 @@ def _mem(tac, now):
     return m
 
 
-def _log(tac, text):
-    try:
-        tac.log(text)
-    except Exception:  # noqa: BLE001
-        pass
+from twai_unitq import log as _log
 
 
 def _err(tac, m, row, e):

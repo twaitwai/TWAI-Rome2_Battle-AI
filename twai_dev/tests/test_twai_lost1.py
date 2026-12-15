@@ -2,6 +2,8 @@
 twai_cmdbig._lost. Battle state numbers from game test 20261124_155201 battle 1 ("Battle state" lines 16:14:38 to
 16:17:13), synthetic units (line faces +z from (0, 0)). Start: python twai_dev/tests/test_twai_lost1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_giveup as _GU2_PIN   # noqa: E402  GU2 (13.12.2026) pinned off: this file checks the rules at the 09.12. values;
+_GU2_PIN.GU2_CONTACT_ON = _GU2_PIN.GU2_LOSS_ON = False   # GU2 itself: test_twai_w1_1312.py
 import os
 
 import twai_cmdbig as CB

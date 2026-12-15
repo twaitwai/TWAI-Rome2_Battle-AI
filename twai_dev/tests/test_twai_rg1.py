@@ -133,6 +133,19 @@ sh = [k for k in ("A1.10", "A1.11", "A1.13", "A1.14", "A1.16") if (of(gs, k) or 
 check("A6 the five missile units in range shoot E1.1 (attack), fire at will on, one log",
       len(sh) == 5 and "o=A1.10,fire,1" in fire and has(log, "Rear guard: A1.10, A1.11, A1.13, A1.14, A1.16 "
                                                                        "shoot E1.1"), (sh, fire))
+# owner 12.12.: 0 ammunition is dry (melee unit): A1.10 and A1.11 empty do not shoot, unknown ammunition (None) still does
+U6 = scene()
+for u in U6:
+    if u["id"] in ("A1.10", "A1.11"):
+        u["ammo"] = 0
+    elif u["id"] == "A1.13":
+        u["ammo"] = None
+td6, log6 = defender(U6)
+gs6, _st6 = rg(td6, U6, 600)
+sh6 = [k for k in ("A1.10", "A1.11", "A1.13", "A1.14", "A1.16") if (of(gs6, k) or {}).get("target") == "E1.1"
+       and of(gs6, k)["task"] == "attack"]
+check("A6b guard (owner 12.12.): ammo 0 never shoots (A1.10, A1.11 stay out), ammo None and 500 still shoot",
+      sh6 == ["A1.13", "A1.14", "A1.16"], sh6)
 # E1.1 comes within 45 m of the general: he halts facing it, PH1 phalanx on at once
 U2 = scene(e11=(105, 40))
 gs, st = rg(td, U2, 602)

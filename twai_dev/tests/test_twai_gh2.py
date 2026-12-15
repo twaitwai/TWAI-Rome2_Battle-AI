@@ -10,6 +10,7 @@ import os
 import twai_arbclaim as AC
 import twai_arbiter as ARB
 import twai_cavrisk as CR
+import twai_cmdcav as C4
 import twai_detailstrike as DS
 import twai_genmass as GM
 import twai_javgeneral as JG
@@ -143,9 +144,18 @@ b = st["by_id"]
 grp = [b["E1.1"], b["E1.10"], b["E1.12"]]
 rw, rwo = DS.value(t, [b[i] for i in ALL4], grp), DS.value(t, [b["A1.7"], b["A1.8"], b["A1.9"]], grp)
 gs = run(t, st)
-check("3a: a second escort rider: with our general %.2f (1.5 or more but under CMD4_GEN_R 2.0), without him %.2f: no "
-      "mass, log 'our general A1.1 stays (ratio with him ..., needs 2.0)'" % (rw, rwo), 1.5 <= rw < 2.0 and rwo < 1.5
-      and not gh2_ids(gs) and any("our general A1.1 stays" in x and "needs 2.0" in x for x in logs), (gs, logs))
+# owner 15.12.: CMD4_GEN_R 1.5 (was 2.0): the ratio 1.89 with him is over the need now, our general joins the mass
+check("3a: a second escort rider: with our general %.2f (1.5 or more, CMD4_GEN_R %.1f owner 15.12.), without him %.2f: "
+      "the mass takes all four riders with A1.1, log 'needs 1.5'" % (rw, C4.CMD4_GEN_R, rwo),
+      1.5 <= rw < 2.0 and rwo < 1.5 and gh2_ids(gs) == ALL4 and "A1.1" in (mass(gs) or {}).get("units", ())
+      and any(x.startswith("GH2: mass on his general E1.1") and "needs 1.5" in x for x in logs), (gs, logs))
+_gen_r, C4.CMD4_GEN_R = C4.CMD4_GEN_R, 2.0   # the old need of 2.0 pinned: the general stays under it
+t, logs = tactician()
+gs = run(t, scene(100, his=(MAIN, ESC2)))
+C4.CMD4_GEN_R = _gen_r
+check("3a2: with CMD4_GEN_R pinned to the old 2.0 the same scene (ratio %.2f): no mass, log 'our general A1.1 stays "
+      "(ratio with him ..., needs 2.0)'" % rw, not gh2_ids(gs)
+      and any("our general A1.1 stays" in x and "needs 2.0" in x for x in logs), (gs, logs))
 t, logs = tactician()
 st = scene(100, drop=("A1.2", "A1.3", "A1.4", "A1.5", "A1.6"))
 gs = run(t, st)

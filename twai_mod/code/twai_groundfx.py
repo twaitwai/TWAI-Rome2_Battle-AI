@@ -43,8 +43,7 @@ WEAPON = {"stat_melee_damage_base": "damage", "stat_melee_damage_ap": "ap", "sta
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
 
 
-def _T(tac):
-    return sys.modules[type(tac).__module__]
+from twai_unitq import module_of_tac as _T
 
 
 def category(tac, u):

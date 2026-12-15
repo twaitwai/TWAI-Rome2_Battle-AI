@@ -46,6 +46,7 @@ and A1.8 fought 30 to 70 m to its left; hoplites are used like pikes). Switch PH
   holding, off only for a march farther away (PH1's belief and toggle logic is reused; keys from the json).
 - CO1 (twai_formation) takes the block as the anchor of the line (block_line).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 import twai_linekeep as LK
 import twai_marchline as MLN   # PKW2: one common march depth for the block (switch MLN.PKW2_ON)
@@ -82,17 +83,13 @@ WALL = "Line 1 pike wall"
 LINEISH = ("Line 1", "Pair", "others")   # groups a pike leaves for the wall without a "back into the wall" line
 
 
-def _now(st):
-    return st.get("tick") or 0
+from twai_unitq import tick_or0 as _now
+from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 
 def _mem(tac, now):
-    m = tac.__dict__.get("_pkw1")
-    if m is None or (m.get("tick") is not None and now < m["tick"]):   # a new battle
-        m = tac.__dict__["_pkw1"] = {"said": {}, "wait": set(), "bc": None, "claims": set(), "order": None,
-                                      "tick": None, "members": set(), "phal": set(), "mt": None}
-    m["tick"] = now
-    return m
+    return _mem_tick(tac, "_pkw1", now, lambda: {"said": {}, "wait": set(), "bc": None, "claims": set(), "order": None,
+                                                  "tick": None, "members": set(), "phal": set(), "mt": None})
 
 
 def apply(tac, st, groups, foes):
@@ -123,7 +120,8 @@ def _bo():
 def is_hoplite(tac, u):
     """PHX1: a hoplite (spear phalanx): twai_pikes.label "spear phalanx" (json role pike_inf and no pike)."""
     try:
-        return LK._mod("twai_pikes").label(tac.db, tac.db.get(u["type"]) or {}) == "spear phalanx"
+        PKS = LK._mod("twai_pikes")
+        return PKS.label(tac.db, tac.db.get(u["type"]) or {}) == "spear phalanx" or PKS.unk_kind(tac.db, u["type"]) == "hoplite"   # W0.2
     except Exception:  # noqa
         return False
 
@@ -171,7 +169,7 @@ def _ph2_wish(tac, u, g, foes, st):
     if g and LK.owner(g)[1] == "exit":
         return None
     fwd, c = LK.axes(tac)[0], LK.T().CONTACT   # his foot in front (not more than CONTACT behind it along the line's fwd)
-    ff = [e for e in foes if not e.get("routing") and LK.foot(tac, e)
+    ff = [e for e in foes if not TRIP.rt(e, "T01-387", "twai_pikewall._ph2_wish") and LK.foot(tac, e)
           and LK.dot((e["x"] - u["x"], e["z"] - u["z"]), fwd) >= -c]
     if not ff:
         return None
@@ -240,8 +238,7 @@ def wall_line(members, fwd, skip=()):
     return min(p for p in pr if p >= top - PKW1_CHASE_M)
 
 
-def _general(tac, st):
-    return next((a for a in tac.own(st) if tac.is_general(a)), None)
+from twai_genpos import _general   # P2b T15 M8
 
 
 def _sort(tac, st, groups, foes, m):

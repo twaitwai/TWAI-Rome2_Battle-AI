@@ -16,6 +16,7 @@ keeps its pace). Halts, attacks and exit jobs are not touched. Hook: Tactician.s
 Log "WR1: A1.5 runs (Hammer right waits): enemy rider E1.1 62 m behind, closes in at 3.0 m/s" once per rider and
 episode (an episode ends after WR1_QUIET_S without a trigger). Never raises; switch off: the groups exactly as before.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 WR1_ON = True            # owner go 23.11. (new switches on); False = the groups exactly as before
@@ -27,12 +28,10 @@ WR1_AWAY_DEG = 60.0      # the move counts as "not toward" the enemy rider when 
 WR1_QUIET_S = 6          # an episode (one log line) ends after this many game seconds without a trigger
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac, now):
@@ -70,7 +69,7 @@ def chaser(tac, st, u, dest, foes, own, now):
         return None
     best = None
     for e in foes or ():
-        if e.get("side") == u.get("side") or e.get("routing") or (e.get("men") or 0) <= 0 \
+        if e.get("side") == u.get("side") or TRIP.rt(e, "T01-058", "twai_chaserun.chaser") or (e.get("men") or 0) <= 0 \
                 or e.get("visible") is False or e.get("kind") == "ship" or not _rider_cav(tac, e):
             continue
         d = _d(here, _p(e))

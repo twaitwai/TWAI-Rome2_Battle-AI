@@ -42,12 +42,10 @@ FR2W_ON = True            # fix 05.12. (game test 20261205_130221): out of reach
 FR2_POST_NEAR_M = 10.0    # chosen: the walk up ends this close to the post behind the friend
 
 
-def _d(a, b):
-    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+from twai_unitq import dist_xz as _d
 
 
-def _alive(e):
-    return e is not None and e.get("men", 0) > 0 and not e.get("routing")
+from twai_unitq import alive_get0 as _alive   # P2b T07 s8
 
 
 def _own(u, st):

@@ -4,6 +4,8 @@ ones; riders out of javelins count; a rider keeps its router until it is done, t
 is a normal enemy. Synthetic states: line 1 at z 0, fwd +z, lat +x.
 Start: python twai_dev/tests/test_twai_pu2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import copy
 import json
 import os

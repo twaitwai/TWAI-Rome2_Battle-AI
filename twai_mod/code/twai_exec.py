@@ -38,6 +38,8 @@ Attacks on own, unknown, routing or invisible units are discarded and reported.
 Start for testing (reads twai_plan.json as soon as it changes):
     python twai_exec.py --dir "C:\\...\\Total War Rome II" --plan twai_plan.json"""
 
+import sys
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import argparse
 import json
 import math
@@ -46,6 +48,7 @@ import time
 
 import twai_genfind as GF   # NG1: armies without a general (settlement garrison)
 import twai_throwfirst as TF   # PJ1: pila and javelins before the charge (switch TF.PJ1_ON)
+import twai_hammerside as HS   # HS1 fix 15.12.: a rear job rides round a spear front (switch HS.HS1_REAR_WAY_ON)
 import twai_spearguard as SPG   # SP1: no cavalry charge into a spear front (switch SPG.SP1_ON)
 import twai_cavspear as CSP   # SP2: spear flank only in melee, 5 s cycle on spears
 import twai_patharound as PA   # PA1: field moves and attacks go round own and enemy units (switch PA.PA1_ON)
@@ -102,6 +105,9 @@ E503R_DRIFT_ON = True      # owner 09.12. (village heap 20261208_111206): a unit
 EXE_DRIFT_M = 40.0         # chosen: the distance to the target grew by more than this since the order (or the closest point)
 EXE_DRIFT_GAP_S = 5        # chosen: the same unit gets its order again at most this often
 EXE_DRIFT_MELEE_M = 25.0   # chosen: an enemy this close counts as melee: no drift resend
+EXE_DRIFT_ROUT_ON = True   # PU2 fix 15.12. (c) (owner): a ROUTING enemy (bridge flag) does not count as melee for a rider or
+                           # the general while chases are closed (twai_pursuit2.chase_ok), so the drift resend brings back a
+                           # rider the game itself sends after routers (its leash and job order go out again)
 ATTACK_STUCK = 40.0        # repeat the attack when the unit stands still and is further away (game test 3: 160 m, hastati stood 4 min 76 m from the target)
 RESEND_MOVE = 25.0         # march order only anew when the target moves by more than this
 RESEND_ANGLE = 20.0        # ... or the facing by more degrees
@@ -196,8 +202,7 @@ PLAN_SCHEMA = {
 # ---------------------------------------------------------------- Geometry
 
 
-def dist(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as dist
 
 
 def norm(dx, dz):
@@ -212,8 +217,7 @@ def centroid(points):
     return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
 
-def pos(u):
-    return (u["x"], u["z"])
+from twai_unitq import xz_pos as pos
 
 
 def bearing_of(dx, dz):
@@ -244,11 +248,7 @@ def _bool(s):
     return None
 
 
-def _num(s):
-    try:
-        return float(s)
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import to_float as _num   # P2b T07 s8
 
 
 def parse_state(txt):
@@ -305,6 +305,7 @@ def parse_state(txt):
                     u["kind"] = "ranged"
             u["spear"] = any(w in t for w in SPEAR_WORDS)
             u["general"] = "general" in t or p[17] == "true"   # 18th field from bridge 4c
+            u["gen_flag"] = p[17] == "true"   # NG1 fix 14.12. (b): the bridge flag alone (rally/inspire ability)
             st["units"].append(u)
     if st["tick"] is None:
         return None
@@ -333,8 +334,7 @@ def read_state(path):
         return None
 
 
-def alive(u):
-    return u["men"] > 0 and not u["routing"]
+from twai_unitq import alive_strict as alive
 
 
 def visible_foes(st):
@@ -593,6 +593,8 @@ class Executor:
         self.status = {}    # id -> short text for the situation report and display
         self.stuck = set()
         self._foe_pos = {}
+        self._foe_rout = set()   # PU2 fix 15.12. (c): routing enemy ids of this tick
+        self.pu2_closed = False  # PU2 fix 15.12. (c): set each tick by twai_pursuit2.engine_step
         self.speeds = {}    # id -> [speed_run, speed_charge] from the tactician (Z15b)
         self.pj1 = TF.ThrowFirst()   # PJ1: remembers throwers per battle
         self.pj2 = PN.PilaNow()   # PJ2: throw target per unit
@@ -925,6 +927,9 @@ class Executor:
             m["phase"] = "charge"
         elif fr is not None:
             return fr
+        o = HS.rear_way(self, u, m, t, foes, st, g) if HS.HS1_REAR_WAY_ON and not direct else None   # HS1 fix: no front charge
+        if o is not None:
+            return o
         if g.get("attack_from") and m["phase"] != "charge" and not direct and not fl:
             p = self.flank_point(u, t, g["attack_from"], m, st)
             if p is not None:
@@ -969,7 +974,7 @@ class Executor:
         dx, dz = (tp[0] - here[0]) / d, (tp[1] - here[1]) / d
         best = None
         for e in foes:
-            if e["id"] == t["id"] or not alive(e) or e.get("routing") or e.get("visible") is False:
+            if e["id"] == t["id"] or not alive(e) or TRIP.rt(e, "T01-167", "twai_exec.Executor.path_detour") or e.get("visible") is False:
                 continue
             rx, rz = e["x"] - here[0], e["z"] - here[1]
             along = rx * dx + rz * dz
@@ -1111,6 +1116,8 @@ class Executor:
             return True   # GE1: an escape leg of the general goes out even when it moved less than RESEND_MOVE
         if o[0] == "move" and WSW.resend(self.mem.get(uid), prev, o):
             return True   # WS1: a wall slot that moved more than 3 m goes out again
+        if o[0] == "move" and getattr(sys.modules.get("twai_landing"), "busy_send", lambda *a: False)(uid, o, prev):
+            return True   # LND1 fix 12.12. (3): the busy run leg (6 m) goes out during the planner window
         if o[0] == "move":
             return (math.hypot(prev[1] - o[1], prev[2] - o[2]) > RESEND_MOVE or prev[3] != o[3]
                     or angle_diff(_get(prev, 4), _get(o, 4)) > RESEND_ANGLE
@@ -1160,7 +1167,8 @@ class Executor:
         dr[0] = min(dr[0], d)
         if d - dr[0] <= EXE_DRIFT_M or tick - dr[1] < EXE_DRIFT_GAP_S:
             return False
-        if any(dist(pos(u), p) < EXE_DRIFT_MELEE_M for p in self._foe_pos.values()):
+        rf = EXE_DRIFT_ROUT_ON and self.pu2_closed and (u.get("kind") == "cav" or u.get("general"))   # PU2 fix 15.12. (c)
+        if any(dist(pos(u), p) < EXE_DRIFT_MELEE_M for k, p in self._foe_pos.items() if not (rf and k in self._foe_rout)):
             return False
         self.drift[uid] = [d, tick, tp]
         self.drift_msgs.append("%s %.0f m from (%.0f, %.0f) after %.0f m" % (uid, d, tp[0], tp[1], d - dr[0]))
@@ -1195,6 +1203,7 @@ class Executor:
     def order_lines(self, st, orders):
         """Order lines for twai_orders.txt, only for changed orders. Remembers what was sent."""
         self._foe_pos = {u["id"]: pos(u) for u in st["units"] if u["side"] == "E"}
+        self._foe_rout = {u["id"] for u in st["units"] if u["side"] == "E" and u.get("routing")}   # PU2 fix 15.12. (c)
         lines = []
         for uid, o in orders.items():
             if o[0] == "keep":

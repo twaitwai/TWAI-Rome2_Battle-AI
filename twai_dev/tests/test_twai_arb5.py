@@ -9,6 +9,8 @@ A. data and API: OWNERS level column (class column unchanged, frozen checksum), 
    right rules and FAILS with an injected wrong rule or a slow rule; switch off and non-field ticks; hook placement.
 Start: python twai_dev\\tests\\test_twai_arb5.py   (re-runs itself with PYTHONHASHSEED=0, about 2 to 3 min)"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import ast
 import copy
 import hashlib
@@ -82,7 +84,7 @@ def unit(uid, x, z):
 
 # ---------------------------------------------------------------- A. data and API
 print("--- A. OWNERS level column, claim API, A1 audit, modes, propose()")
-rows3 = [tuple(r[:3]) for r in ARB.OWNERS]
+rows3 = [tuple(r[:3]) for r in ARB.OWNERS if r[1] != "CAU1"]   # W2.3: the CAU1 row is new, the old rows stay frozen
 bad = [r for r in ARB.OWNERS if len(r) != 4 or r[3] not in PRO.LEVELS]
 first = {}
 for r in ARB.OWNERS:

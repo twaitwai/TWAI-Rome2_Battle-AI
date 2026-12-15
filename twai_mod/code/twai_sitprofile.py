@@ -58,11 +58,7 @@ MISSILE_CLS = ("missile_inf", "missile_cav", "javelin_inf", "artillery")
 PLAIN_SPEAR_CLS = ("spear_inf",)
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+from twai_unitq import to_float as _num
 
 
 def _mounted(u):

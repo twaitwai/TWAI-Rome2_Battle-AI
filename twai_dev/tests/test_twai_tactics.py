@@ -342,14 +342,23 @@ def main():
     # PA1 fix 09.12. (no one-tick side change, PA1_DEB_ON); this old-rule run then changes (the general passes 15 m
     # from an enemy once): pinned off there as well
     import twai_patharound as PADG
+    # B-T04-1 fix 12.12.: GE4 now owns the slot spot (no front or escort slot first); this old-rule run then changes (the
+    # general is in melee once): pinned off there as well
+    import twai_genpos as GPG
+    # REPLY1 fix 15.12. (one wing picture): this old-rule run then changes (the general is in melee once): pinned off
+    import twai_wingpic as WPCG
+    wpic = WPCG.REPLY1_PIC_ON
+    ge4own = GPG.GE4_OWN_SLOT_ON
     keep = (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
             MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON)
     GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON = False, False, False, False, False
     OSG.OS1_ON = BTG.BA2B_ON = MLG.PKW2_ON = PHG.PHC1_ON = CXG.CX1_ON = G3G.GEN3R_ON = BRG.BR1_ON = False
     BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = SOGG.SPG1D_ON = OVG.CMD7D_ON = MTYG.MTY1_ON = GRPG.GRP1_ON = STR.STR1_GLOBAL_ON = PADG.PA1_DEB_ON = False
+    GPG.GE4_OWN_SLOT_ON = WPCG.REPLY1_PIC_ON = False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
+        GPG.GE4_OWN_SLOT_ON, WPCG.REPLY1_PIC_ON = ge4own, wpic
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
          MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON,
          RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON) = keep

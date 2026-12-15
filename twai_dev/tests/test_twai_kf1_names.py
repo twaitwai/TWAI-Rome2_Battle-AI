@@ -51,6 +51,7 @@ SHARED_PREFIXES = {
     "PK1": "twai_pikepin (PK2) runs inside PK1 of twai_pikes and logs the PK1 pike state",
     "PT1": "PT2/PT3 (twai_plancheck) log the PT1 plan task lines of twai_plantask",
     "SR1": "twai_cavsweep (CS1) logs why a SR1 spear ring rider is no CS1 hunter",
+    "SU1": "twai_su1reinf is the SU1 fix 15.12. (the general reinforces a losing line unit, no new ID) and logs 'SU1: general ... (SU1 fix 15.12.)'",
     "SV1": "SV1 is built in two modules: twai_skirmcav and twai_skirmevade",
     "SV2": "SV2 is built in two modules: twai_skirmintent and its fix twai_evadeodds",
     "VIL4d": "the VIL4d fix (owner 09.12.) lives in twai_vilattr; twai_village keeps the VIL4d mass plan lines",
@@ -65,11 +66,14 @@ SHARED_SWITCHES = {
 # D. package IDs claimed in several module docstring heads on purpose: ID -> reason
 SHARED_HEADS = {
     "DD1": "twai_detail2 holds the helpers of twai_detail (same switch DETAIL_ON)",
+    "SU1": "twai_su1reinf is the SU1 fix 15.12. (the general reinforces a losing own line unit), twai_support the package",
+    "GS1": "twai_gsrider is the GS1 fix 14.12. (strike side avoids free enemy riders, GS1_RIDER_SIDE_ON), twai_strikelane the package",
     "F3": "twai_gangpower is the F3 fix of 17.11. (gang strength), used by twai_gangup",
     "LND1": "twai_landatt is the LND1 fix 08.12. (6) attack (the attacker's ships), twai_landing the package (LND1_ATT_ON)",
     "PT1": "twai_planbrief is the PT1 fix of 19.11. (briefing row), twai_plantask the engine part",
     "SG1": "package SG1 is built in three modules (twai_citywall2 master switch, twai_cityfire, twai_cityatt)",
     "SV2": "twai_evadeodds is the SV2 fix of 19.11., twai_skirmintent the package",
+    "GE4": "twai_genhome is the GE4 fix 14.12. (every general behind his own line or gap group, GE4_MULTI_ON), twai_genpos the package",
     "SO1": "KNOWN clash: the GT24b stand-off breaker (twai_standoff) reused the ID of the 12.11. sally check "
            "(twai_battlefield); tolerated only with separate state (check A) and switches; never reuse an ID again",
 }

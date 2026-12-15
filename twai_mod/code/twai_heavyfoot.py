@@ -22,6 +22,7 @@ net's candidates, counts on its side and in the route share; mode 'old' or no ow
 Hooks: twai_streets.Spread._step (keep after Spread.keep, veto before both self.launch). Switch HEAVYFOOT_ON (off:
 exactly as before, the module is never called).
 No import of twai_tactics, twai_siege or twai_streets at the top (twai_streets imports this module)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 HEAVYFOOT_ON = True       # switch HV1 (off until the owner's game test G-HV1)
@@ -50,12 +51,10 @@ SKIP_ROLES = ("missile_inf", "javelin_inf", "artillery", "missile_cav", "shock_c
 CREW_KINDS = ("ram", "tower", "engine")   # twai_siege.SiegeAttack.kinds: crews that carry siege equipment
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def on(sa):
@@ -111,7 +110,7 @@ def fights(tac, st, live, skip=()):
     """[(own unit, its nearest enemy, enemies in contact)] for own units (not routing, not in skip) in melee range."""
     out = []
     for a in tac.own(st):
-        if a["id"] in skip or a.get("routing") or a.get("kind") == "ship":
+        if a["id"] in skip or TRIP.rt(a, "T01-257", "twai_heavyfoot.fights") or a.get("kind") == "ship":
             continue
         opp = [e for e in live if _d(_p(a), _p(e)) <= HV_CONTACT_M]
         if opp:

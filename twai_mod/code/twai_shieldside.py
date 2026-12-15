@@ -33,6 +33,7 @@ Parts (all behind MSH1_ON, never raise):
 Logs: "MSH1: A1.7 shoots E1.2 from the right side (block 50 %)", "MSH1: A1.7 walks to the open side of E1.2 (block
 50 %)", "MSH1: A1.7 closes to half range 75 m on E1.2", one line per key per MSH1_SAY_S. State tac._msh1.
 No import of twai_tactics or twai_exec (looked up in sys.modules)."""
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
@@ -66,12 +67,10 @@ FREE_OK_ROLES = ("missile_inf", "javelin_inf", "artillery")   # free targets tha
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot", "elephant")
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def _role(db, u):
@@ -144,7 +143,7 @@ def _flank_cone():
 
 
 def _free_cav(db, st, foes, p, uid):
-    return [e for e in foes if not e.get("routing") and (e.get("kind") == "cav" or _role(db, e) in CAV_ROLES)
+    return [e for e in foes if not TRIP.rt(e, "T01-452", "twai_shieldside._free_cav") and (e.get("kind") == "cav" or _role(db, e) in CAV_ROLES)
             and _d(_p(e), p) < MSH1_CAV_M and not FL.bound(st, e, uid)]
 
 
@@ -161,7 +160,7 @@ def no_wait(tac, st, u, foes):
         nw, now = _mem(tac)["nw"], st.get("tick") or 0
         rng = _rng(tac.db, u)
         for e in foes:
-            if e.get("routing") or e.get("visible") is False or block(tac.db, e) < MSH1_BLOCK_MIN:
+            if TRIP.rt(e, "T01-453", "twai_shieldside.no_wait") or e.get("visible") is False or block(tac.db, e) < MSH1_BLOCK_MIN:
                 continue
             if _d(_p(e), _p(u)) > rng + MSH1_REACH_M or not FL.bound(st, e, u["id"]):
                 continue
@@ -236,7 +235,7 @@ def _half_ok(tac, st, u, t, foes, R):
     p = _p(u) if d <= R + MSH1_TOL_M or d < 1.0 else (t["x"] + (u["x"] - t["x"]) * R / d, t["z"] + (u["z"] - t["z"]) * R / d)
     if _free_cav(tac.db, st, foes, p, u["id"]):
         return False
-    return not any(e["id"] != t["id"] and not e.get("routing") and e.get("kind") != "cav"
+    return not any(e["id"] != t["id"] and not TRIP.rt(e, "T01-455", "twai_shieldside._half_ok") and e.get("kind") != "cav"
                    and _role(tac.db, e) not in FREE_OK_ROLES and _d(_p(e), p) < MSH1_CLEAR_M
                    and not FL.bound(st, e, u["id"]) for e in foes)
 

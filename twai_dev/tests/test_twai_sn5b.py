@@ -101,8 +101,8 @@ check("switch off: no Sally log, tac.sally empty, no sortie group (as before)",
 U = [GEN, dict(R2), dict(R3), HO, dict(EG), EFAR]
 td, log = defender(U)
 L = sal(log)
-check("general alone 324 m outside: 'Sally: A1.3 ride out by North gate to the enemy general E1.1 (alone, 330 m, "
-      "ratio 1.8)'", "Sally: A1.3 ride out by North gate to the enemy general E1.1 (alone, 324 m, ratio 1.8)" in L, L)
+check("general alone 324 m outside: 'Sally: A1.3 ride out by North gate to the enemy general E1.1 (alone, 324 m, "
+      "ratio 2.0)' (STR1 strength, B-T06-2 fix 12.12.)", "Sally: A1.3 ride out by North gate to the enemy general E1.1 (alone, 324 m, ratio 2.0)" in L, L)
 g = of(td, "A1.3")
 check("after the filter A1.3 has its sortie move (not a halt, not 'others')",
       g is not None and g["name"] == "Sally A1.3" and g["task"] == "move", g)
@@ -143,8 +143,8 @@ check("free enemy cavalry E1.8 200 m from the general: ratio too low, no sortie,
 U = [GEN, un("A1.2", CAV, 139, 60, 55, kind="cav"), HO, dict(EG), EFAR]
 td, log = defender(U)
 L = sal(log)
-check("one weak rider (55 men) against the general: 'ratio 1.0 (1.5 needed) with A1.2', no sortie",
-      any("no sortie to E1.1 (the enemy general): ratio 1.0 (1.5 needed) with A1.2" in s for s in L) and not td.sally, L)
+check("one weak rider (55 men) against the general: 'ratio 1.1 (1.5 needed) with A1.2', no sortie (STR1 strength)",
+      any("no sortie to E1.1 (the enemy general): ratio 1.1 (1.5 needed) with A1.2" in s for s in L) and not td.sally, L)
 
 # ---------------------------------------------------------------- skirmishers outside against street work inside
 ARCH = un("E1.7", BOW, 101, 360, 175)
@@ -193,8 +193,8 @@ GUARD = un("A1.5", HOP, 106, 232)
 U = [GEN, R2, R3, HO, GUARD, dict(EGN), un("E1.9", HAS, 106, 252, 200), EFAR]
 td, log = defender(U)
 L = sal(log)
-check("North gate blocked (E1.9 pinned at the gate): the way round by another gate is 'too far (234 s, 180 s "
-      "allowed)'", any("no sortie to E1.1 (the enemy general): too far (234 s, 180 s allowed)" in s for s in L)
+check("North gate blocked (E1.9 pinned at the gate): the way round by another gate is 'too far (232 s, 180 s "
+      "allowed)'", any("no sortie to E1.1 (the enemy general): too far (232 s, 180 s allowed)" in s for s in L)
       and not td.sally, L)
 SL.SL_TIME_S = 400.0
 td, log = defender(U)

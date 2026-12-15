@@ -16,6 +16,7 @@ Log once per hold: "AP1: anchor 62 m ahead of the line (reference A1.3): waits f
 Hook: twai_tactics.Tactician.update_phase right after `step = min(ADVANCE_STEP, ahead - ADVANCE_STOP)`.
 The module gets tac as an argument (no import of twai_tactics at load time: no cycle).
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import twai_linekeep as LK
 
 AP1_ON = True            # owner: new switches on; False = the engine exactly as before
@@ -24,11 +25,7 @@ AP1_MAX_HOLD_S = 60      # guessed: after this long a held anchor steps once any
 AP1_GAP_S = 30           # no step check for longer than this (STEP_MAX_WAIT 20 s plus slack): the old hold is over
 
 
-def _missile(tac, u):
-    try:
-        return LK.T().is_missile(tac.eff_role(u))
-    except Exception:  # noqa
-        return False
+from twai_linekeep import is_missile_unit as _missile   # P2b T05 M1
 
 
 def line_ref(tac, st):
@@ -37,7 +34,7 @@ def line_ref(tac, st):
     fwd = LK.axes(tac)[0]
     wd = getattr(tac, "withdrawn", None) or ()
     ref = [u for u in tac.with_role(st, "line1") if LK.foot(tac, u) and not _missile(tac, u)
-           and not u.get("routing") and u["id"] not in wd]
+           and not TRIP.rt(u, "T01-008", "twai_anchorpace.line_ref") and u["id"] not in wd]
     if not ref:
         return None
     stuck = set((tac.__dict__.get("_co1") or {}).get("stuck") or ())

@@ -19,6 +19,8 @@ import twai_alone as AL
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+__import__("twai_genhome").GE4_MULTI_ON = False   # GE4 fix 14.12. pinned off: C1 measures the VIL1 general's own line/free
+#   shape (VIL4G_FREE_ON); with the switch on VIL1 gives no general a group (twai_genhome, test_twai_ge4fix)
 V.VIL4A_COL_ON = False   # VIL4a fix 09.12. pinned off: its 'at its own point' latch also ends the battle B swing; A1
 #                          replays the bug with VIL4g off (the shared inner point)
 

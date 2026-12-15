@@ -2,6 +2,8 @@
 Tactician.step before F5). Synthetic situations (positions in metres, types from twai_units.json). H1 is a stub here
 (break scores set by the test). Start: python test_twai_f3.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_pursuit2 as _P2PIN   # noqa: E402
+_P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import copy
 import os
 

@@ -30,14 +30,14 @@ HS1_CORE_M = 35.0           # his foot this close to an own unit is in melee: th
 HS1_FAR_M = 150.0           # his foot cut off from every unit of his line by more than this is no line end
 HS1_RALLY_M = 100.0         # a rallied router counts as his line only this close to a line unit
 HS1_ERR_S = 60              # an error is logged at most once per this many seconds
+HS1_REAR_WAY_ON = True      # HS1 fix 15.12.: a rear job never turns into a charge at a spear or pike front (off: old)
+HS1_MELEE_M = 10.0          # HS1 fix: a rider this close to the target is in the melee already, no way round any more
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
 def _mem(tac):
@@ -108,3 +108,25 @@ def job(tac, u, t):
     except Exception as ex:  # noqa
         _err(tac, "job", ex)
     return g
+
+
+def rear_way(ex, u, m, t, foes, st, g):
+    """Executor.attack_order, before the run-up logic: a rear or flank job (attack_from) on a spear or pike unit whose
+    front faces the rider gets a move to its side (SP1 side point, then behind its front) instead of the plain attack.
+    Flank_point and SP1's guard both give up inside their contact range (35 m / 25 m), so a rider that waited close in
+    front of the spears charged straight in (iv3 I4, 15.12.). None: the old chain goes on. Never raises."""
+    try:
+        if not HS1_REAR_WAY_ON or not HS1_ON or t is None or u.get("kind") != "cav" or t.get("routing"):
+            return None
+        if not (g or {}).get("attack_from") or (g or {}).get("keep_range_m"):
+            return None
+        import twai_spearguard as SPG
+        if not SPG.SP1_ON or _d(_p(u), _p(t)) < HS1_MELEE_M or not SPG.spear_front(t, u, st):
+            return None
+        p = SPG._side_point(t, u)
+        if _d(_p(u), p) < SPG.SP1_REACHED_M:
+            p = SPG._side_point(t, u, deep=True)
+        ex.status[u["id"]] = "HS1: rides round the spears of %s to its side or rear (no charge into the front)" % t["id"]
+        return ("move", p[0], p[1], "run", SPG._bearing_to(p, _p(t)))
+    except Exception:  # noqa
+        return None

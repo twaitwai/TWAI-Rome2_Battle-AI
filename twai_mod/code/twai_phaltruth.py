@@ -47,10 +47,12 @@ PH3 (switch PH3_ON): once a phalanx unit is on with enemy FOOT in front within P
    reason does not start with "marches" (twai_phalanx.HARD), so ABILITY_HOLD_S applies.
 Field battle step only (twai_linekeep.gate) for PH3 and the timing; truth and start everywhere. Never raises.
 """
+import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 import sys
 
 import twai_gamespeed as SPD
+from twai_unitq import mem_get as _mem_get   # P2b B mem
 
 PH4_ON = True
 PH3_ON = True
@@ -107,18 +109,12 @@ def _T():
 
 
 def _mem(tac):
-    m = tac.__dict__.get("_ph4")
-    if m is None:
-        m = tac.__dict__["_ph4"] = {"proven": set(), "isk": {}, "contra": {}, "follow": {}, "unf": {},
-                                    "untrusted": set(), "said": set(), "ev": {}, "reads": {}, "latch": {},
-                                    "out": {}, "cand": {}, "tick": None}
-    return m
+    return _mem_get(tac, "_ph4", lambda: {"proven": set(), "isk": {}, "contra": {}, "follow": {}, "unf": {},
+                                          "untrusted": set(), "said": set(), "ev": {}, "reads": {}, "latch": {},
+                                          "out": {}, "cand": {}, "tick": None})
 
 
-def _say(tac, m, key, text):
-    if key not in m["said"]:
-        m["said"].add(key)
-        tac.log(text)
+from twai_unitq import say_once_m as _say
 
 
 def _err(tac, where, e):
@@ -128,12 +124,10 @@ def _err(tac, where, e):
         pass
 
 
-def _d(a, b):
-    return math.hypot(a[0] - b[0], a[1] - b[1])
+from twai_unitq import dist_pt as _d
 
 
-def _p(u):
-    return (float(u["x"]), float(u["z"]))
+from twai_unitq import xz_float as _p
 
 
 def hard(why):
@@ -544,7 +538,7 @@ def _foot_front(tac, u, foes):
     """(enemy, distance) of the nearest not routing enemy foot in front (PH2's front test), or None."""
     LK = _LK()
     fwd, c = LK.axes(tac)[0], LK.T().CONTACT
-    ff = [e for e in foes if not e.get("routing") and LK.foot(tac, e)
+    ff = [e for e in foes if not TRIP.rt(e, "T01-367", "twai_phaltruth._foot_front") and LK.foot(tac, e)
           and LK.dot((e["x"] - u["x"], e["z"] - u["z"]), fwd) >= -c]
     if not ff:
         return None
@@ -611,7 +605,7 @@ def _adjust(tac, S, u, g, foes, st, wish, why):
     if not (PH4_ON or PH3_ON):
         return wish, why
     LK = _LK()
-    if not LK.gate(tac, st) or u.get("routing"):
+    if not LK.gate(tac, st) or TRIP.rt(u, "T01-368", "twai_phaltruth._adjust"):
         return wish, why
     m = _mem(tac)
     uid, now = u["id"], st["tick"]
