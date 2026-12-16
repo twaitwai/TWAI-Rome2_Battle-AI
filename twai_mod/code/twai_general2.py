@@ -53,6 +53,7 @@ import twai_brace as BRC       # WS1b: a braced pike or hoplite keeps its spot a
 import twai_meleekeep as MK    # GT2 MK1: no leave from a melee that is not lost (MK.MK1_ON)
 import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, route auto)
 import twai_route as RTW   # RT fix 09.12.: defenders walk the street net knot by knot (switch RTW.RT_DEF_ON)
+import twai_cityfp as CFP   # CFP1: the walled city map from the game's buildings
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
 import twai_sallyfix as SF     # SO2: a city map PB1 only guessed is no settlement evidence for SO1
 import twai_reviewtrig as RT   # C0r: extra review triggers (switch RT.C0R_ON)
@@ -420,6 +421,7 @@ class Commander:
                 and time.time() >= self.map_recheck):
             self.map_recheck = time.time() + 2.0
             self.try_terrain(st)
+        CFP.step(self, st)   # CFP1: before PB1, the buildings decide
         if PC.PB1_ON:   # PB1: no city map: remembered city models against the deployment (city_fit)
             PC.city_fallback(self, st)
         self.so1(st)   # SO1: after the city lookup of the deployment
@@ -521,6 +523,7 @@ class Commander:
             self.log("Ammo log check failed: %s" % e)
         self.collect(st)
         self.check_map(st)
+        CFP.step(self, st)   # CFP1: the result of the search thread
         if PC.PB1_ON:   # PB1: same fallback in the battle (result of the loader thread)
             PC.city_fallback(self, st)
         self.so1(st)

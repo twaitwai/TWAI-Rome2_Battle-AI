@@ -7,7 +7,7 @@ What goes (only what exists, everything to the Windows recycle bin, never a hard
    TWAI folder itself and never a folder that holds twai_mod (another TWAI copy).
 4. Files directly in the Public folder whose names start with twai_ (twai_boot.lua fallback when the game folder is not
    writable), also when no game folder is found.
-5. The desktop icon TWAI.lnk, only when it points into this TWAI folder (IN3).
+5. The desktop icon (LINK_NAME, or the old TWAI.lnk), only when it points into this TWAI folder (IN3).
 6. The TWAI folder itself, last (a .git folder of a clone goes with it). Only when it holds nothing but TWAI names
    (KNOWN_ROOT, names starting with twai): a folder with foreign content stays, a note says what to delete by hand.
 What stays: Python, Claude Code, the Steam Workshop subscription, saves and all game files.
@@ -203,15 +203,16 @@ def collect(root, game, desktop, public, read_link=link_target, xdir=None):
                 add(p, "public")
     if xdir and os.path.isdir(xdir):   # XDIR1: exchange folder from twai_dir.txt (TWAI made it, only TWAI files)
         add(xdir, "exchange folder")
-    lnk = os.path.join(desktop, LG.LINK_NAME) if desktop else None
-    if lnk and os.path.isfile(lnk):
-        target = read_link(lnk)
-        if target and inside(target, root):
-            add(lnk, "desktop icon")
-        elif target:
-            notes.append("Stays (points to another folder): %s" % lnk)
-        else:
-            notes.append("Stays (target unreadable): %s" % lnk)
+    for lname in (LG.LINK_NAME,) + tuple(getattr(LG, "OLD_LINK_NAMES", ())):   # LNK2: new and old name
+        lnk = os.path.join(desktop, lname) if desktop else None
+        if lnk and os.path.isfile(lnk):
+            target = read_link(lnk)
+            if target and inside(target, root):
+                add(lnk, "desktop icon")
+            elif target:
+                notes.append("Stays (points to another folder): %s" % lnk)
+            else:
+                notes.append("Stays (target unreadable): %s" % lnk)
     foreign = foreign_entries(root)
     if foreign:
         notes.append("Stays: the TWAI folder %s also holds other things (%s). Delete the TWAI files in it by hand."

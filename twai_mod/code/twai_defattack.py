@@ -78,7 +78,7 @@ def his_units(tac, st):
 
 def foot_ratio(tac, st):
     """Own foot power / his foot power; None when he has no foot (no foot condition)."""
-    his = sum(tac.power(e) for e in foot_of(tac, his_units(tac, st)))
+    his = sum(tac.power(e) for e in foot_of(tac, __import__("twai_fullarmy").all_his(st, his_units(tac, st))))   # ARMY1
     if his <= 0:
         return None
     return sum(tac.power(u) for u in foot_of(tac, tac.own(st))) / his

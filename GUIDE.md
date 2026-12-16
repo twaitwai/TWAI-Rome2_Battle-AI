@@ -49,7 +49,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
 
 ## Part 3: Play
 
-1. Double click `2 Start TWAI.bat` in the `TWAI_Rome2` folder (or the TWAI icon on your desktop).
+1. Double click `2 Start TWAI.bat` in the `TWAI_Rome2` folder (or the `TWAI Rome 2` icon on your desktop).
 2. The window checks whether Claude Code is there and logged in. This costs nothing.
    - **Without Claude** (or not logged in): TWAI starts on level 1 at once and tells you how to get levels 2 and 3 later.
    - **With Claude:** choose a level: `1` standard, `2` advisor, `3` strategist (Enter = 3).
@@ -77,7 +77,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
 **What TWAI writes on your PC:**
 - In the game folder: files whose names start with `twai_` (`twai_state.txt`, `twai_orders.txt`, `twai_log.txt`, `twai_general_log.txt`, `twai_errors.txt`, `twai_error_report.txt` and others). The game and TWAI talk through them. If the game cannot write there, it uses `C:\Users\Public`.
 - In the `TWAI_Rome2` folder: map data and unit data in `twai_mod\data`, a copy of every session in `twai_dev\sessions`, old logs in `twai_dev\archive\twai_alt`.
-- The pack in `<game>\data`, the `TWAI` icon on the desktop (if you said yes).
+- The pack in `<game>\data`, the `TWAI Rome 2` icon on the desktop (if you said yes).
 - TWAI does not touch your saved games.
 
 ## Part 4: Keep building with Claude Code
@@ -124,7 +124,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
 With the button (the easy way):
 1. Close Rome 2. While the game runs, the button does nothing.
 2. Double click `3 Uninstall TWAI.bat` in the `TWAI_Rome2` folder.
-3. Read the list. It shows everything TWAI put on your PC: the pack and the picture in the game's `data` folder, the `twai_` files in the game folder, the `TWAI` desktop icon and the `TWAI_Rome2` folder. If that folder also holds other files, it stays: then delete the TWAI files in it by hand.
+3. Read the list. It shows everything TWAI put on your PC: the pack and the picture in the game's `data` folder, the `twai_` files in the game folder, the `TWAI Rome 2` desktop icon and the `TWAI_Rome2` folder. If that folder also holds other files, it stays: then delete the TWAI files in it by hand.
 4. Answer `y`. Everything goes to the recycle bin. You can get it back from there until you empty it.
 5. If you subscribed to TWAI in the Steam Workshop, unsubscribe there. Else Steam keeps its copy.
 6. Python, Claude Code, your saves and the game stay.
@@ -133,7 +133,7 @@ Without the button (by hand):
 1. Untick `TWAI_Claude_Rome2` in the mod manager.
 2. Delete the files `TWAI_Claude_Rome2.pack` and `TWAI_Claude_Rome2.png` in the game's `data` folder.
 3. Delete the files in the game folder whose names start with `twai_` (only these).
-4. Delete the `TWAI_Rome2` folder and the `TWAI` desktop icon.
+4. Delete the `TWAI_Rome2` folder and the `TWAI Rome 2` desktop icon.
 5. You may keep Python and Claude Code. You remove Python in the Windows settings under "Apps". The way for Claude Code is on https://code.claude.com/docs/en/setup.
 
 ## Part 6: Small dictionary

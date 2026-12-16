@@ -21,7 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PNG = os.path.join(HERE, "TWAI.png")
 ICO = os.path.join(HERE, "TWAI.ico")
 START_BAT = "2 Start TWAI.bat"
-LINK_NAME = "TWAI.lnk"
+LINK_NAME = "TWAI Rome 2.lnk"   # LNK2 (owner 16.12.): own name next to "TWAI Attila.lnk" of the Attila port
+OLD_LINK_NAMES = ("TWAI.lnk",)   # LNK2: the old name; renamed when it points into this TWAI folder
+PS_TARGET = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+             "(New-Object -ComObject WScript.Shell).CreateShortcut($env:TWAI_LNK).TargetPath")
 ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 INI = "desktop.ini"
 A_READONLY, A_HIDDEN, A_SYSTEM, A_NORMAL = 0x1, 0x2, 0x4, 0x80
@@ -107,10 +110,62 @@ def make_shortcut(lnk, root=ROOT, ico=ICO, call=subprocess.call):
         return 1
 
 
+def read_target(lnk, run=subprocess.run):
+    """LNK2: target path of a Windows shortcut, None when it cannot be read."""
+    try:
+        r = run(["powershell", "-NoProfile", "-Command", PS_TARGET], env=dict(os.environ, TWAI_LNK=lnk),
+                capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(r, "returncode", 1) != 0:
+        return None
+    out = r.stdout if isinstance(r.stdout, str) else (r.stdout or b"").decode("utf-8", "replace")
+    return out.lstrip("\ufeff").strip() or None
+
+
+def _inside(path, folder):
+    a, b = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(folder))
+    try:
+        return os.path.commonpath([a, b]) == b
+    except ValueError:
+        return False
+
+
+def migrate_link(desktop=None, root=ROOT, read=read_target):
+    """LNK2: an old desktop shortcut (OLD_LINK_NAMES) that starts THIS TWAI folder gets the new name LINK_NAME (removed
+    when the new one exists already). A shortcut of another folder (e.g. another TWAI copy) stays. Runs at every start
+    (twai_packlocal main) and in the installer, so updated players get it by themselves. Returns 'renamed', 'removed',
+    'none' or 'kept'; never raises."""
+    res = "none"
+    try:
+        desk = desktop or desktop_dir()
+        if not desk:
+            return res
+        new = os.path.join(desk, LINK_NAME)
+        for name in OLD_LINK_NAMES:
+            old = os.path.join(desk, name)
+            if not os.path.isfile(old):
+                continue
+            target = read(old)
+            if not target or not _inside(target, root):
+                res = "kept"
+                continue
+            if os.path.isfile(new):
+                os.remove(old)
+                res = "removed"
+            else:
+                os.replace(old, new)
+                res = "renamed"
+    except OSError:
+        pass
+    return res
+
+
 def guide(ask=input, tty=None, root=ROOT, png=PNG, ico=ICO, desktop=None, attrs=None, call=subprocess.call, say=print):
     """Logo icon, folder icon, desktop shortcut. Returns {'ico': .., 'folder': .., 'desktop': ..}."""
     import twai_install_claude as CL   # the same yes/no question as the Claude Code step
     tty = sys.stdin.isatty() if tty is None else tty
+    migrate_link(desktop, root)   # LNK2: TWAI.lnk of this folder becomes "TWAI Rome 2.lnk"
     out = {"ico": make_ico(png, ico)}
     if out["ico"] == "made":
         say("Logo icon made: %s" % ico)

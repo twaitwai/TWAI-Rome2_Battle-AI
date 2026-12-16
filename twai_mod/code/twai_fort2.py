@@ -587,7 +587,7 @@ def defence_mode(tac, st, s):
     if s.get("f2mode") is not None:
         return s["f2mode"]
     own = [u for u in st.get("units") or [] if u.get("side") == "A" and VIL._alive(u)]
-    his = VIL._his(st)
+    his = VIL._full().all_his(st, VIL._his(st))   # ARMY1 rule: his whole army, hidden units too
     if not own or not his:
         return "in"
     mo, mh = sum(u.get("men", 0) for u in own), sum(u.get("men", 0) for u in his)

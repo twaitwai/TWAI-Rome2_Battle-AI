@@ -116,10 +116,11 @@ with tempfile.TemporaryDirectory() as tmp:
     pdst = os.path.join(game, "data", TI.PNG)
     check("PNG1: picture copied when missing", TI.copy_png(game, psrc) == "copied" and
           open(pdst, "rb").read() == b"oldpng")
+    check("PNG1: an equal picture stays", TI.copy_png(game, psrc) == "present" and open(pdst, "rb").read() == b"oldpng")
     with open(pdst, "wb") as f:
         f.write(b"minepng")
-    check("PNG1: an existing picture is never overwritten", TI.copy_png(game, psrc) == "present" and
-          open(pdst, "rb").read() == b"minepng")
+    check("PNG2: an outdated picture is replaced by TWAI's newest", TI.copy_png(game, psrc) == "updated" and
+          open(pdst, "rb").read() == b"oldpng")
     check("PNG1: no source copy", TI.copy_png(os.path.join(tmp, "Rome2b"), []) == "no source"
           and not os.path.exists(os.path.join(tmp, "Rome2b", "data", TI.PNG)))
     check("PNG1: no game folder, no copy", TI.copy_png(None, psrc) == "no game" and TI.copy_png(game + "x", psrc) == "no game")

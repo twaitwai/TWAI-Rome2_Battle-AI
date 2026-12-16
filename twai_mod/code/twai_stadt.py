@@ -374,6 +374,8 @@ def water_grid(city, cell=2.0):
     (walk_grid's water; LND1 fix 08.12. (12) routes the ships over it)."""
     import numpy as np
     from PIL import Image, ImageFilter
+    if getattr(city, "xf", None) and getattr(city, "radar_base", None) is not None:   # CFP1: a walled map placed turned
+        return _turned_water(city, cell)
     if getattr(city, "xf", None):   # VIL1 fix 15.12.: the radar picture is not turned with the map (minor maps have none)
         raise ValueError("no radar water for a turned map")
     n = int(round(1024 / cell))
@@ -383,6 +385,20 @@ def water_grid(city, cell=2.0):
     return np.asarray(Image.fromarray(w).filter(ImageFilter.MedianFilter(5))) > 127
 
 
+def _turned_water(city, cell):
+    """CFP1: the water of the unturned map (city.radar_base) read through the turn of the battle (nearest cell)."""
+    import numpy as np
+    base = water_grid(city.radar_base, cell)
+    n, (a, ox, oz) = base.shape[0], city.xf
+    c, s = xf_game((a, 0.0, 0.0), 1.0, 0.0)       # the battle direction of the map's x axis
+    mid = (np.arange(n) + 0.5) * cell
+    x, z = 2.0 * mid[None, :] - 1024.0 - ox, 1024.0 - 2.0 * mid[:, None] - oz
+    col = np.floor((x * c + z * s + 1024.0) / 2.0 / cell).astype(int)     # back turn: the transposed rotation
+    row = np.floor((1024.0 - (z * c - x * s)) / 2.0 / cell).astype(int)
+    ok = (col >= 0) & (col < n) & (row >= 0) & (row < n)
+    return np.where(ok, base[np.clip(row, 0, n - 1), np.clip(col, 0, n - 1)], False)
+
+
 def walk_grid(city, open_gates=(), cell=2.0, cliffs=True):
     """Walkability as numpy grid (True = walkable), one cell = cell map units (2 = 4 m).
     Obstacles: water (from the radar picture), house blocks, cliffs, go outlines, wall chain.
@@ -390,7 +406,10 @@ def walk_grid(city, open_gates=(), cell=2.0, cliffs=True):
     import numpy as np
     from PIL import Image, ImageDraw
     n = int(round(1024 / cell))
-    water = water_grid(city, cell)
+    try:
+        water = water_grid(city, cell)
+    except (OSError, AttributeError):   # CFP1: four walled maps (hb_carthage large and three ports) have no radar picture: no water known
+        water = np.zeros((n, n), dtype=bool)
     im = Image.new("L", (n, n), 0)
     d = ImageDraw.Draw(im)
     for p in city.blocks + (city.cliffs if cliffs else []) + city.go:

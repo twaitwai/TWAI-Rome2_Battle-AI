@@ -29,6 +29,7 @@ twai_javgeneral.gate: JG1; twai_battlemap.choose: TERR2 map). Owner 15.12.: the 
 import os
 import time
 
+import twai_cityfp as CFP    # CFP1: the game's building list is settlement evidence
 import twai_sallyfix as SF     # SO2: a city map that PB1 only guessed from the deployment is no settlement evidence
 import twai_village as VL      # VIL1b: a sure village map pick is settlement evidence (also at level easy)
 
@@ -206,6 +207,11 @@ def check(tac, terrain_json=None, st=None, game_dir=None, log=None, now=None, pe
         if why == VL.PENDING:
             _undecided(tac, log, "the village map pick is still to come", now)
             return False                     # the village map pick is still to come: look again later
+    if why is None:                          # CFP1: a siege never becomes a field battle while its city is looked up
+        why = CFP.so1_evidence(tac, game_dir)
+        if why == CFP.PENDING:
+            _undecided(tac, log, "the city map search in the game's buildings still runs", now)
+            return False
     if why is None:
         if lookup_pending(game_dir, now) if pending is None else pending:
             _undecided(tac, log, "the map evaluation still runs, a city map may come", now)

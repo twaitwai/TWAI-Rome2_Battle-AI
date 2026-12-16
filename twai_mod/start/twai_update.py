@@ -247,6 +247,10 @@ def update_pack(game, src_pack, new_pack, running, say):
         say("Game pack copied into %s" % os.path.join(game, "data"))
     elif res == "locked":
         say("Game pack not replaced (file in use, Rome 2 running?). Close Rome 2, then: " + manual)
+    try:   # PNG2: the mod manager picture follows the pack (missing or outdated)
+        I.copy_png(game, I.png_sources())
+    except OSError:
+        pass
 
 
 def zip_update(root, game, url, local, download_fn, running, now, say):

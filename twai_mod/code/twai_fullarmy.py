@@ -28,6 +28,7 @@ import sys
 import time
 
 ARMY1_ON = True          # owner 17.11.: new switches on (he turns it off if his game test shows a problem)
+ARMY1_ALL_ON = True      # fix 16.12.: the army-wide one-shot checks (users of all_his) count his hidden units too
 PREBATTLE = "twai_prebattle.txt"
 FRESH_S = 1800           # the prebattle file counts only this fresh (as twai_tactics.battle_kind)
 
@@ -128,6 +129,15 @@ def his_power(tac, st):
     """His full power (see the module text), None when off or nothing known."""
     s = see(tac, st)
     return s["total"] if s else None
+
+
+def all_his(st, seen):
+    """Owner rule 16.12.: TWAI always knows how many units he has and which, only not WHERE a hidden one stands. Every
+    alive, not routing side E land unit of st; seen (the caller's visible view) when off or empty. For army-wide sums
+    of men and power only: never use x, z or bearing of these units."""
+    if not (ARMY1_ON and ARMY1_ALL_ON):
+        return seen
+    return [u for u in (st or {}).get("units") or () if _land_e(u) and _alive(u) and not u.get("routing")] or seen
 
 
 def total(tac, his, pw, st=None):

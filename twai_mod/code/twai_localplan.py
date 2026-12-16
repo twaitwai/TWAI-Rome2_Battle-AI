@@ -110,9 +110,10 @@ def situation(tac, st):
         g = unit(gen)
         eg = {"unit": g["id"], "name": g["name"], "class": g["class"], "men": g["men"], "pos": g["pos"]}
     forces = {}
+    full = __import__("twai_fullarmy").all_his(st, alle)   # ARMY1 rule: men and power of his whole army
     for a in SP.ARMS:
         mine = [u for u in own if SP.arm(tac, u) == a]
-        his = [e for e in alle if SP.arm(tac, e) == a]
+        his = [e for e in full if SP.arm(tac, e) == a]
         if mine or his:
             forces[_arm_key(a)] = {k: {"men": int(sum(u["men"] for u in us)), "power": int(round(sum(tac.power(u)
                                                                                                     for u in us)))}

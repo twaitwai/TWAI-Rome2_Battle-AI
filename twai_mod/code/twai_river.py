@@ -471,7 +471,7 @@ def army_mode(tac, st, s=None):
     s = s or state(tac)
     if s["mode"] is None:
         own = tac.own(st)
-        his = _his(st)
+        his = __import__("twai_fullarmy").all_his(st, _his(st))   # ARMY1 rule: his whole army, hidden units too
         mo, mh = sum(u.get("men", 0) for u in own), sum(u.get("men", 0) for u in his)
         po, ph = sum(_power(tac, u) for u in own), sum(_power(tac, u) for u in his)
         cpm = ((po / mo) / (ph / mh)) if mo and mh and ph else 1.0

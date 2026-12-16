@@ -5,7 +5,7 @@ Start: double click "1 Install TWAI.bat" in the TWAI folder, or
 1. Installs the missing Python packages of twai_mod\\requirements.txt with pip.
 2. Copies TWAI_Claude_Rome2.pack into the game's data folder when it is not there yet (never overwrites a pack).
    PACK2 fix 08.12.: the pack is built first from this PC's own game files (twai_packlocal.ensure), then copied.
-   PNG1: also copies the picture TWAI_Claude_Rome2.png next to it (the mod manager shows it), never overwriting one.
+   PNG1: also copies the picture TWAI_Claude_Rome2.png next to it (the mod manager shows it), an outdated one is replaced (PNG2).
 3. Pulls the map data out of the game packs when it is missing (twai_dev\\tools\\twai_mapdump.py --felder: city maps and
    field battle tiles, about 230 MB, into twai_mod\\data\\twai_karten; the game packs are only read). REL2: --walls
    also writes the wall models twai_mauer_objekte.zip; a missing zip alone is pulled with --walls-only.
@@ -170,14 +170,22 @@ def png_sources(root=ROOT, mod=MOD):
 
 
 def copy_png(game, sources):
-    """PNG1: 'present', 'copied', 'no game' or 'no source'. Never overwrites a picture that is already in the game."""
+    """PNG1: 'present', 'copied', 'updated', 'no game' or 'no source'. PNG2 (16.12., owner: players often had no picture):
+    a picture under TWAI's own name that differs from TWAI's newest copy is replaced, an equal one stays."""
     if not game or not os.path.isdir(os.path.join(game, "data")):
         return "no game"
     dst = os.path.join(game, "data", PNG)
-    if os.path.isfile(dst):
-        return "present"
     if not sources:
-        return "no source"
+        return "present" if os.path.isfile(dst) else "no source"
+    if os.path.isfile(dst):
+        try:
+            with open(dst, "rb") as a, open(sources[0], "rb") as b:
+                if a.read() == b.read():
+                    return "present"
+        except OSError:
+            return "present"
+        shutil.copy2(sources[0], dst)
+        return "updated"
     shutil.copy2(sources[0], dst)
     return "copied"
 
@@ -372,7 +380,7 @@ def _run(argv, P):
             _say("No copy of %s found next to TWAI (twai_mod\\pack or the TWAI folder)." % PACK)
             _say("Put the pack file into twai_mod\\pack and run this installer again.")
         pres = copy_png(game, png_sources())   # PNG1: picture for the mod manager, also when the pack was present
-        if pres == "copied":
+        if pres in ("copied", "updated"):
             _say("Picture %s copied into %s\\data: the mod manager now shows the TWAI picture." % (PNG, game))
         elif pres == "no source":
             _info("No picture %s next to TWAI: the mod manager shows TWAI without a picture." % PNG)

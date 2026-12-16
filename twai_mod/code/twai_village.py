@@ -39,7 +39,7 @@ Parts:
                    nearest enemy or walk to the centre (settlement.6: fight through to the square). Missiles shoot from
                    behind the main gap, riders lurk outside another gap and fall on the rear of an enemy that fights
                    our foot (settlement.7), the general stays behind. When less than VIL1_INSIDE_SHARE of his foot
-                   stands in the ring the field step leads (he came out).
+                   stands in the ring or on a gap (VILO1) the field step leads (he came out).
   local_plan       level easy (twai_localplan.step hook): the start plan in Claude's answer format from the same rules.
 Arbiter (twai_arbclaim): a unit is taken only when may_take allows "VIL1" (class task, twai_arbiter.OWNERS row
 "VIL1 "); the claims are rewritten each tick and released when VIL1 lets the unit go.
@@ -133,10 +133,12 @@ import twai_genhome as GH   # GE4 fix 14.12.: every general behind his own gap g
 import twai_vilring as VR   # VIL4g fix 15.12. (VIL sides step 2): outside legs to the own gap, pass fights another group holds
 import twai_vilfill as VF   # VIL4d fix 15.12. (VIL sides step 4): late units fill the weakest gap, a 4th side for big masses
 import twai_vilrider as VRS   # VIL4d fix 15.12. (VIL sides step 3): riders on 2 sides, mouth strike behind the pin gate, one job
+import twai_vilout as VO   # VILO1 16.12.: a defender on the gaps is still in the village; the field line starts at our foot
 
 VIL1_ON = True
 VIL1_BATTLE_TYPES = ("settlement_unfortified",)   # campaign battle types of a settlement without walls
 VIL1_FIELD_RATIO = 1.5      # common.10 field check (owner): power own / enemy at or over this: fight in the open; owner 09.12.: 1.5 on stats ratios
+VIL1_FULL_ON = True         # fix 16.12. (session 20261216_184550): the field check counts his full army (ARMY1), not only the units in sight
 VIL1_MERGE_M = 30.0         # guessed: entries closer than this are one gap
 VIL1_DEFAULT_GAP_M = 20.0   # guessed: width of a gap without kerbs and outline
 VIL1_ONE_UNIT_M = 30.0      # guessed: a gap wider than this gets a second holder (settlement.10: 1 to 2 per gap)
@@ -1102,16 +1104,23 @@ def prompt_kind(battle):
     return b.get("kind")
 
 
+def _full():
+    return sys.modules.get("twai_fullarmy") or __import__("twai_fullarmy")
+
+
 def power_ratio(tac, st):
     own = [u for u in st["units"] if u.get("side") == "A" and _alive(u)]
     his = _his(st)
     po, ph = sum(_power(tac, u) for u in own), sum(_power(tac, u) for u in his)
+    if VIL1_FULL_ON:   # ARMY1 rule: his whole army counts, hidden units too (type and men only, never their place)
+        ph = max(ph, _full().his_power(tac, st) or 0.0)
     return (po / ph) if ph > 0 else 99.0
 
 
 def hold_check(tac, st, gaps, holders):
     """common.10 hold check: every gap gets a holder at least "even" against his strongest foot. (yes, text)."""
-    foot = [e for e in _his(st) if not _is_cav(tac, e) and _role(tac, e) not in MISSILE_FOOT]
+    his = _full().all_his(st, _his(st)) if VIL1_FULL_ON else _his(st)   # his strongest foot, hidden or not
+    foot = [e for e in his if not _is_cav(tac, e) and _role(tac, e) not in MISSILE_FOOT]
     if not foot or not gaps:
         return True, "no enemy foot"
     top = max(foot, key=lambda e: _power(tac, e))
@@ -1772,7 +1781,7 @@ def _prep_shoot(tac, s, out, used, u, gs, foes, now):
 def _attack(tac, st, s, m, foes, used, now):
     his = _his(st)
     hf = [e for e in his if not _is_cav(tac, e)]
-    share = (sum(1 for e in hf if m.is_inside(*_pos(e))) / float(len(hf))) if hf else (
+    share = (sum(1 for e in hf if VO.in_village(m, _pos(e))) / float(len(hf))) if hf else (   # VILO1: gaps count
         1.0 if s.get("early") is True else 0.0)   # VIL1 fix 09.12.: early approach, none known: he holds the village
     w, pl = _src(s), _place(s)
     if VA.withdraw_now(tac, st, s):   # VIL4d fix: the village attack is given up (the hopeless path)
@@ -1780,10 +1789,13 @@ def _attack(tac, st, s, m, foes, used, now):
     if s["open"] and share >= VIL1_INSIDE_SHARE + 0.1:
         s["open"] = False
         tac.log("%s: he is back in the %s (%.0f %% of his foot), the gap attack leads again" % (w, pl, 100 * share))
-    elif not s["open"] and share < VIL1_INSIDE_SHARE:
+    elif not s["open"] and share < VIL1_INSIDE_SHARE and not s.get("forced"):
+        s.pop("vo_clock", None)
         s["open"] = True
         tac.log("%s: only %.0f %% of his foot in the %s, he came out: the field step leads" % (w, 100 * share, pl))
-    if s["open"]:
+        VO.reanchor(tac, [_pos(u) for u in tac.own(st) if holder_rank(tac, u) is not None], [_pos(e) for e in hf])
+    if s["open"] and not VO.must_attack(tac, s, [_pos(u) for u in tac.own(st) if holder_rank(tac, u) is not None],
+                                       [_pos(e) for e in foes], _contact() * 1.4, now):
         return []
     free = _free(tac, st, used, now, w)
     foot = sorted([u for u in free if holder_rank(tac, u) is not None], key=lambda u: (-_power(tac, u), u["id"]))

@@ -191,7 +191,28 @@ def main(argv=None):
         except Exception:   # noqa: BLE001
             game = None
     ensure(game, force="--force" in args)
+    ensure_png(game)
+    try:   # LNK2: the old desktop shortcut TWAI.lnk of this folder becomes "TWAI Rome 2.lnk" (updated players too)
+        import twai_install_logo as LG
+        if LG.migrate_link() == "renamed":
+            print("LNK2: desktop icon renamed to %s" % LG.LINK_NAME)
+    except Exception:   # noqa: BLE001
+        pass
     return 0
+
+
+def ensure_png(game, say=print):
+    """PNG2 (16.12., owner: players often had no TWAI picture in the mod manager): at every start the mod manager picture
+    is put next to the pack in <game>\\data (same name as the pack) when it is missing or outdated, not only by the
+    installer. Never raises; one 'PNG2:' line only when it copied."""
+    try:
+        I = _inst()
+        res = I.copy_png(game, I.png_sources())
+        if res in ("copied", "updated"):
+            say("PNG2: mod manager picture %s %s into %s" % (I.PNG, res, os.path.join(game, "data")))
+        return res
+    except Exception as e:   # noqa: BLE001
+        return "failed: %s" % e
 
 
 if __name__ == "__main__":

@@ -214,6 +214,7 @@ def fresh_veto(tac, st, side="A"):
         VI = _mod("twai_enemyview")
         his = (VI.known(tac, st) if VI is not None and getattr(VI, "VIS1_ON", False) else tac.foes(st)) if side == "A" \
             else tac.own(st)
+        his = _mod("twai_fullarmy").all_his(st, his) if side == "A" else his   # ARMY1 rule: hidden units count
         his = [e for e in his if e.get("side") != side and e.get("kind") != "ship" and not e.get("routing")
                and (e.get("men") or 0) > 0]
         no_riders = fp > 0 and php >= LOST1B_PHALANX * fp
