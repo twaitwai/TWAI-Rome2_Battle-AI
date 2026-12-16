@@ -3,6 +3,7 @@ Brundisium (settlement_greek_ports/greek_port_a, small; gates North (106, 248), 
 Every scene runs through Tactician.step (siege_finish with SN3a, SN5a gate and siege_filter), the checks read
 td.last_groups. Start: python twai_dev\\tests\\test_twai_sn5b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old SL bar 1.8 / 1.5 (abort 1.2); the live KU1 bars are tested in test_twai_ku1_live_1512
 import os
 import sys
 

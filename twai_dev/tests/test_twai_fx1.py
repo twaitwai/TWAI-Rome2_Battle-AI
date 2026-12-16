@@ -4,6 +4,9 @@ Unit checks on a small fake tactician, then the IV3 scenes (twai_scene, the real
 fix taken out on its own: owner flips are counted per unit from the group names (twai_arbiter.owner_of).
 Start: python twai_dev\\tests\\test_twai_fx1.py (re-runs itself with PYTHONHASHSEED=0; about 60 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, checks 18 and 19 assert the old CMD4/CS1 bars in scene 4; the live KU1 bars are tested in test_twai_ku1_live_1512
+__import__("twai_arb5rider").ARB5R_KEEP_ON = False   # ARB5 fix 15.12.: pinned off, the 30 m charge keep moves the scene 4 ADV45 off control counts (check 20, a pinned control count); the keep is tested in test_twai_arb5_keep_1512
+__import__("twai_cavsweep").CS1_COMMIT_ON = False   # CS1 fix 15.12. pin: the rider commitment moves the scene 4 ADV45 off control from active 18 to 17 (owner flips 68 unchanged), a pinned control count
 __import__("twai_churnfix").FX1_DRY_HAMMER_ON = False   # FX1 fix 14.12. pin (dry missiles hammer into a bound enemy at once): the scene counts were calibrated with the old no ammunition spot; guarded in test_twai_missfix_1412.py
 __import__("twai_skirmfoot").SK2_FOOT_OFF_ON = False   # SK2 fix 14.12. pin (no foot skirmish in field battles): old scene course kept; guarded in test_twai_missfix_1412.py
 __import__("twai_support").SU1_GATE_ON = False   # SU1 fix 14.12. pin (GEN3 rider timing gate): scene 4 ADV45 off control moves to 16/66 (fewer, no churn); guarded in test_twai_riderfix_1412.py

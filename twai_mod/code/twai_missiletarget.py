@@ -38,6 +38,8 @@ MTP1_HAMMER_PER_M = 0.15   # flank_order's pick weighs the distance 0.15 per met
 MTP1_COVER_PAD_M = 15.0    # guessed: the covered place lies this far inside MC_COVER_M (more than MTP1_HYST_M)
 MTP1_HYST_M = 10.0         # guessed (as ML1B_HYST_M): cover ends only below MC_COVER_M - this
 MTP1_HOLD_S = 5            # guessed (as ML1B_HOLD_S): a cover move holds at least this long
+MTP1_ENTER_ON = True       # fix 15.12. (session 20261215_083702): an own unit not on the map yet (the placeholder spot of a
+MTP1_ENTER_TOL_M = 10.0    # late army, outside tac.map_bounds by more than this) is no cover unit; off: every unit counts
 MTP1_SAY_S = 30            # one line per key per this many seconds
 PLAN_HUNTS = ("missiles", "cavalry_first")   # twai_startplan.HUNTS that give his general HUNT_MISSILE_M already
 
@@ -62,6 +64,21 @@ def _say(tac, m, key, now, text):
         return
     m["said"][key] = now
     _ulog(tac, text)   # P2b T17 M1
+
+
+def entered(tac, a):
+    """False for an own unit that has not entered the map: its position lies outside tac.map_bounds by more than
+    MTP1_ENTER_TOL_M (the bridge parks a late army at a placeholder spot). True without bounds or with the switch off."""
+    try:
+        mb = getattr(tac, "map_bounds", None)
+        if not MTP1_ENTER_ON or not mb:
+            return True
+        x0, x1, z0, z1 = mb
+        x, z = float(a["x"]), float(a["z"])
+        tol = MTP1_ENTER_TOL_M
+        return x0 - tol <= x <= x1 + tol and z0 - tol <= z <= z1 + tol
+    except Exception:  # noqa
+        return True
 
 
 def _err(tac, e):
@@ -220,7 +237,7 @@ def _cover(tac, st, groups, by_unit, u, g, sp, cover_units, foes, reach):
     R = float(MC.MC_COVER_M)
     uid, now = u["id"], st.get("tick") or 0
     m = _mem(tac)
-    pool = [a for a in cover_units if a["id"] != uid]
+    pool = [a for a in cover_units if a["id"] != uid and entered(tac, a)]   # fix 15.12.: a unit off the map is no cover
     if not pool or any(_d(_p(u), _p(e)) < reach for e in foes if not TRIP.rt(e, "T01-339", "twai_missiletarget._cover")):
         m["cov"].pop(uid, None)
         return False   # no cover units, or in melee: it fights where it stands

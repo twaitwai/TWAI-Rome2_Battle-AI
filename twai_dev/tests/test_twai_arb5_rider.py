@@ -150,9 +150,9 @@ def rlines(logs):
 
 print("--- A. switch, family, rule")
 check("A1 switch ARB5_RIDER_LIVE_ON default True; family 'rider' live with it, not without; rule registered; "
-      "KU1_MODE stays shadow",
+      "KU1_MODE live (KU1 fix 15.12.: was 'stays shadow')",
       PRO.ARB5_RIDER_LIVE_ON is True and "rider" in PRO._live_fam() and PRO.fam({"rdr": {}, "src": "CS1"}) == "rider"
-      and any(n == "ARB5 rider" for n, _f in PRO._RULES) and KU.KU1_MODE == "shadow", PRO._live_fam())
+      and any(n == "ARB5 rider" for n, _f in PRO._RULES) and KU.KU1_MODE == "live", PRO._live_fam())
 with setting([(PRO, "ARB5_RIDER_LIVE_ON", False)]):
     off_fam = "rider" not in PRO._live_fam() and PRO.fam({"rdr": {}, "src": "CS1"}) is None
 check("A2 switch off: 'rider' not live, a rider record has no family", off_fam)

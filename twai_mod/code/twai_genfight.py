@@ -41,6 +41,9 @@ GE2_CONE_DEG = 45.0      # ... within this angle of the bearing to him (as Tacti
 GE2_SPAN_S = 3           # ... measured over this many seconds (Tactician.motion)
 GE2_STEP_M = 5.0         # 3a: the way to the foot unit is checked every this many metres
 GE2_ARB_ON = True        # ARB1c: GE2 jobs write emergency claims (twai_genescape.arb, src GE2), last resort too
+GE2_STICK_ON = True      # GE2 fix 15.12.: a new job keeps the chaser of the last one (target hysteresis, see _pick)
+GE2_STICK_X = 1.2        # ... unless the nearest chaser is this much closer (owner 15.12.: switch only at 1.2 x better,
+                         # as twai_arb5rider.ARB5R_SWITCH_X); the keep time is ARB5's hold time (twai_commit.hold_for "F")
 INF = 1e9
 
 
@@ -225,6 +228,32 @@ def _fight(tac, st, g, c, foes, j, now):
             "task": "attack", "target": c["id"], "run": True, "on_target_lost": "halt", "cycle": False, "ge1": True}
 
 
+def _pick(tac, g, cs, m, now):
+    """GE2 fix 15.12. (session 20261215_083702: A2.1 went E1.32, E1.33, E1.32, E1.33, E1.1, E1.39, E1.1 within 29 s, a new
+    job each second picked the nearest of several riders at 10 to 15 m and the order flipped): the chaser of the last
+    pick stays the target for the hold time unless it is gone or routing (not in cs any more) or the nearest chaser is
+    GE2_STICK_X closer. m["stick"] = {id, t0, seen} (the GE1 memory, new per battle). Never raises."""
+    c = min(cs, key=lambda e: _d(e, g))
+    if not GE2_STICK_ON:
+        return c
+    try:
+        hold = __import__("twai_commit").hold_for("F")
+        s = m.get("stick")
+        if s is not None and now - s["seen"] > hold:
+            s = None
+        if s is not None and s["id"] != c["id"]:
+            old = next((e for e in cs if e["id"] == s["id"]), None)
+            if old is not None and now - s["t0"] < hold and _d(c, g) * GE2_STICK_X > _d(old, g):
+                c = old
+        if s is None or s["id"] != c["id"]:
+            m["stick"] = {"id": c["id"], "t0": now, "seen": now}
+        else:
+            s["seen"] = now
+    except Exception:  # noqa: BLE001
+        return min(cs, key=lambda e: _d(e, g))
+    return c
+
+
 def escape(tac, st, g, foes, on_him, committed):
     """Hook at the top of twai_genescape._escape (GE2 on, battle not lost): the GE2 group, or None (Z13z10 legs)."""
     grp = GW.escape(tac, st, g, foes, on_him)   # GW2: a ride or a helper that saves the lone general (general.9)
@@ -246,7 +275,7 @@ def escape(tac, st, g, foes, on_him, committed):
         cs = cs or threats(tac, st, g, foes)
         if not cs:
             return None
-        c = min(cs, key=lambda e: _d(e, g))
+        c = _pick(tac, g, cs, m, now)   # GE2 fix 15.12.: the last chaser stays for the hold time
         j = m["job"] = {"gen": g["id"], "chaser": c["id"], "t0": now, "far": None, "foot": None, "fight": False,
                         "seen": now, "ge2": True, "contact": False, "helpers": [], "solo": None}
         tac.gen_esc = None

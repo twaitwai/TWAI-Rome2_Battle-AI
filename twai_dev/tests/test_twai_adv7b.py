@@ -4,6 +4,7 @@ groups, matchups, key units, terrain options, review data, the deployment ask wi
 known enemies only (VIS1b ghosts at their last seen spot, never seen units nowhere).
 Start: python twai_dev\\tests\\test_twai_adv7b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix, pinned 15.12.): the golden review briefing (tick 60) lists the groups with their wing; the book's ride of A1.7 to the right wing (v 180, eta 48 s) is counted at the wing it rides to (twai_wingpic.bound_for), so the cavalry_left line reads 'right'; the golden text was written before the chess offers
 import copy
 import os
 import time

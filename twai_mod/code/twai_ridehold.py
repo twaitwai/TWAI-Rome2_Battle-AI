@@ -39,7 +39,7 @@ CPP1_SIDE_M = 40.0          # guessed: the ride-ahead wing changes only this far
 CPP1_CHARGE_M = 60.0        # Z15b's rider distance: an enemy rider this close breaks every rider hold
 CPP1_KEEP = 300             # said keys kept before the old ones are dropped
 CS1_PREFIX = "CS1 "
-CS1_JOBS = ("hunt", "ahead", "cover")   # CS1's own one-unit jobs "CS1 <job> <id>" (twai_cavsweep)
+CS1_JOBS = ("hunt", "ahead", "cover", "pack gather", "pack withdraw")   # CS1's own one-unit jobs "CS1 <job> <id>" (twai_cavsweep)
 KEY_OLD, KEY_GEN3 = "cpp1 old", "cpp1 gen3"   # CS1 keys outside twai_cmdroute.CS1_KEYS: CMD8 no longer holds
 
 

@@ -6,6 +6,7 @@ Note: one enemy rider "stronger than each member but weaker than both" cannot re
 1.0), so the 2.0 scene uses the general and two javelin riders (each weaker than the enemy rider).
 Start: python twai_dev/tests/test_twai_cmd4.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CMD4 bar 1.5 (keep 1.2); the live KU1 bars are tested in test_twai_ku1_live_1512
 import copy
 import json
 import os

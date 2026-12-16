@@ -327,6 +327,8 @@ def _apply(tac, st, groups, foes):
         _run(tac, st, groups, foes, m, his, own, now)
         if m["job"]:
             return
+    if _mod("twai_cavjob").chess_owns(tac):   # CMD4 fix 15.12.: the cavalry job book hunts the general (CMD4_CHESS_ON)
+        return
     _new(tac, st, groups, foes, m, his, own, now)
 
 

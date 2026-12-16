@@ -12,6 +12,7 @@ except the enemy general: when he is uncovered, free riders hunt and kill him.
    no enemy stands in the lane. Riders nearest first until the F3 gang ratio (gangpower strength), 1 to 3 riders.
    One hunt at a time; none while F3 already gangs on him. Ends on cover, a blocked lane, a rider at H1 level 4,
    his death or rout, sight loss or after FE1_HUNT_S. Never raises.
+3. FE1 fix 15.12.: a lone missile or artillery unit gets one rider (twai_farmissile, called from `hunt`).
 """
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
@@ -37,6 +38,7 @@ FE1_SAY_S = 60
 
 
 from twai_unitq import xz_pos as _p
+from twai_unitq import mod_get as _mod   # ARB5 fix 15.12.: the rider offer
 
 
 def _say(tac, mem, key, now, text):
@@ -164,7 +166,7 @@ def _mem(tac, now):
 def hunting(tac, eid):
     """True while FE1 hunts enemy eid (F3 then forms no gang on him)."""
     h = (tac.__dict__.get("_fe1h") or {}).get("hunt")
-    return bool(h) and h.get("eid") == eid
+    return (bool(h) and h.get("eid") == eid) or _mod("twai_farmissile").hunting(tac, eid)   # FE1 fix 15.12.: lone missile units
 
 
 def _escort(c, gen):
@@ -257,6 +259,9 @@ def _hunt(tac, st, groups, foes):
     c = F2._Ctx(tac, st, groups, foes)
     c.foes_list = list(foes)
     gen = next((e for e in foes if tac.is_general(e) and not TRIP.rt(e, "T01-182", "twai_farfoes._hunt")), None)
+    if gen is not None and _mod("twai_cavjob").chess_owns(tac, gen["id"]):   # CMD4 fix 15.12.: the job book hunts him (CMD4_CHESS_ON)
+        mem["hunt"] = None
+        return
     f3 = (tac.__dict__.get("_f3") or {}).get("gang") or {}
     if gen is not None and WPC.veto(tac, st, None, gen) and not any(   # REPLY1 fix 15.12.: his wing is "cover"
             gen in c.touch.get(x, []) for x in (mem["hunt"] or {}).get("units", ())):   # (outnumbered): no hunt
@@ -291,6 +296,7 @@ def _hunt(tac, st, groups, foes):
             if pk[0] in ("flank", "rear"):
                 g["attack_from"] = pk[0]
         GNG._single(c, u["id"], g)
+        _mod("twai_arb5rider").offer(tac, u["id"], "FE1", g, "hunt", gen["id"], c.now, [x["id"] for x in live])   # ARB5 fix 15.12.
         tac.notes[u["id"]] = "FE1: hunts the enemy general %s%s" % (gen["id"], " from the %s" % g["attack_from"]
                                                                      if g.get("attack_from") else "")
 
@@ -308,6 +314,7 @@ def hunt(tac, st, groups, foes):
     keep_g = [dict(g) for g in groups]
     try:
         _hunt(tac, st, groups, foes)
+        _mod("twai_farmissile").hunt(tac, st, groups, foes)   # FE1 fix 15.12.: one rider on a lone missile or artillery unit
         groups[:] = [g for g in groups if g.get("units")]
     except Exception as e:  # noqa
         groups[:] = keep_g

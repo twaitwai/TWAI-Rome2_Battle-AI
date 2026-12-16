@@ -36,6 +36,7 @@ GE1_JOB_S = 60           # an escape ends after this many seconds at the latest
 GE1_HELP_M = 60.0        # the chosen foot unit attacks the chaser once the chaser is this close to it
 GE1_SK1_M = 150.0        # forecast: a skirmishing missile rider counts within its range of the target (unknown: this)
 GE1_RESEND_M = 3.0       # fix 18.11.: an escape leg goes out when it moved more than this (executor filter 25 m)
+GE1_REFUGE_ON = True     # GE1 fix 15.12.: another general is no refuge (game test 20261215_083702: A2.1 rode to the lone general A1.13)
 GE1_ARB_ON = True        # ARB1c: GE1 writes emergency claims (twai_arbclaim) for the units its job holds
 INF = 1e9
 
@@ -161,8 +162,18 @@ def catches(tac, g, e):
     return bool(se) and (not sg or se >= sg)
 
 
+def _mate(tac, st, a, off):
+    """GE1 fix 15.12.: another own foot unit (no general, alive, not withdrawn) within GENERAL_ALONE_M of a: a is part of a
+    group. A lone unit stays a candidate but costs GE1_SPEAR_M more (a grouped unit wins when both exist)."""
+    lim = _T(tac).GENERAL_ALONE_M
+    return any(b["id"] != a["id"] and _alive(b) and b["id"] not in off and not tac.is_general(b) and not _cav(tac, b)
+               and b.get("kind") != "ship" and tac.db.role_of(b) not in ("artillery", "elephant", "chariot")
+               and _d(a, b) <= lim for b in tac.own(st))
+
+
 def _foot(tac, st, g, c):
-    """(unit, cost) candidates: own foot within GENERAL_ALONE_M, not routing, not behind the chaser."""
+    """(unit, cost) candidates: own foot within GENERAL_ALONE_M, not routing, not behind the chaser. GE1 fix 15.12.
+    (GE1_REFUGE_ON): never another general (a lone general is no group to fight beside)."""
     T = _T(tac)
     off = set(getattr(tac, "withdrawn", ()) or ()) | set(getattr(tac, "retreating", {}) or {})
     out = []
@@ -171,6 +182,8 @@ def _foot(tac, st, g, c):
             continue
         r = tac.db.role_of(a)
         if r in ("artillery", "elephant", "chariot"):   # foot only (owner: spear or foot unit)
+            continue
+        if GE1_REFUGE_ON and tac.is_general(a):
             continue
         d = _d(g, a)
         if d > T.GENERAL_ALONE_M:
@@ -182,7 +195,9 @@ def _foot(tac, st, g, c):
             if min(ang, 360.0 - ang) < GE1_THROUGH_DEG:
                 continue                      # the chaser stands in his way to it
         spear = T.is_spear(tac.db.get(a["type"]) or {}, r)
-        out.append((a, d + (0.0 if spear else 2 * GE1_SPEAR_M if T.is_missile(r) else GE1_SPEAR_M)))
+        lone = GE1_REFUGE_ON and not _mate(tac, st, a, off)   # GE1 fix 15.12.: a lone unit is a weaker refuge
+        out.append((a, d + (0.0 if spear else 2 * GE1_SPEAR_M if T.is_missile(r) else GE1_SPEAR_M)
+                    + (GE1_SPEAR_M if lone else 0.0)))
     return out
 
 
@@ -305,8 +320,17 @@ def escape(tac, st, g, foes, on_him, committed=False):
 
 
 def help_groups(tac, st, foes, used):
-    """Hook after Tactician.general_guard_groups: the foot unit the general rides to attacks the chaser once it is
-    within GE1_HELP_M (not when that unit is used already or fights another enemy)."""
+    """Hook after Tactician.general_guard_groups: the GE1 / GE2 helpers (_help_groups), then CMD3 fix 15.12.: the help
+    of a general under attack (twai_gencover: foot groups here, riders offered to the ARB5 rider owner)."""
+    out = _help_groups(tac, st, foes, used)
+    if on(tac):
+        out = list(out) + __import__("twai_gencover").groups(tac, st, foes, used)
+    return out
+
+
+def _help_groups(tac, st, foes, used):
+    """The foot unit the general rides to attacks the chaser once it is within GE1_HELP_M (not when that unit is used
+    already or fights another enemy)."""
     if not on(tac):
         return []
     try:

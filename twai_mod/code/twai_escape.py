@@ -306,6 +306,11 @@ def _skip(tac, st, u, g, now):
     name = str(g.get("name") or "")
     if g.get("task") not in TASKS or name.startswith(SKIP_PREFIX):
         return True
+    if name.startswith("CS1 pack ") and _mod("twai_cspack").holds(tac, u["id"], now):
+        return True   # CS1 fix 15.12. e: a member of the rider pack gathers or withdraws by the pack's decision (its own escape test)
+    if name.startswith("CS1 ") and not name.startswith(("CS1 out", "CS1 ahead", "CS1 cover")) \
+            and _mod("twai_cs1commit").holds(tac, u["id"], now):
+        return True   # CS1 fix k: a move of a held commitment or the pack (wide slot, join) is the commitment's alone; its end pulls out
     if name.startswith("CH1 ") and name.endswith(" breaks off"):
         return True   # CH1 R3 break off: BK1 judges it
     b = ((tac.__dict__.get("_bk1") or {}).get("u") or {}).get(u["id"])

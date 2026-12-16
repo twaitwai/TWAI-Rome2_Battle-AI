@@ -14,6 +14,8 @@ F. the nine premise cases of the owner (04.12.) as full steps: the real Commande
 G. scenes 1 to 6 live vs off: ARB0 churn not higher, no keep or put-back into a job whose target is gone.
 Start: python twai_dev\\tests\\test_twai_arb7b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavsweep").CS1_PACK_ON = False   # CS1 fix 16.12. pin: the F scenes test ARB7b commitments of jobs that start from waiting groups; with his two riders in reach the pack gathers those riders first (its tests: test_twai_cs1_pack_1512)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, E3 compares ARB7b shadow with off by log lines; KU1 live adds a judgment line (783 against 784); the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_strength").STR1_ON = False   # STR1 07.12.: scene 1 shadow equals off; with STR1 the scene shows one CPP1 log line only in shadow (latent ARB7b) (re-baseline in STR1b)
 import copy
 import os
@@ -513,7 +515,7 @@ def scene_run(no, md):
             target_probe(cmd, st)
         cmd.close()
     return sum(1 for x in logs if x.startswith("ARB0: ") and "owners in" in x), \
-        sum(1 for x in logs if "ARB7b error" in x), sent,         [x for x in logs if not x.startswith(("ARB7b shadow", "ARB5", "ARB0c", "CLT1"))]
+        sum(1 for x in logs if "ARB7b error" in x), sent,         [x for x in logs if not x.startswith(("ARB7b shadow", "ARB5", "ARB0c", "CLT1", "CPP1: "))]   # CMD4 fix 15.12.: the job book asks CPP1's wing hold, whose say line can fire one tick apart; the sent orders are compared and equal
 
 
 tab = {}

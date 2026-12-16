@@ -53,6 +53,7 @@ Yields behind BF1_ON: twai_pikes._one skips a pike BF1 owns (owns), twai_linefro
 """
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_pikefront as PF   # PIKE1: wall end cases, rider floor, pin from the outer side (PF.PIKE1_ON)
@@ -570,6 +571,7 @@ def _binder(tac, st, groups, E, B, F, c, ctx, m, now, pike):
     if c["go"]:
         g = {"name": NAME % ("bind", B["id"]), "units": [B["id"]], "task": "attack", "target": eid, "run": True,
              "on_target_lost": "halt"}
+        _tag_same(g)
         st.setdefault("pk1_ok", set()).add((B["id"], eid))   # executor: this foot unit may meet the pike front
     else:
         hold = ctx["hold"]
@@ -602,6 +604,7 @@ def _flank_order(tac, st, groups, E, B, f, ctx, now):
     elif bound:
         g = {"name": NAME % ("flank", f["id"]), "units": [f["id"]], "task": "attack", "target": E["id"],
              "attack_from": "flank", "run": True, "on_target_lost": "halt"}
+        _tag_same(g)
     else:
         to = _stage(E, B, f, PK, ctx["hold"])
         to = PF.stage(tac, E, B, f, ctx["hold"], to, BF1_STAGE_M) if PF.PIKE1_ON else to   # PIKE1: outer side
@@ -638,6 +641,7 @@ def _one_front(tac, st, groups, E, ctx, m, now):
         if not FL.phalanx(tac, u) and FL.bound(st, E, u["id"], ()):
             ng = {"name": NAME % ("flank", u["id"]), "units": [u["id"]], "task": "attack", "target": eid,
                   "attack_from": "flank", "run": True, "on_target_lost": "halt"}
+            _tag_same(ng)
             what = "turns from the front of %s to its flank (%s binds it)" % (eid, keep["id"])
         else:
             to = _stage(E, keep, u, PK, ctx["hold"])

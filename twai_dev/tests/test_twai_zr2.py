@@ -9,6 +9,7 @@ in a full step, scene 4 (javelin rider Z15b fight at 60 m, slingers run at 59 m)
 to today's 60 m every sent line equals ZR2 off; with the owner band only scene 4 changes, first at the slingers.
 Start: python twai_dev\\tests\\test_twai_zr2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast, CS1 and CMD4 bars (FC 1.2 / 2.0, CS1 2.0, CMD4 1.5), the slingers' run from the catcher is judged by the old forecast bar; the live KU1 bars are tested in test_twai_ku1_live_1512
 # REPLY1 pin: scene 4 F4 needs the lone javelin hammer A1.2 near the faster E1.2; REPLY1 holds it (no wing hammer, 0.45)
 __import__("twai_reply").REPLY1_ON = False
 # ARB5 rider pin: scene 4 F4 needs CH1 to hold A1.2 so Z15b turns it on E1.2 at t=140; the rider resolver lets the

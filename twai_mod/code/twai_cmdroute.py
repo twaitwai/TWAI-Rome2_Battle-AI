@@ -38,7 +38,7 @@ WRITERS = {"GN1": ("general", True), "EL2": ("elephants", True), "H2": ("line 1"
            "PT1": ("plan", False), "SPG1": ("general", False),   # ARB5b: special tasks ask in the resolver (twai_arb5b)
            "Hunt": ("hammer", False)}   # CMD4f fix: the hammer's missile hunt (Tactician.hammer_groups)
 CLAIMS = ("exit", "emergency")
-CS1_KEYS = ("hunt", "ahead", "cover", "strike")   # twai_cavsweep _say keys of a rider the sweep drives
+CS1_KEYS = ("hunt", "ahead", "cover", "strike", "pack")   # twai_cavsweep _say keys of a rider the sweep drives
 TIERS = {1: "CMD7 relieve", 2: "CMD7 soften", 6: "CMD7b duel"}
 INF = float("inf")
 

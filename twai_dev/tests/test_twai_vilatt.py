@@ -7,6 +7,7 @@ wall: the entries are all its gaps (twai_streets.gap_entry), no gate, ram or lad
 the gaps of the plan, the go) stay. The mass attack ranks a gap his foot holds later (stats share, SN_VIL_HOLD_M).
 Real map roman_minor_port_b (minor_b), types from twai_units.json. Start: python twai_dev\\tests\\test_twai_vilatt.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast bar FC_GO_R 1.2; the live KU1 bars are tested in test_twai_ku1_live_1512
 import os
 
 import twai_heavyfoot as HV

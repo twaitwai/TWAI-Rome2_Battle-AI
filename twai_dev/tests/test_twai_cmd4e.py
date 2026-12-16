@@ -3,6 +3,7 @@ throw and back to their slot. Full Tactician.step scenes (positions in metres, t
 goal is pinned to "break the stand-off" (twai_cmdgoal.army_goal) as in game test 20261206_000910 battle 2.
 Start: python twai_dev\\tests\\test_twai_cmd4e.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CS1 bar 2.0; the live KU1 bars are tested in test_twai_ku1_live_1512
 import math
 import os
 

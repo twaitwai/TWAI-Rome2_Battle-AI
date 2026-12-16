@@ -108,6 +108,8 @@ def at(pos, **kw):
 try:
     # ---------------------------------------------------------------- 1. before the go: behind the stage column
     V.VIL4B_ON = True
+    import twai_vilfill as _VF   # VIL4b fix 15.12.: the missile wait (own test test_twai_vil4b_wait_1512.py) is off in this section
+    _VF.VIL4B_WAIT_ON = False    # (the old rule: the missile goes to the stage column at once)
     lg = []
     t = tactician(lg)
     st = scene(10, at(OWN, **HIS))
@@ -126,6 +128,7 @@ try:
     check("MS1/ML1 left the VIL1 missile group alone (no 'Missiles covered' group)",
           not any(g["name"].startswith("Missiles covered") for g in t.last_groups), [g["name"] for g in t.last_groups])
 
+    _VF.VIL4B_WAIT_ON = True
     # ---------------------------------------------------------------- 2. the go, through, follow the lead
     stage = {g["units"][0]: tuple(g["to"]) for g in t.last_groups if g["name"].endswith(" stage")}
     t.step(scene(12, at(at(OWN, **HIS), **stage)))

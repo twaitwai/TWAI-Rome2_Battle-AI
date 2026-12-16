@@ -59,6 +59,7 @@ CMD4F_ON = False           # fix 06.12. (owner "only better"): 20 seeds own aliv
 CMD4F_FIX_ON = True        # fix 06.12. (review): every CMD4e/CMD4f sortie keeps its rider against the hammer
                            #     Hunt (CMD8a ask) and leaves a JG1 hunter alone; False: as before
 CMD4F_SUP_R = 2.0          # owner brief: rider superiority without the general (= twai_cavsweep.CS1_SOLO_R)
+KU_CMD4F_ON = True         # KU1 fix 15.12.: the rider superiority bar of the gate (and its keep) comes from twai_judge (goal, kind), keep = T - KU1_HYST; False = CMD4F_SUP_R
 CMD4F_RIDER_M = 300.0      # guessed, owner to check: free enemy riders this close to a cavalry member or the target
 CMD4F_ABORT_R = None       # None: CMD4a's solo ratio (twai_cmdcav.CMD4_SOLO_R 1.5); the cavalry under it ends the bait
 CMD4F_END_N = 2            # guessed, owner to check: a target is among this many outermost units of his foot line
@@ -285,19 +286,21 @@ def _get(tac, now):
     return _mem(tac, now) if isinstance(m, dict) else None
 
 
-def _ku1(tac, st, baits, r0, go, need):
+def _ku1(tac, st, baits, r0, go, need, old_go=None):
     """W2.1 KU1 shadow: the first bait rider against the nearest enemy rider with the rider superiority and the
-    answer of the CMD4f gate (no bait target is chosen yet at this gate). Changes nothing."""
+    answer of the CMD4f gate (no bait target is chosen yet at this gate). Shadow: changes nothing. KU1 fix 15.12.: live,
+    it counts the answer used (KU1's bar) beside the old one (old_go: CMD4F_SUP_R's)."""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE != "shadow" or not baits:
+        if KU.KU1_MODE == "off" or not baits:
             return
         CH = _mod("twai_cavhold")
         u = baits[0]
         es = [f for f in tac.foes(st) if CH.rider(tac, f)]
         if es:
             e = min(es, key=lambda f: _d(_p(f), _p(u)))
-            KU.shadow(tac, st, "CMD4F", u, e, KU.kind_of(tac, st, u, e, False, baits), r0, go, need)
+            KU.record(tac, st, "CMD4F", u, e, KU.kind_of(tac, st, u, e, False, baits), r0, go,
+                      go if old_go is None or not KU.is_live(KU_CMD4F_ON) else old_go, need, on=KU_CMD4F_ON)
     except Exception as ex:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
 
@@ -317,8 +320,9 @@ def _task(tac, st, board, F, goal, t):
             why = "no missile rider with ammunition"
     if why is None:
         r0 = CH.army_ratio_without_general(tac, st)
-        need = CMD4F_SUP_R * (_mod("twai_cavsweep").CS1_OFF_F if m["on"] else 1.0)
-        _ku1(tac, st, baits, r0, r0 >= need, need)   # W2.1: KU1 shadow, log only
+        need_old = CMD4F_SUP_R * (_mod("twai_cavsweep").CS1_OFF_F if m["on"] else 1.0)
+        need = _mod("twai_judge").bar(tac, "rider_rider", keep=bool(m["on"]), old=need_old, on=KU_CMD4F_ON)   # KU1 fix 15.12.
+        _ku1(tac, st, baits, r0, r0 >= need, need_old, r0 >= need_old)   # W2.1 / KU1 fix: the answer used
         if r0 < need:
             why = "rider superiority %s without the general under %.2f" % (_r(r0), need)
     if why is None:

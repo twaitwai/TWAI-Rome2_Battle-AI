@@ -3,7 +3,9 @@ advance, hold, close up, refuse. The seed 1 simulator of test_twai_tactics plus 
 faces +z from the anchor (0, 0), lateral = x), types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_cmd6b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast, CS1 and CMD4 bars (FC 1.2 / 2.0, CS1 2.0, CMD4 1.5), the simulated battle counts flips under them; the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_wingpic").REPLY1_PIC_ON = False   # REPLY1 fix 15.12. pin: the wing picture changes this pinned battle (off run: flank 44, rear 16, own 5, foe 7, max switches 8 vs the pinned 25/35/4/8/10)
+__import__("twai_genpos").GE4_RUN_FAR_ON = __import__("twai_gencover").CMD3G_ON = False   # GE4 fix and CMD3 fix 15.12. pin: the general runs to his slot and the riders and foot come to a general under attack; these pinned seed 1 battles change (their exact numbers are checked)
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 __import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: the simulated battle compares CMD6b on/off, not the withdraw timing
@@ -222,14 +224,16 @@ nums = lambda r: (r["flank_hits"], r["rear_hits"], r["own_alive"], r["foe_alive"
 # other line unit doubles on it. In this battle E1.3 and E1.10 fight A1.3 beside its pair E1.2 (ticks 184 to 235), so
 # A1.7 (its lane enemies busy) gets no pair over ticks 195 to 210 and the battle changes (before PG1b, CMD6b off:
 # flank 122, rear 22, own 4, foe 7, max switches 13; A1.7 flipped E1.8/E1.3 off and kept one target on).
-check("1 switch off: the simulated battle is the one before CMD6b with PG1b (flank 25, rear 35, own 4, foe 8, max "
-      "switches 10, no crossing)", nums(r_off) == (25, 35, 4, 8, 10, 0) and "_cmd6b" not in r_off["tac"].__dict__,
+# CS1 fix k (16.12.): the sweep rides round to the rear of an enemy rider bound by own foot (CS1_BOUND_REAR_ON); the seed 1
+# battle changed from flank 25, rear 35, own 4, foe 8, max switches 10 to flank 32, rear 30, own 4, foe 7, max switches 9 (his general excluded).
+check("1 switch off: the simulated battle is the one before CMD6b with PG1b and CS1 fix k (flank 32, rear 30, own 4, foe 7, max "
+      "switches 9, no crossing)", nums(r_off) == (32, 30, 4, 7, 9, 0) and "_cmd6b" not in r_off["tac"].__dict__,
       nums(r_off))
 check("4 A1.7 has no pair over ticks 195 to 210, on and off (owner rule PG1b: no doubling on an enemy beside A1.3's "
       "melee pair), so it cannot flip", not any(seen_on) and not any(seen_off), (seen_on, seen_off))
 # The rest above 9 on (PG1b): LH1 alternates A1.6 between E1.2 and E1.3, two enemies equally near in A1.5's fight
 # (ticks 250 to 254); PG1 itself keeps A1.6's pair there.
-check("5 max switches at most 12 on (off 10)", r_on["max_switches"] <= 12 and r_off["max_switches"] == 10,
+check("5 max switches at most 12 on (off 9, CS1 fix k)", r_on["max_switches"] <= 12 and r_off["max_switches"] == 9,
       (r_on["max_switches"], r_off["max_switches"]))
 print("      sim on:  flank %d, rear %d, own alive %d, foe alive %d, max switches %d, crossings %d" % nums(r_on))
 print("      sim off: flank %d, rear %d, own alive %d, foe alive %d, max switches %d, crossings %d" % nums(r_off))

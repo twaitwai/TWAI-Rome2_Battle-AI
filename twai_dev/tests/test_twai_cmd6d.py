@@ -7,8 +7,10 @@ E1.5 (Line 1 LH1 A1.6)"); on the book holds E1.5. Section B: the release rules 1
 Section C: switch off, errors and the full Tactician.step battle of test_twai_tactics (seed 1) on and off.
 Start: python twai_dev\\tests\\test_twai_cmd6d.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavsweep").CS1_PAIR_ON = False   # CS1 fix 16.12. pin: C3 pins exact battles of seed 1 in an old switch setup; measured over 16 seeds in that setup the pairs are neutral (own 442 against 355 men, his 1135 against 1012)
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
+__import__("twai_genpos").GE4_RUN_FAR_ON = __import__("twai_gencover").CMD3G_ON = False   # GE4 fix and CMD3 fix 15.12. pin: the general runs to his slot and the riders and foot come to a general under attack; these pinned seed 1 battles change (their exact numbers are checked)
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): C3/C4 pin the exact seed 1 battles of 06.12. (cost); on stats with the model (LF2, CYC1, PKW2 off) CMD6d on gives 10 pairing crossings, off 0 (own alive 6 on, 5 off): CMD6d item under stats
 # REPLY1 pin: C3 compares CMD6d on and off with the 06.12. numbers of seed 1 (REPLY1 changes that battle)
 __import__("twai_reply").REPLY1_ON = False

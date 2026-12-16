@@ -42,6 +42,8 @@ LF2_KEEP_S = 5             # a cover job stays this long after its threat stoppe
 LF2_SIDE_MARGIN_M = 20.0   # FLD7: the other wing is clearly better when it needs this much less to pass his end
 LF2_SIDE_HOLD_S = 15       # ... for this long (brief)
 LF2_LINE_MOVE_M = 60.0     # ... or his line centre or width changed this much since the choice (guessed)
+LF2A_ON = True             # LF2 fix 15.12.: the units of a CMD1 arrival (board["arrival"]) are flank or rear threats too, up to LF2A_NEAR_M
+LF2A_NEAR_M = 400.0        # twai_cmdarrive.ARRIVE_NEAR_M: an arrival counts as a threat this close to line 1 (LF2_NEAR_M 250 for a lone unit)
 LF2_FACE_M = 300.0         # face points this far out (survive the 5 m rounding of Tactician.step)
 SRC = "LF2"
 COVER = "LF2 cover %s"
@@ -125,9 +127,10 @@ def frame(tac, st):
             "pts": [_p(u) for u in l1]}
 
 
-def threat_kind(fr, p):
-    """"rear", "flank" or None (front) of a point in our line 1 frame (only near our line: LF2_NEAR_M)."""
-    if fr is None or not fr["pts"] or min(_d(p, q) for q in fr["pts"]) > LF2_NEAR_M:
+def threat_kind(fr, p, near=None):
+    """"rear", "flank" or None (front) of a point in our line 1 frame (only near our line: LF2_NEAR_M, an arrival unit
+    LF2A_NEAR_M)."""
+    if fr is None or not fr["pts"] or min(_d(p, q) for q in fr["pts"]) > (LF2_NEAR_M if near is None else near):
         return None
     v = (p[0] - fr["c"][0], p[1] - fr["c"][1])
     ahead, side = _dot(v, fr["fwd"]), abs(_dot(v, fr["lat"]))
@@ -386,12 +389,20 @@ def _cover(tac, st, groups, foes, fr, jobs, now, m):
     LK = _mod("twai_linekeep")
     threats = []
     mine = [u for u in st.get("units") or () if u.get("side") == "A" and _alive(tac, u) and not TRIP.rt(u, "T01-348", "twai_onefront._cover")]
+    arr = {}
+    if LF2A_ON:   # LF2 fix 15.12.: the units of a CMD1 arrival: a coming flank or rear threat from farther away
+        for a in (getattr(tac, "board", None) or {}).get("arrival") or ():
+            for x in a.get("units") or ():
+                arr[x] = a["id"]
     for e in foes:
         if TRIP.rt(e, "T01-349", "twai_onefront._cover") or e.get("kind") == "ship" or not _alive(tac, e) or any(LK.melee(v, [e]) for v in mine):
             continue   # an enemy already in melee is the fight of the unit it hit (it may turn), not a coming threat
-        k = threat_kind(fr, _p(e))
+        k = threat_kind(fr, _p(e), LF2A_NEAR_M if e["id"] in arr else None)
         if k:
             threats.append((e, k))
+            if e["id"] in arr:
+                _say(tac, m, ("arr", arr[e["id"]]), now, "LF2: arrival %s is a %s threat (%s, %d m from line 1)" % (
+                    arr[e["id"]], k, e["id"], min(_d(_p(e), q) for q in fr["pts"])), every=60)
     seen = m.setdefault("seen", {})
     for e, _k in threats:
         seen[e["id"]] = now

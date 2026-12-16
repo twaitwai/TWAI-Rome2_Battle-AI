@@ -7,6 +7,7 @@ Synthetic village scenes as test_twai_vil1 (positions in metres, types from twai
 (greek_port_a, as test_twai_scv1) and the 231709 replay (as test_twai_vil2) when the map dump is there.
 Start: python twai_dev\\tests\\test_twai_vil3.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_vilrider").VIL4D_RIDER_SIDES_ON = False   # SCV1 fix 15.12. pin: the two-side village riders keep the rider lurking in the VIL3-off control too (the check wants the old ride-in as its control); test_twai_vilrider_sides.py covers the new rule
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): the VIL1 hold scene (gap holders); on stats it fights in the open (see the STR1b flip list)
 import json
 import os
@@ -185,10 +186,12 @@ check("village scene, on: the CMD1 board and the CMD2 goal exist (CMD1 and CMD2 
       and any(x.startswith("CMD2: goal") for x in lg_on) and getattr(t_off, "board", None) is None
       and not any(x.startswith(("CMD1:", "CMD2:")) for x in lg_off), (b.get("goal"), getattr(t_off, "board", None)))
 g_on, g_off = by_unit(t_on), by_unit(t_off)
-check("village scene, on: the cavalry leader (CMD4) takes the VIL1 rider and the missile rider against the weak enemy "
-      "rider (charge); off: VIL1 rider waits, CMD4 holds (today)",
-      (t_on.__dict__.get("_cmd4") or {}).get("state") == "charge" and g_on["A1.9"]["name"].startswith("Cav group ")
-      and g_on["A1.11"]["name"].startswith("Cav group ") and g_off["A1.9"]["name"] == "VIL1 riders A1.9"
+# KU1 fix 15.12. (KU1_MODE live): the weak enemy rider is judged by the KU1 bar of the goal (rider fight T 1.30), not by CS1 2.0 /
+# CMD4 1.5: the rider sweep (CS1 hunt) or the cavalry leader (CMD4 charge) takes the VIL1 rider and the missile rider
+check("village scene, on: the cavalry leader (CMD4) or the CS1 hunt takes the VIL1 rider and the missile rider against the weak "
+      "enemy rider; off: VIL1 rider waits, CMD4 holds (today)",
+      g_on["A1.9"]["name"].startswith(("Cav group ", "CS1 hunt ")) and g_on["A1.11"]["name"].startswith(("Cav group ", "CS1 hunt "))
+      and g_off["A1.9"]["name"] == "VIL1 riders A1.9"
       and (t_off.__dict__.get("_cmd4") or {}).get("state") == "hold",
       ({u: g_on[u]["name"] for u in ("A1.9", "A1.11")}, {u: g_off[u]["name"] for u in ("A1.9", "A1.11")}))
 check("village scene, on: CH1 judges the riders (CH1b army state line, tac._ch1); off: CH1 does not run (today)",
@@ -298,11 +301,16 @@ FIGHT.update({"E1.3": (15, -185), "E1.5": (-15, -185)})         # his helpers ri
 lga = []
 ta_on, ga_on = rider_order(True, FIGHT, ai="attacker", logs=lga)
 ta_off, ga_off = rider_order(False, FIGHT, ai="attacker")
-check("village attack: the rider's rear strike on an enemy that fights our gap foot is refused when the force check "
-      "says no (his helpers beside him), it lurks; off: it rides in (today) (on: %s, off: %s)" % (
+# KU1 fix 15.12. (KU1_MODE live, owner: riders strike defenders bound by own foot): the force check ratio 0.94 against the bound
+# enemy (his helpers beside him) is a go at the KU1 bar T 0.90 (rider_foot_bound at goal attack); it was a "no" at FC_GO_R 1.2.
+# The rider still lurks here: SCV1's ride-line veto (the spears E1.1 stand on the way) stays in front of the force check.
+check("village attack: the force check goes at ratio 0.94 (KU1 T 0.90, bound enemy: VIL3 line 'go', one 'KU1:' line); the rider "
+      "still lurks (SCV1 spears on the ride line), off: it rides in (today) (on: %s, off: %s)" % (
           ga_on["A1.9"]["name"], ga_off["A1.9"]["name"]),
       ga_on["A1.9"]["name"] == "VIL1 riders A1.9 lurk" and ga_off["A1.9"]["name"].startswith("VIL1 riders A1.9 on E1.")
-      and any(x.startswith("VIL3: A1.9 does not strike") for x in lga), [x for x in lga if "VIL3" in x][:3])
+      and any(x.startswith("VIL3: forecast A1.9 vs E1.3") and x.endswith("go") for x in lga)
+      and any(x.startswith("KU1: VIL3 A1.9 -> E1.3 go ratio 0.94") for x in lga)
+      and any(x.startswith("SCV1: A1.9 does not strike E1.3") for x in lga), [x for x in lga if "VIL3" in x][:3])
 
 # ---------------------------------------------------------------- 5. switch off, walled sieges, full step guard
 print("--- 5. switch off, walled sieges, full step")

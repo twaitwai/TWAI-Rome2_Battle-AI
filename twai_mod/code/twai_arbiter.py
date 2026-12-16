@@ -15,6 +15,18 @@ that leaves the fight is done. tac.arb0.owner holds the owner of each unit for l
 No order is changed. Never raises. Switch ARB0_ON (owner 17.11.: new switches on).
 ARB0b (sent-order churn) and ARB0c (step timer per stage and wire meter, "ARB0c:" lines) are described at their code.
 ARB7b live (twai_commit): the meter's own Tactician.step call steps aside and twai_commit counts after the commitment.
+ARB0 fix 15.12. (session 20261215_083702, ARB0_FLIP_ON): the owner count alone stayed blind while riders switched targets
+and writers up to 25 times (stable committed owners, flipping targets). Two more counts per tick on the same final groups:
+  target flips   an attack group on another target than the last attack group of the same unit (within ARB0_FLIP_GAP_S);
+                 "ARB0: A2.1 4 target flips in 10 s: E1.32, E1.33, E1.1, E1.39" (ARB0_FLIP_N or more in ARB0_WINDOW_S)
+  untagged       an owner change whose new group has no "by" tag (FX3): the owner then comes from the name prefix only;
+                 counted per owner so the summary names the writers that still need ARB.tag
+The summary appends "; N target flips on M units (A2.1 x25, ...); K owner changes by untagged groups (hammer x12, ...)"
+only when there are any (the old text stays as it was).
+ARB0 fix 15.12. b (ARB_VALUE_1512 step 1): the meter also runs in the two siege paths (ARB0_SIEGE_ON, hooks in
+Tactician.siege_finish and siege_attack_finish), counts move-point flips (ARB0_MOVE_ON: a move or zone group whose point
+jumps more than ARB0_MOVE_M within ARB0_FLIP_GAP_S, line "ARB0: U 3 move flips in 10 s") and splits flips, untagged
+changes and the ARB0b summary into foot and riders. Log only.
 """
 import sys
 from twai_unitq import err_always as _err_always   # P2b B err
@@ -25,6 +37,12 @@ ARB0_MAX_OWNERS = 3      # this many different owners in the window is churn
 ARB0_PING_N = 4          # this many switches between the same two owners ...
 ARB0_PING_S = 20         # ... within this many seconds is ping-pong
 ARB0_SUMMARY_S = 60      # summary line every this many seconds (0 = never)
+ARB0_FLIP_ON = True      # ARB0 fix 15.12.: count target flips and owner changes by untagged groups (log only)
+ARB0_FLIP_N = 3          # this many target flips of one unit in ARB0_WINDOW_S is a flip line (as ARB0_MAX_OWNERS)
+ARB0_FLIP_GAP_S = 5      # a unit's last attack target counts as the one it flips from for this many seconds
+ARB0_SIEGE_ON = True     # ARB0 fix b: the meter runs in the siege attack and siege defence paths too
+ARB0_MOVE_ON = True      # ARB0 fix b: move-point flips
+ARB0_MOVE_M = 25.0       # twai_exec.RESEND_MOVE: the executor sends a new march order only beyond this shift
 
 # (group name prefix, owner, class, level). Classes follow the priority list of Plan_ARB.md section 4. ARB5
 # (ARCHITECTURE_TARGET 2.2, section 1): level S strategy (Claude, plan tasks, roles, battle-kind builders, enemy
@@ -42,7 +60,8 @@ OWNERS = [
     # GW2: the lone general rides to his rescue ("Guard general GW2": guard row)
     ("General GW2", "GW2", "emergency", "R"),
     ("Spear guard SP3", "SP3", "safety", "F"),   # SP3: plain spears at the line end against cavalry
-    ("Spears on general SPG1", "SPG1", "task", "F"),   # SPG1: spears attack his mounted general near our foot
+    ("Spears on general SPG1", "SPG1", "task", "F"),
+    ("Help riders CS1", "CS1sp", "task", "F"),   # CS1 fix k: free spears support the rider fight (twai_cavspears)   # SPG1: spears attack his mounted general near our foot
     ("Fall back SPG1", "SPG1f", "emergency", "R"),   # SPG1: a losing rider falls back behind our spears
     ("CX1 exit", "CX1", "emergency", "R"),   # CX1 (twai_cavexit): a losing rider's exit (F5 out group, claim src CX1)
     ("Guard general GE4", "GE4", "safety", "F"),   # GE4: the start plan escort bound to the general
@@ -154,6 +173,15 @@ def tag(g, pkg):
     return g
 
 
+def tag_same(g):
+    """ARB0 fix b: mark g with the owner its name prefix already gives (group_owner stays the same, only the "by"
+    tag is set, so the meter counts it as tagged). Returns g."""
+    try:
+        return tag(g, owner_of(g.get("name"))[0])
+    except Exception:   # noqa: BLE001
+        return g
+
+
 def group_owner(g):
     """FX3: (owner, class) of a group for the meter: its "by" package when tagged and the name is unchanged, else
     owner_of(name). The class always comes from the name (exit stays exit)."""
@@ -173,6 +201,16 @@ class Meter:
         self.churn = {}      # uid -> number of 3+ owner lines
         self.pings = {}      # uid -> number of ping-pong lines
         self.last_sum = None
+        self.tgt = {}        # ARB0 fix: uid -> (target, tick) of the unit's last attack group
+        self.flipt = {}      # ARB0 fix: uid -> [(tick, target)] target flips inside the window
+        self.flips = {}      # ARB0 fix: uid -> number of target flips
+        self.untag = {}      # ARB0 fix: owner -> owner changes whose new group had no "by" tag
+        self.untag_n = 0
+        self.kind = {}       # ARB0 fix b: uid -> "foot" or "riders"
+        self.mv = {}         # uid -> (point, tick) of the last move group
+        self.mvt = {}        # uid -> [(tick, point)] move flips inside the window
+        self.mflips = {}     # uid -> number of move-point flips
+        self.untag_k = {"foot": 0, "riders": 0}
 
     def _window(self, h, now, span):
         """Owners active within (now - span, now]: the changes inside plus the owner at the window start."""
@@ -202,11 +240,17 @@ class Meter:
 
     def _update(self, tac, st, groups):
         now = st["tick"]
-        seen = {}
+        seen, gof = {}, {}
         for g in groups or []:
             for uid in g.get("units") or []:
+                if uid not in seen:
+                    gof[uid] = g
                 seen.setdefault(uid, group_owner(g))   # FX3: "by" tag first
         self.owner = {u: o for u, (o, _c) in seen.items()}
+        if ARB0_FLIP_ON or ARB0_MOVE_ON:   # ARB0 fix b: foot or riders per unit
+            for u in st.get("units") or []:
+                if u.get("id") in seen and u["id"] not in self.kind:
+                    self.kind[u["id"]] = "riders" if _is_rider(tac, u) else "foot"
         for uid, (own, cls) in seen.items():
             if cls == "exit":
                 self.hist.pop(uid, None)
@@ -214,6 +258,9 @@ class Meter:
             h = self.hist.setdefault(uid, [])
             if not h or h[-1][1] != own:
                 h.append((now, own))
+                self._untagged(gof.get(uid), own, uid)
+            self._flip(tac, uid, gof.get(uid), now)
+            self._mflip(tac, uid, gof.get(uid), now)
             keep = max(ARB0_WINDOW_S, ARB0_PING_S)
             older = [x for x in h if x[0] <= now - keep]
             h[:] = older[-1:] + [x for x in h if x[0] > now - keep]
@@ -233,10 +280,80 @@ class Meter:
         if ARB0_SUMMARY_S and (self.last_sum is None or now - self.last_sum >= ARB0_SUMMARY_S):
             if self.last_sum is not None:
                 top = sorted(self.churn.items(), key=lambda x: (-x[1], x[0]))[:5]
-                tac.log("ARB0 summary t=%d: %d units with %d+ owners%s, %d ping-pong" % (
+                tac.log("ARB0 summary t=%d: %d units with %d+ owners%s, %d ping-pong%s" % (
                     now, len(self.churn), ARB0_MAX_OWNERS,
-                    (" (%s)" % ", ".join("%s x%d" % kv for kv in top)) if top else "", sum(self.pings.values())))
+                    (" (%s)" % ", ".join("%s x%d" % kv for kv in top)) if top else "", sum(self.pings.values()),
+                    self._extra()))
             self.last_sum = now
+
+    def _untagged(self, g, own, uid=None):
+        """ARB0 fix: the owner changed to a group without a valid "by" tag (FX3): the name prefix alone named it."""
+        if not ARB0_FLIP_ON or g is None:
+            return
+        by = g.get("by")
+        if by and (g.get("by_name") is None or g.get("by_name") == g.get("name")):
+            return
+        self.untag[own] = self.untag.get(own, 0) + 1
+        self.untag_n += 1
+        self.untag_k[self.kind.get(uid, "foot")] += 1
+
+    def _flip(self, tac, uid, g, now):
+        """ARB0 fix: an attack group on another target than the unit's last one (within ARB0_FLIP_GAP_S) is a flip."""
+        if not ARB0_FLIP_ON or g is None or g.get("task") != "attack" or not g.get("target"):
+            return
+        tid = g["target"]
+        last = self.tgt.get(uid)
+        self.tgt[uid] = (tid, now)
+        if last is None or last[0] == tid or now - last[1] > ARB0_FLIP_GAP_S:
+            return
+        fl = self.flipt.setdefault(uid, [])
+        fl.append((now, last[0], tid))   # (tick, from, to)
+        fl[:] = [x for x in fl if x[0] > now - ARB0_WINDOW_S]
+        self.flips[uid] = self.flips.get(uid, 0) + 1
+        if len(fl) >= ARB0_FLIP_N:
+            self._say(tac, uid, "flip", now, ARB0_WINDOW_S, "ARB0: %s %d target flips in %d s: %s" % (
+                uid, len(fl), ARB0_WINDOW_S, ", ".join([fl[0][1]] + [x[2] for x in fl])))
+
+    def _mflip(self, tac, uid, g, now):
+        """ARB0 fix b: a move or zone group whose point jumps more than ARB0_MOVE_M within ARB0_FLIP_GAP_S is a flip."""
+        if not ARB0_MOVE_ON or g is None or g.get("task") not in ("move", "zone") or not g.get("to"):
+            return
+        pt = (float(g["to"][0]), float(g["to"][1]))
+        last = self.mv.get(uid)
+        self.mv[uid] = (pt, now)
+        if last is None or now - last[1] > ARB0_FLIP_GAP_S:
+            return
+        if (pt[0] - last[0][0]) ** 2 + (pt[1] - last[0][1]) ** 2 <= ARB0_MOVE_M ** 2:
+            return
+        fl = self.mvt.setdefault(uid, [])
+        fl.append((now, last[0], pt))
+        fl[:] = [x for x in fl if x[0] > now - ARB0_WINDOW_S]
+        self.mflips[uid] = self.mflips.get(uid, 0) + 1
+        if len(fl) >= ARB0_FLIP_N:
+            self._say(tac, uid, "mflip", now, ARB0_WINDOW_S, "ARB0: %s %d move flips in %d s: %s" % (
+                uid, len(fl), ARB0_WINDOW_S, ", ".join("(%.0f, %.0f)" % p for p in [fl[0][1]] + [x[2] for x in fl])))
+
+    def _split(self, d):
+        a = sum(n for u, n in d.items() if self.kind.get(u, "foot") == "foot")
+        return "foot %d, riders %d" % (a, sum(d.values()) - a)
+
+    def _extra(self):
+        """ARB0 fix: the summary tail (empty when nothing was counted)."""
+        out = ""
+        if self.flips:
+            top = sorted(self.flips.items(), key=lambda x: (-x[1], x[0]))[:5]
+            out += "; %d target flips on %d units (%s)" % (sum(self.flips.values()), len(self.flips),
+                                                           ", ".join("%s x%d" % kv for kv in top))
+            out += " [%s]" % self._split(self.flips)
+        if self.mflips:
+            top = sorted(self.mflips.items(), key=lambda x: (-x[1], x[0]))[:5]
+            out += "; %d move flips on %d units (%s) [%s]" % (sum(self.mflips.values()), len(self.mflips),
+                                                             ", ".join("%s x%d" % kv for kv in top), self._split(self.mflips))
+        if self.untag_n:
+            top = sorted(self.untag.items(), key=lambda x: (-x[1], x[0]))[:5]
+            out += "; %d owner changes by untagged groups (%s) [foot %d, riders %d]" % (
+                self.untag_n, ", ".join("%s x%d" % kv for kv in top), self.untag_k["foot"], self.untag_k["riders"])
+        return out
 
 
 def _commit_live(st):
@@ -491,8 +608,13 @@ def sent_summary(tac):
         if not s or not s["n"]:
             return
         top = sorted(s["n"].items(), key=lambda x: (-x[1], x[0]))[:ARB0B_TOP]
-        tac.log("ARB0b summary t=%s: most sent-order changes %s; %d churn lines on %d units" % (
-            s.get("tick"), ", ".join("%s x%d" % kv for kv in top), sum(s["lines"].values()), len(s["lines"])))
+        kd = (tac.__dict__.get("arb0") or Meter()).kind if ARB0_FLIP_ON or ARB0_MOVE_ON else {}
+        sp = ""
+        if kd:   # ARB0 fix b: foot and rider split of the sent-order changes
+            ft = sum(n for u, n in s["n"].items() if kd.get(u, "foot") == "foot")
+            sp = " [foot %d, riders %d]" % (ft, sum(s["n"].values()) - ft)
+        tac.log("ARB0b summary t=%s: most sent-order changes %s%s; %d churn lines on %d units" % (
+            s.get("tick"), ", ".join("%s x%d" % kv for kv in top), sp, sum(s["lines"].values()), len(s["lines"])))
     except Exception as e:  # noqa: BLE001
         _err(tac, e)
 

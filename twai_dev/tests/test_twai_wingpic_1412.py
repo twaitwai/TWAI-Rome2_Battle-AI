@@ -7,6 +7,7 @@ group. Before (switch off): CH1 sees a different ratio per tick, may go (local),
 counts the riders as hunters. After: the wing is "cover" all 20 ticks, one ratio, CH1 holds, no F3, FE1 or CS1 group.
 Start: python twai_dev\\tests\\test_twai_wingpic_1412.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavsweep").CS1_PACK_ON = False   # CS1 fix 16.12. pin: the scene tests the wing picture on CH1, F3 and the old sweep with riders that jump between two spots every tick; the pack gathers both wings first (its tests: test_twai_cs1_pack_1512)
 import copy
 import os
 

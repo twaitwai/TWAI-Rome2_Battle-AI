@@ -41,6 +41,7 @@ F3_BLOCK_S = 20           # a hammer without a free angle drops that target this
 F3_PREY_M = 250.0         # an extra pursuer looks for another router this close (as hammer_groups)
 F3_GANG_MAX = 3           # owner: 2 to 3 riders gang up
 F3_GANG_RATIO = 1.5       # the gang needs this many times the enemy power (outnumbering)
+KU_F3_ON = True            # KU1 fix 15.12.: the gang's power over the enemy power is judged by twai_judge (goal, kind) instead of F3_GANG_RATIO; False = F3_GANG_RATIO
 F3_ALONE_RATIO = 1.2      # one rider with this many times the enemy power wins alone: no gang
 F3_GANG_M = 250.0         # riders this close to the target can join
 F3_AWAY_M = 100.0         # "away from the main fight": no own or enemy unit in melee this close to the target
@@ -57,6 +58,7 @@ F3_ARB2_ON = True         # ARB2 (Plan_ARB.md): pursuit and the angle rule leave
 
 
 from twai_unitq import xz_float as _p
+from twai_unitq import mod_get as _mod   # ARB5 fix 15.12.: the rider offer
 
 
 from twai_unitq import unit_vec as _unit
@@ -337,6 +339,8 @@ def _target_ok(c, e, kind):
     if WPC.veto(c.tac, c.st, None, e):
         return False            # REPLY1 fix 15.12.: the wing there is "cover" (outnumbered), no lone gang (also ends one)
     if kind == "general":
+        if _mod("twai_cavjob").chess_owns(c.tac, e["id"]):
+            return False        # CMD4 fix 15.12.: the cavalry job book hunts the general (CMD4_CHESS_ON)
         if ((c.tac.__dict__.get("_fe1h") or {}).get("hunt") or {}).get("eid") == e["id"]:
             return False        # FE1 hunts him already (twai_farfoes)
         return c.tac.is_general(e) and c.tac.target_safe(e, c.own, c.foes_list)
@@ -346,16 +350,41 @@ def _target_ok(c, e, kind):
     return all(T.dist(_p(f), _p(e)) >= F3_AWAY_M for f in fight if f["id"] != e["id"])
 
 
-def _ku1(c, e, team, power, need, go):
+def _ku1(c, e, team, power, need, go, old_go=None):
     """W2.1 KU1 shadow: the nearest gang rider against e with the gang's power over the enemy power (F3_GANG_RATIO is
-    the gate) and F3's answer (a gang forms). Changes nothing."""
+    the gate) and F3's answer (a gang forms). Shadow: changes nothing. KU1 fix 15.12.: live, it counts the answer used
+    (KU1's bar, see _form) beside the old one (old_go: F3_GANG_RATIO's)."""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE == "shadow" and team and need:
-            KU.shadow(c.tac, c.st, "F3", team[0], e, KU.kind_of(c.tac, c.st, team[0], e, False, c.own), power / need, go,
-                      F3_GANG_RATIO)
+        if KU.KU1_MODE != "off" and team and need:
+            KU.record(c.tac, c.st, "F3", team[0], e, KU.kind_of(c.tac, c.st, team[0], e, False, c.own), power / need, go,
+                      go if old_go is None or not KU.is_live(KU_F3_ON) else old_go, F3_GANG_RATIO, on=KU_F3_ON)
     except Exception as ex:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(c.tac, "log", None), "KU1", ex)
+
+
+def _bar(c, e, u):
+    """The gang's ratio bar over the enemy power: F3_GANG_RATIO, or (KU1 fix 15.12., KU_F3_ON, twai_judge live) T of the
+    goal for the kind of u against e."""
+    KU = __import__("twai_judge")
+    return KU.bar(c.tac, KU.kind_of(c.tac, c.st, u, e, False, c.own), old=F3_GANG_RATIO, on=KU_F3_ON) if KU.is_live(
+        KU_F3_ON) else F3_GANG_RATIO
+
+
+def _rejudge(c, rec, e, live, hit):
+    """KU1 fix 15.12.: a held gang that is not in contact yet is judged again every KU1_REJUDGE_S (power of its living
+    riders over the enemy power, KU1's keep bar). False: the gang ends (its ratio fell)."""
+    KU = __import__("twai_judge")
+    if not KU.is_live(KU_F3_ON) or hit or e is None or c.now - rec.get("jt", rec["t0"]) < KU.KU1_REJUDGE_S:
+        return True
+    rec["jt"] = c.now
+    us = [u for u in c.own if u["id"] in live]
+    need = _enemy_power(c, e)
+    if not us or need <= 0:
+        return True
+    r = sum(_power(c, u, e) for u in us) * GP.flank_u(c.tac, us, [e] + list(c.f3_help)) / need
+    return KU.decide(c.tac, c.st, "F3", us[0], e, KU.kind_of(c.tac, c.st, us[0], e, False, c.own), r, True,
+                     F3_GANG_RATIO, key=("F3", "gang", e["id"]), on=KU_F3_ON)
 
 
 def _form(c, e, kind, pool):
@@ -367,14 +396,15 @@ def _form(c, e, kind, pool):
     if kind == "away" and max(_power(c, u, e) for u in pool) >= F3_ALONE_RATIO * need:
         return None
     team, total, n_e = [], 0.0, [e] + list(c.f3_help)
+    gr = _bar(c, e, pool[0])   # KU1 fix 15.12.: KU1's bar (live) or F3_GANG_RATIO
     for u in pool[:F3_GANG_MAX]:
         team.append(u)
         total += _power(c, u, e)
-        if len(team) >= 2 and total * GP.flank_u(c.tac, team, n_e) >= F3_GANG_RATIO * need:   # GP2: flank (1.0 off)
+        if len(team) >= 2 and total * GP.flank_u(c.tac, team, n_e) >= gr * need:   # GP2: flank (1.0 off)
             break
     ftot = total * GP.flank_u(c.tac, team, n_e)
-    if ftot < F3_GANG_RATIO * need:
-        _ku1(c, e, team, ftot, need, False)   # W2.1: KU1 shadow, log only
+    if ftot < gr * need:
+        _ku1(c, e, team, ftot, need, False, False)   # W2.1: KU1 shadow, log only
         return None
     taken, out = _taken(c, e, {}), []
     for u in sorted(team, key=lambda u: -T.angle_between(c.front(e), (u["x"] - e["x"], u["z"] - e["z"]))):
@@ -384,8 +414,9 @@ def _form(c, e, kind, pool):
             taken.append(pk[1])
             out.append((u, how, pk[1]))
     total = sum(_power(c, u, e) for u, _h, _d in out) * GP.flank_u(c.tac, [u for u, _h, _d in out], n_e)
-    _ku1(c, e, [u for u, _h, _d in out] or team, total, need, len(out) >= 2 and total >= F3_GANG_RATIO * need)   # W2.1
-    return (out, total, need) if len(out) >= 2 and total >= F3_GANG_RATIO * need else None
+    _ku1(c, e, [u for u, _h, _d in out] or team, total, need, len(out) >= 2 and total >= gr * need,
+         len(out) >= 2 and total >= F3_GANG_RATIO * need)   # W2.1 / KU1 fix: the answer used, the old one
+    return (out, total, need) if len(out) >= 2 and total >= gr * need else None
 
 
 def _gang(c, mem):
@@ -404,7 +435,8 @@ def _gang(c, mem):
                 and _arb_ok(c, x, True)]   # a new job (Claude, guard) or a higher claim (ARB1d) wins
         hit = any(e is not None and e in c.touch.get(x, []) for x in live)
         if e is None or len(live) < 2 or c.now - rec["t0"] >= F3_GANG_S or not (hit or (
-                _target_ok(c, e, rec["kind"]) and not _chaser_near(c, e, by[live[0]]))):
+                _target_ok(c, e, rec["kind"]) and not _chaser_near(c, e, by[live[0]]))) \
+                or not _rejudge(c, rec, e, live, hit):
             mem["gang"].pop(eid)
             _arb_free(c, rec["units"])   # ARB1d: the job ended, F3's claims go
             _say(tac, mem, ("ge", eid), c.now, "F3: gang on %s ends" % eid)
@@ -443,6 +475,7 @@ def _gang(c, mem):
             elif how:
                 g["attack_from"] = how
             _single(c, uid, g)
+            _mod("twai_arb5rider").offer(tac, uid, "F3", g, "gang", eid, c.now, rec["units"])   # ARB5 fix 15.12.
             _arb_mark(c, uid, eid)   # ARB1d: claim written (kept riders refreshed every tick)
             out.setdefault(eid, []).append((uid, _dir(c, e, u, how)))
             tac.notes[uid] = "F3: gangs up on %s%s" % (eid, " from the %s" % how if how else "")

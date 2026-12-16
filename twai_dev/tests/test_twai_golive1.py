@@ -11,6 +11,9 @@ ARB7b rule, NIGHT2 keep joins its group, shadow); B PKW2 probe; C full Commander
 five kf1_replay scenes live: no unit without a group, no broken job, no error, no more orders than shadow, budget).
 Start: python twai_dev\\tests\\test_twai_golive1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_spearring").SR1_WAIT_ON = False   # SR1 fix 16.12. pin: C5 counts sent order lines live against shadow; the new wait point of a hammer rider (own foot, off the spear ring) changes scenes 1 and 4 differently in both runs (311 against 265); guarded by kf1_replay R6
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, C5 compares ARB5 live with shadow order lines; KU1 live changes the decisions themselves (scene 1: 276 against 229 lines), a second variable this guard does not separate; the live KU1 bars are tested in test_twai_ku1_live_1512
+__import__("twai_arb5rider").ARB5R_KEEP_ON = False   # ARB5 fix 15.12.b: pinned off, C5 counts sent lines. Scene 4 live: the kept attack is sent once per target (Executor.changed compares target and mode), distinct order changes are 213 against 220 without the keep, the extra lines are the repeated move line every 2 ticks of riders (A1.7, A1.3) that stand on their point longer (test_twai_arb5_keep_1512 tests the keep, D7 the single attack order)
 __import__("twai_wingpic").REPLY1_PIC_ON = False
 # REPLY1 fix 15.12.: pinned off (design CAV_LEADER_1412 step 2, known C5 pin): the ARB5 rider rule weighs the picture ratio now, so live differs from shadow in scene 1 without an executed job; test_twai_wingpic_1412.py tests the picture
 import ast

@@ -58,6 +58,9 @@ VIL4D_WEAK_ON = True        # VIL4d fix 14.12. (owner game test 20261214_005304)
 VIL4D_WEAK_M = 300.0        # holders of each gap are (melee by stats power, missile units at VIL4D_WEAK_MSL): all of his foot
 VIL4D_WEAK_MSL = 0.25       # on one gap costs this much way (guessed: about the north way 137 against the east way 278 m plus
                             # the walk), a missile-held gap costs a quarter of that. Off: twai_streets.vil_hold_m as before.
+VIL4D_GROW_ON = True        # VIL4d fix 15.12. (session 20261215_083702): mass is not left for attrition while the picture still
+VIL4D_GROW_S = 60.0         # grows (own reinforcements enter, his hidden units are seen): the last change of either count must
+                            # lie this long back (chosen). Off: the count of that moment decides, as before.
 VIL4D_WEAK_RIDER_ON = True  # VIL4d fix 14.12.: the riders lurk at the weakest held gap of the plan, not the nearest other gap
 REASON = {"mass": "as many or more melee units: several gaps",
           "attrition": "fewer melee units (13.12.: and army power under VIL4D_MASS_PR): one gap, relief by turns",
@@ -130,6 +133,8 @@ def attack_mode(tac, st, s):
         kq = hy if cur == "attrition" else (1.0 / hy if cur == "withdraw" else 1.0)
         wd_ok = VIL4D_WD_ON or not VIL4D_PR_ON   # VIL4d fix 13.12.: no withdraw mode (GU1 decides a withdraw)
         mode = "attrition" if qo * kq >= qh or s.get("va_nowd") or not wd_ok else "withdraw"
+    if grow_hold(tac, s, now, cur, mode, len(own), len(V._garrison(st))):
+        mode = "mass"   # VIL4d fix 15.12.: the count is still moving (reinforcements, hidden units seen): no flip to attrition
     s["va_pr"] = pr
     s["cpm"], s["men"] = (qo / qh if qh else 1.0), (mo, mh)
     s["va_units"], s["va_q"] = (no, nh), (qo, qh)
@@ -148,6 +153,31 @@ def attack_mode(tac, st, s):
             ", was %s" % cur if cur else "", ", after the go" if s.get("go") else ""))
     s["amode"] = mode
     return mode
+
+
+def grow_hold(tac, s, now, cur, mode, n_own, n_his):
+    """VIL4d fix 15.12.: True when the mode would drop from mass to attrition while the picture still changes: the own
+    army or his known garrison grew within VIL4D_GROW_S (the game test: 12 units of his became 21 as hidden ones were
+    seen, our 19 against 21 flipped the plan for 12 s, then 26 against 23 flipped back). The first sighting is no
+    growth. Withdraw is not held. Switch VIL4D_GROW_ON. Never raises."""
+    try:
+        if not VIL4D_GROW_ON:
+            return False
+        last = s.get("va_cnt")
+        s["va_cnt"] = (n_own, n_his)
+        if last is not None and (n_own > last[0] or n_his > last[1]):
+            s["va_grow"] = now
+        held = bool(cur == "mass" and mode == "attrition" and s.get("va_grow") is not None
+                    and now - s["va_grow"] < VIL4D_GROW_S)
+        if held and not s.get("va_hold_said"):
+            s["va_hold_said"] = True
+            tac.log("VIL4d: mode stays mass: own %d and his %d units counted, the count grew %d s ago (still %d s to settle)"
+                    % (n_own, n_his, round(now - s["va_grow"]), round(VIL4D_GROW_S - (now - s["va_grow"]))))
+        if not held:
+            s.pop("va_hold_said", None)
+        return held
+    except Exception:  # noqa
+        return False
 
 
 def gap(tac, his, near, mc):

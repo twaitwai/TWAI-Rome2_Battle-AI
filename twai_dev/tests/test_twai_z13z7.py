@@ -26,6 +26,7 @@ battles; the owner's notes of 09.11. 11:49).
 Parts 1-5 need the maps (TWAI_GAME with twai\\data\\twai_karten) and twai_units.json.
 Run: PYTHONPATH=. python3 test_twai_z13z7.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_JOB_ON = False   # scene reason (CMD4 fix, pinned 15.12.): check 'log: Free flank ... idle cavalry ... charges into the rear' expects the tactician's own idle flank rule to start the rear job after IDLE_FLANK_S; the book gives the free hammer rider its rear job on the bound foot at once and sets tac.assign, so the tactician's idle timer and its log line never fire (the general-guard check of the same file passes with the book on: no rear job while free enemy riders stand within 300 m of the general)
 import math
 import os
 import shutil

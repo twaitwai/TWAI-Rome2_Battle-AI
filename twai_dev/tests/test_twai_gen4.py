@@ -7,6 +7,7 @@ A1.5 and A1.6 AOR_9_Campanian_Cav (javelins, run 7 m/s), E1.1 Gre_Royal_Cav (cha
 E1.3 spears. Line 1 at z 0, fwd +z, the general's slot (0, -70).
 Start: python twai_dev/tests/test_twai_gen4.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CMD4 bar 1.5; the live KU1 bars are tested in test_twai_ku1_live_1512
 import copy
 import os
 

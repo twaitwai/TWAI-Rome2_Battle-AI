@@ -4,6 +4,8 @@ velites E1.10; battle 3 (GL 1071 to 2304) the riding general got a far new hunt 
 check. Synthetic states: line at z 0, fwd +z, the general's place (0, -70). Frame of test_twai_cs1b.py.
 Start: python twai_dev/tests/test_twai_cs2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix, pinned 15.12.): the control run (CS2 off) asserts CS1's old bug, a CS1 group sending A1.4 ahead out of its attack; with the book A1.4 and A1.6 are offered a ride to the right wing (v 137, eta 37 s) that beats CS1's even-fight value 0.00, so the control group is the ride group
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CS1 bar 2.0 / 2.5; the live KU1 bars are tested in test_twai_ku1_live_1512
 import copy
 import os
 

@@ -1055,6 +1055,15 @@ class Executor:
         return None
 
     def flank_point(self, u, t, how, m, st):
+        """HS1 fix 15.12. (session 20261215_083702): the run-up point of _flank_point, moved out of a house in a village
+        (twai_hammerside.open_point; the old point when no open one exists or the model is not published)."""
+        p = Executor._flank_point(self, u, t, how, m, st)   # also called unbound (self None) by tests
+        if p is None or not HS.HS1_HOUSE_ON:
+            return p
+        q = HS.open_point(st, t, u, p)
+        return q if q is not None else p
+
+    def _flank_point(self, u, t, how, m, st):
         """Run-up point beside or behind the target. None if the attack is to happen now."""
         if MSH.MSH1_ON and MSH.shooter(u, m.get("group") or {}):   # MSH1: shooters go to an open shield arc
             return MSH.flank_point(self, u, t, m, st)

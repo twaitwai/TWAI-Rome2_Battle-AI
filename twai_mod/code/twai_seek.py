@@ -76,6 +76,7 @@ SEEK1_RUN_M = 300.0         # a team runs to a cell farther than this, walks whi
 SEEK1_CONTACT_PAD_M = 30.0  # owner: contact distance = his largest missile range + 30 m ...
 SEEK1_CONTACT_MIN_M = 80.0  # owner: ... at least 80 m
 SEEK1_STRIKE_RATIO = 1.5    # owner: a single found unit is attacked at once by this much more power
+KU_SEEK1_ON = True          # KU1 fix 15.12.: the single-find strike bar comes from twai_judge (goal, kind); False = SEEK1_STRIKE_RATIO
 SEEK1_NEAR_M = 200.0        # own units this near the finder count for the strike and join it (guess)
 SEEK1_GATHER_SHARE = 2.0 / 3.0   # Claude default (owner rule): this share of the own living power ...
 SEEK1_GATHER_R_M = 150.0    # ... within this distance of the contact unit: all attack together
@@ -560,15 +561,18 @@ def _tracked(m, fighting, shooters, ghosts):
 
 
 def _ku1(tac, st, near, strikers, e0, ratio, go):
-    """W2.1 KU1 shadow: the first striker against the single found enemy with the power ratio and SEEK1's answer
-    (strike at once, against SEEK1_STRIKE_RATIO). Changes nothing."""
+    """W2.1 KU1: the first striker against the single found enemy with the power ratio and SEEK1's answer (strike at
+    once, against SEEK1_STRIKE_RATIO). Returns the answer to use: shadow or off, go (nothing changes); KU1 fix 15.12.:
+    live (KU_SEEK1_ON), KU1's own judgment (goal, kind) with the strikers still needed."""
     try:
         KU = __import__("twai_judge")
         u = next((x for x in near if x["id"] in strikers), None)
-        if KU.KU1_MODE == "shadow" and u is not None:
-            KU.shadow(tac, st, "SEEK1", u, e0, KU.kind_of(tac, st, u, e0, False, near), ratio, go, SEEK1_STRIKE_RATIO)
+        if KU.KU1_MODE != "off" and u is not None:
+            return KU.decide(tac, st, "SEEK1", u, e0, KU.kind_of(tac, st, u, e0, False, near), ratio, go, SEEK1_STRIKE_RATIO,
+                             extra=lambda ok: bool(strikers) and ok, on=KU_SEEK1_ON, key=("SEEK1", e0["id"]))
     except Exception as e:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
+    return go
 
 
 def _find(tac, st, m, now, gm, own, fighting, shooters=()):
@@ -590,8 +594,8 @@ def _find(tac, st, m, now, gm, own, fighting, shooters=()):
         op, ep = sum(_power(tac, u) for u in near), _power(tac, e0)
         take = {u["id"] for u in _take_list(tac, st, near, gm, fighting, now)}
         strikers = [u["id"] for u in near if u["id"] in take and _role(tac, u) != "artillery"]
-        _ku1(tac, st, near, strikers, e0, op / ep if ep > 0 else 99.0, bool(strikers) and op >= SEEK1_STRIKE_RATIO * ep)
-        if strikers and op >= SEEK1_STRIKE_RATIO * ep:
+        if _ku1(tac, st, near, strikers, e0, op / ep if ep > 0 else 99.0, bool(strikers) and op >= SEEK1_STRIKE_RATIO * ep):
+            # W2.1 / KU1 fix 15.12.: strike at once (the ratio bar is KU1's live)
             m["strike"] = {"target": e0["id"], "units": strikers}
             m["state"] = "strike"
             _say(tac, m, "strike", now, "SEEK1: strike: %s go for the single %s at once (%s, power %.0f vs %.0f, "

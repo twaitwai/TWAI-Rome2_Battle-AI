@@ -45,6 +45,7 @@ import twai_cavapproach as CA
 import twai_forecast as FC
 import twai_route as RT
 import twai_streets as STR
+import twai_vilrider as VRL   # VIL4d fix 15.12.: the riders of a village attack (switch VIL4D_RIDER_SIDES_ON)
 import twai_strength as STR1M
 
 SCV1_ON = True               # switch (owner 06.12.2026)
@@ -69,6 +70,8 @@ SCV1_GUARD_M = 30.0          # flank guard: engage distance when the force check
 SCV1_WEAK_ON = True          # SCV1 fix 14.12. (owner game test 20261214_005304): the riders' wait gap counts how strong his holders
 SCV1_WEAK_M = 300.0          # are (VIL4d's weak_share per gap, tac._vil_hold): all of his foot on a gap counts this much farther
 SCV1_SPEAR_GATE_ON = True    # SCV1 fix 14.12.: in a village attack any rider writer (IR1) takes a spear only when CA's pin gate lets it
+SCV1_PIN_LIVE_ON = True      # SCV1 fix 15.12. (battle 2, 01:43 to 01:46): vil_spear_no keeps its own live pin clock per enemy
+                             # (off: the old throw-away copy of the Spread's clock, IR1 logged "pinned only 0 s" 57 times)
 SCV1_LOG_S = 20              # repeated lines at most this often
 GUARD_OLD_M = 120.0          # the old flank guard engage distance (twai_siege._other_groups)
 SCV1_GEN_ON = True           # SCV1 fix 09.12. (owner, session 20261209_103058): in a settlement the general's unit
@@ -392,8 +395,11 @@ def _ready(sa, st, foes, cav, gq, entry, used, add):
     ride = set()
     for u in free:
         uid, inside = u["id"], c.is_inside(u["x"], u["z"]) is True
+        mo = None if _riding(sa, uid) or not inside else __import__("twai_scvspear").melee_out(tac, st, u, live, st["tick"])
         if _riding(sa, uid):
             ride.add(uid)
+        elif mo is not None:   # SCV1 fix 15.12. (twai_scvspear): a rider is not kept in melee with refused spears
+            add(CA._move("Cavalry %s" % uid, uid, mo[0]), "leaves spears without own foot on them (SCV1 fix 15.12.)")
         elif inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
             add({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"},
                 "fights in the city: keeps its melee (SCV1, NR1)")
@@ -568,31 +574,71 @@ def _wait_entry(sa, now, cands, at):
     return best
 
 
+def _pin_entry(tac, sa, e, now):
+    """SCV1 fix 15.12.: the pin clock entry (start, last) of the enemy e to continue: the live one (tac._scv1pin, kept by
+    every ask) and the Spread's (twai_cavapproach, kept only while its street cavalry step runs), the fresher one; both
+    fresh: the earlier start. None: no fresh entry, the clock starts now. The Spread's memory is only read."""
+    lm = tac.__dict__.get("_scv1pin")
+    if not isinstance(lm, dict) or now < lm.get("t", -1):   # first ask, or a new battle (the tick runs backwards)
+        lm = tac.__dict__["_scv1pin"] = {"t": now, "pin": {}}
+    lm["t"] = now
+    win = CA.SPD.window(tac, 2)
+    cands = [x for x in (lm["pin"].get(e["id"]), CA._mem(sa.spread)["pin"].get(e["id"])) if x and now - x[1] <= win]
+    if not cands:
+        return lm, None
+    return lm, (min(x[0] for x in cands), max(x[1] for x in cands))
+
+
 def vil_spear_no(tac, st, e):
     """SCV1 fix 14.12. (owner game test 20261214_005304: IR1 sent a rider at the Town Guard spears 15 s after SCV1 and
     twai_cavapproach had said "not a cavalry target yet: no own foot in contact"; the last writer won): why a rider may
     not strike the spear unit e in a village attack yet (cavapproach.unfit: own foot pins it for CA_PIN_S s and it stands
     still), or None (no village attack, not a spear, routing, switch off). Other rider writers ask this before they
-    give a rider a spear target. Never raises."""
+    give a rider a spear target. SCV1 fix 15.12. (SCV1_PIN_LIVE_ON): the pin clock is a live one per enemy (the old copy of
+    the Spread's entry was older than SPD.window whenever the Spread's step did not run, so every ask restarted it at
+    "now": "pinned only 0 s" forever). Never raises."""
     try:
         if not (SCV1_SPEAR_GATE_ON and SCV1_VIL_ON and SCV1_ON) or not st.get("vil1"):
             return None
         sa = tac.__dict__.get("_vilsa")
         if sa is None or e.get("routing") or not CA.is_spear(tac, e):
             return None
-        probe = {"pin": dict(CA._mem(sa.spread)["pin"])}   # a copy: asking must not move the pin clock the Spread keeps
-        return CA.unfit(probe, tac, tac.own(st), e, st["tick"])
+        if not SCV1_PIN_LIVE_ON:
+            probe = {"pin": dict(CA._mem(sa.spread)["pin"])}   # a copy: asking must not move the pin clock the Spread keeps
+            return CA.unfit(probe, tac, tac.own(st), e, st["tick"])
+        lm, ent = _pin_entry(tac, sa, e, st["tick"])
+        probe = {"pin": {e["id"]: ent} if ent else {}}
+        why = CA.unfit(probe, tac, tac.own(st), e, st["tick"])
+        if e["id"] in probe["pin"]:
+            lm["pin"][e["id"]] = probe["pin"][e["id"]]
+        else:
+            lm["pin"].pop(e["id"], None)
+        return why
     except Exception:  # noqa
         return None
 
 
-def vil_riders(tac, m, st, foes, riders, used, add):
+def pin_tick(tac, st, foes):
+    """SCV1 fix 15.12.: the live pin clock runs every village tick, not only when a writer asks (a gap of more than
+    SPD.window between two asks restarts it). One ask per live spear unit; the answers are dropped. Never raises."""
+    try:
+        if SCV1_PIN_LIVE_ON:
+            for e in foes or ():
+                vil_spear_no(tac, st, e)
+    except Exception:  # noqa
+        pass
+
+
+def vil_riders(tac, m, st, foes, riders, used, add, keep=(), where=None):
     """Village attack: the riders never ride ahead alone. A village has no gate: every gap is an entry (twai_streets.
     gap_entry). A rider outside rides only while a gap is open (is_open: own foot inside holds the gap's inner area and
     pins an enemy, no enemy in the gap area), then by the street net to the rear of a pinned front (Spread.cav_step,
     blockades, force check); a rider inside does the same by its own rules and keeps its melee; without a way it waits
     (outside at its spot at the gap, inside it halts). Riders outside while no gap is open are not touched (the old VIL1
-    rider orders, which pass the force check). Returns the ids that got an order. add(group, why) writes one group."""
+    rider orders, which pass the force check). Returns the ids that got an order. add(group, why) writes one group.
+    VIL4d fix 15.12.: keep = riders the street net took within the hold time (twai_vilrider): while no gap is open they wait
+    at their spot (never ride) instead of flipping to the lurk point; they are not part of the returned ids. where = rider id ->
+    the name of its side's gap (the spot they wait at)."""
     got = set()
     if not SCV1_VIL_ON or not SCV1_ON or not riders:
         return got
@@ -612,18 +658,23 @@ def vil_riders(tac, m, st, foes, riders, used, add):
     if bypass(sa, st):      # SCV1 fix 12.12.: rider army: no foot holds a gap, every gap free of enemies is open
         near = ents
     opened = [e for e in near if is_open(sa, st, foes, e)]
-    ride = []
+    ride, kw = [], []
     for u in riders:
         uid, inside = u["id"], m.is_inside(u["x"], u["z"]) is True
         out = gen_out(tac, st, u, live) if inside else None   # SCV1 fix 09.12.: no melee keep in a spear front
+        mo = __import__("twai_scvspear").melee_out(tac, st, u, live, st["tick"]) if inside and out is None else None
         if out is not None:
             _say(sa, ("genout", uid), st["tick"], "general %s is not kept in the front of the spears %s: pulls out to "
                  "(%.0f, %.0f)" % (uid, out[1], out[0][0], out[0][1]))
             add2(CA._move("Cavalry %s" % uid, uid, out[0]), "the general leaves a spear front (SCV1, GEN4 F6 point)")
+        elif mo is not None:   # SCV1 fix 15.12. (twai_scvspear): a rider is not kept in melee with refused spears
+            add2(CA._move("Cavalry %s" % uid, uid, mo[0]), "leaves spears the pin gate refuses (SCV1 fix 15.12.)")
         elif inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
             add2({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"}, "fights in the village: keeps its melee (SCV1)")
         elif inside or opened or _riding(sa, uid):
             ride.append(u)
+        elif uid in keep:
+            kw.append(u)
     if ride:
         mx = sum(u["x"] for u in ride) / len(ride)
         mz = sum(u["z"] for u in ride) / len(ride)
@@ -632,6 +683,14 @@ def vil_riders(tac, m, st, foes, riders, used, add):
         for u in ride:
             if u["id"] not in used:
                 wait(sa, st, u, entry, add2, "no street net order", foes)
+    kgot = set()   # VIL4d fix 15.12.: the kept job: no gap open, wait at the spot of its side's gap (not in the result)
+
+    def add3(g, why):
+        kgot.update(g["units"])
+        add(g, why)
+    for u in kw:
+        wait(sa, st, u, VRL.entry_for(ents, u["id"], where, _wait_entry(sa, st["tick"], ents, _p(u))), add3,
+             "the gap shut, the wait is kept", foes)
     return got
 
 

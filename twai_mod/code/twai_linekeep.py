@@ -40,6 +40,7 @@ its pair or the line). Switch LC3_ON.
 """
 from twai_unitq import log as _ulog   # P2b T17 M1
 import math
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 import sys
 
 import twai_onefront as OF   # LF2: line 1 takes only enemies in its front sector (OF.LF2_ON)
@@ -314,6 +315,7 @@ def _pair(tac, st, uid, foes):
         return None
     g = {"name": "Pair %s" % uid, "units": [], "task": "attack", "target": cur[0], "on_target_lost": "nearest",
          "run": True}
+    _tag_same(g)
     return g if verdict(tac, st, st["by_id"][uid], g) is None else None
 
 
@@ -339,6 +341,7 @@ def _home(tac, st, groups, uid, fwd, lat, foes=()):
     engaged = getattr(tac, "phase", None) in ("engage", "pursuit")
     g = {"name": "Line 1 LC1 %s" % uid, "units": [], "task": "move", "to": [to[0], to[1]], "shape": "line",
          "face": [to[0] + fwd[0] * 300.0, to[1] + fwd[1] * 300.0], "run": False}
+    _tag_same(g)
     if engaged:
         g["engage_within_m"] = 40.0
     return g

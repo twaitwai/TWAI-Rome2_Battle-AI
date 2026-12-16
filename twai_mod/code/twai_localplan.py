@@ -447,6 +447,8 @@ def step(cmdr, st):
     if s["done"]:
         if s.get("set"):   # LV2: local reviews after the local start plan (twai_localreview.py, switch LR1_ON)
             __import__("twai_localreview").step(cmdr, st)
+        else:   # LR1 fix 15.12.: no plain field battle (village, siege, fort ...): the events answered locally
+            __import__("twai_localevent").step(cmdr, st)
         return False
     tac = cmdr.tac
     try:

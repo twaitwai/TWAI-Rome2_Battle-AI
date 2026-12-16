@@ -4,6 +4,7 @@ on and off, CMD7b off with and without the slinger A1.8 as PA1 blocker, the tie 
 bypassed; scenes 1 to 5).
 Start: python twai_dev\\tests\\test_twai_la1c.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix, pinned 15.12.): scene 6 relies on the slinger A1.8 standing as the PA1 blocker of A1.4's right side; the book rides A1.8 to the centre wing (v 62, eta 16 s) and A1.7 over, so A1.4's side flips in the 'rule 2 alone' run read 8 instead of at most 2; this check measures PA1 flips of the foot line, not the riders
 __import__("twai_cavspear").SP2_FIELD_ON = False   # SP2 fix 15.12. pin: the field spear gate changes the scene 6 off control (the bug picture of LA1C)
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py

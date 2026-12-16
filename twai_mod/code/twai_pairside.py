@@ -31,6 +31,7 @@ Never raises. Switch PR2_ON.
 """
 import twai_cmdhelp as CMDH   # CMD5a: a unit on another writer's loan is no PR2 pick
 import twai_linekeep as LK
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 from twai_unitq import mem_tick as _mem_tick   # P2b B mem
 
 PR2_ON = True             # owner 22.11.: new switches on
@@ -104,6 +105,7 @@ def _level(tac, uid):
 def _group(uid, e, side):
     g = {"name": "%s %s" % (NAME, uid), "units": [uid], "task": "attack", "target": e["id"], "run": True,
          "on_target_lost": "nearest"}
+    _tag_same(g)
     if side in ("left", "right"):
         g["attack_from"] = "flank"
     elif side == "rear":

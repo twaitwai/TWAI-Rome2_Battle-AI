@@ -50,6 +50,7 @@ Dissolved (no free enemy) or switch off: nothing is changed, groups and state ar
 Hook: one late pass in Tactician.step, between PKW1 and CO1 (twai_tactics late tuple). Never raises. Switch LH1_ON.
 """
 import twai_linekeep as LK
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_skirmbind as SKB  # SKB1: a free skirmisher that alone keeps the line closed gets one binder (SKB.SKB1_ON)
 
@@ -399,9 +400,9 @@ def _slot(ctx, u, depth):
     lo = _slot_lat(ctx, u)
     t0 = LK.dot(a, fwd)
     x, z = a[0] + lat[0] * lo + fwd[0] * (depth - t0), a[1] + lat[1] * lo + fwd[1] * (depth - t0)
-    return {"name": NAME % u["id"], "units": [u["id"]], "task": "move", "shape": "free", "to": [x, z],
+    return _tag_same({"name": NAME % u["id"], "units": [u["id"]], "task": "move", "shape": "free", "to": [x, z],
             "positions": [{"unit": u["id"], "x": x, "z": z}], "face": [x + fwd[0] * 300.0, z + fwd[1] * 300.0],
-            "run": False}
+            "run": False})
 
 
 def block_exempt(tac, st, u, g=None):

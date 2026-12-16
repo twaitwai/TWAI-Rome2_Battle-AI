@@ -243,16 +243,17 @@ def _reach(tac, e, pt, within):
     return bool(v) and _dp((e["x"], e["z"]), pt) / v <= within
 
 
-def leaves_open(tac, st, u, now):
+def leaves_open_units(tac, st, u, now):
     """REPLY1b (b for the escort and the line): what own unit u's move away leaves open, as text, or None. The GE4
     escort while free enemy shock or melee riders (free_cav, also those that win their fight within REPLY1_BOARD_S)
     reach the general within REPLY1_BOARD_S, or a line 1 unit with a neighbour while free enemies reach its slot
     within REPLY1_BOARD_S: the own units that stay there (within REPLY1B_NEAR_M, not in melee, without u) against
     those enemies (wing_ratio) under REPLY1_WING_R. The CMD5 gate (twai_cmdhelp._why) refuses the strike, help, hunt
-    or loan then. Never raises (None)."""
+    or loan then. Never raises ((None, [])). Returns (text, the own units that stay and stand open): step 3 of the
+    cavalry leader design (twai_jobvalue) reads their value."""
     try:
         if not (REPLY1_ON and REPLY1B_ON) or u is None:
-            return None
+            return None, []
         T, NR = _m("twai_tactics"), _m("twai_noretreat")
         by = st.get("by_id") or {x["id"]: x for x in st.get("units") or ()}
         own = [x for x in tac.own(st) if x["id"] != u["id"] and not x.get("routing")]
@@ -275,16 +276,21 @@ def leaves_open(tac, st, u, now):
                       and _reach(tac, e, pt, REPLY1_BOARD_S)]
                 place, what = pt, "line 1 slot beside %s" % "+".join(sorted(x["id"] for x in nb))
         if not es:
-            return None
+            return None, []
         stay = [x for x in own if _dp((x["x"], x["z"]), place) <= REPLY1B_NEAR_M and not NR.touching(x, foes)]
         r = wing_ratio(tac, stay, es)
         if r >= REPLY1_WING_R:
-            return None
+            return None, []
         why = "%s: %s reach it within %.0f s, what stays %s, ratio %.2f under %.1f" % (
             what, "+".join(sorted(e["id"] for e in es)), REPLY1_BOARD_S, "+".join(x["id"] for x in stay) or "none", r,
             REPLY1_WING_R)
         say(tac, ("open", u["id"]), "%s stays (%s)" % (u["id"], why), now)
-        return why
+        return why, stay
     except Exception as ex:  # noqa
         say(tac, ("err", "open"), "leaves_open error %s: %s" % (type(ex).__name__, ex), now or 0)
-        return None
+        return None, []
+
+
+def leaves_open(tac, st, u, now):
+    """leaves_open_units without the units: the text or None (the CMD5 gate and the callers before step 3)."""
+    return leaves_open_units(tac, st, u, now)[0]

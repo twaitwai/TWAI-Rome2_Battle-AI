@@ -28,6 +28,10 @@ weakest weak sector with contact when it has members, else wait; cavalry "hammer
 sector, "cover" when it holds a missile rider and free enemy riders are in its sectors, "screen" when the enemy has
 free riders and we are not attacking, else wait; missiles "support <main or centre>"; general rally (win time, save
 the army) or stay safe. An empty formation gets "none".
+CMD2 fix 15.12. (CMD2A_ON, game test 20261215_083702): board["arrival"] (twai_cmdarrive) entries whose own reach power is
+under the KU1 bar of the army goal (twai_judge T_GOAL + KIND_OFF["line"]) times their power make the sector they lie in
+"hold" ("delay" at win time), also the main sector, and the reserve task "commit <sector>" names such a sector without
+contact. An arrival the sector can meet (ratio at or above the bar) changes nothing here: twai_gencover meets it.
 Hysteresis: a new goal tuple becomes the published goal only after holding CMD2_HOLD_S game seconds (tick based);
 the first goal is published at once. Log "CMD2: goal ..." at the first goal, on every published change and every
 CMD2_LOG_S game seconds. Errors: one "CMD2 error: ..." line, never raises.
@@ -45,6 +49,8 @@ CMD2_HOLD_S = 5          # a new goal tuple must hold this long before it is pub
 CMD2_STANDOFF_S = 25     # SO1 stand-off held this long: the attack goal becomes "break the stand-off"
 CMD2B_ON = True          # CMD2b: held units on the board (also read by twai_command), stand-off only without contact,
                          # main sector only where own line 1 and an enemy stand (or the hammer's live target)
+CMD2A_ON = True          # CMD2 fix 15.12.: an arrival (board["arrival"], twai_cmdarrive) stronger than the own reach power in a
+                         # sector makes that sector's task defensive and a reserve commit goes there (CMD2A_ON False: as before)
 CMD2B_SO_CONTACT = 1     # CMD2b: a stand-off allows at most this many own units in contact (all sectors with enemies)
 
 SECTORS = ("left", "centre", "right")
@@ -176,13 +182,35 @@ def _checked(board, side, why, hammers):
     return best[3], "main from contact %d, enemy power %d (%s: no own line and enemy there)" % (best[0], best[1], why[5:])
 
 
+def arrival_danger(board, goal):
+    """{sector: [arrival ids]} of the arrivals whose own reach power is under the KU1 bar of the army goal times their
+    power (T_GOAL[goal] + KIND_OFF["line"]: attack 1.2, hold 1.5, win time 1.8): the sector cannot meet them yet.
+    Empty with CMD2A_ON off, without arrivals, or in the goals that fall back anyway."""
+    if not CMD2A_ON or goal in ("save the army", "pursue"):
+        return {}
+    try:
+        KU = __import__("twai_judge")
+        bar = KU.T_GOAL.get(goal, KU.T_GOAL["hold"]) + KU.KIND_OFF.get("line", 0.0)
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for a in board.get("arrival") or ():
+        r = a.get("ratio")
+        if a.get("sector") in SECTORS and (r is None or r < bar):
+            out.setdefault(a["sector"], []).append(a["id"])
+    return out
+
+
 def sector_tasks(board, goal, main):
     att = goal in ATTACKING
     out = {}
+    danger = arrival_danger(board, goal)
     for s in SECTORS:
         S = board["sectors"].get(s) or {}
         cls, contact = S.get("cls_stable"), S.get("contact") or 0
-        if s == main:
+        if s in danger:
+            t = "delay" if goal == "win time" else "hold"   # CMD2 fix 15.12.: the arrival is stronger than what can meet it
+        elif s == main:
             t = "break"
         elif cls == "weak" and contact:
             t = "delay" if goal == "win time" else "hold"
@@ -223,7 +251,9 @@ def formation_tasks(tac, st, board, goal, main):
         elif f == "line2":
             t = "fall back" if goal == "save the army" else "relieve"
         elif f == "reserve":
-            weak = [s for s in SECTORS if (secs.get(s) or {}).get("cls_stable") == "weak" and (secs.get(s) or {}).get("contact")]
+            danger = arrival_danger(board, goal)
+            weak = [s for s in SECTORS if ((secs.get(s) or {}).get("cls_stable") == "weak" and (secs.get(s) or {}).get("contact"))
+                    or s in danger]   # CMD2 fix 15.12.: the reserve also commits to a sector with a stronger arrival
             weak.sort(key=lambda s: (secs[s].get("ratio") if secs[s].get("ratio") is not None else 0.0))
             t = "cover the retreat" if goal == "save the army" else ("commit " + weak[0] if weak else "wait")
         elif f == "cavalry":

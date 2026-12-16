@@ -21,6 +21,10 @@ effective, when it is free"; far or rallied foot is no line end for the normal h
    the core unit by unit while the gap to a line unit is at most HS1_FAR_M (HS1b fix: a long line keeps its far end);
    a rallied router (H1 rally_at, or seen routing here) joins only within HS1_RALLY_M of a line unit and links nothing.
    No core: the body as before.
+3. Rear way (HS1 fix 15.12., rear_way in Executor.attack_order). Fix 15.12. (session 20261215_083702, switch
+   HS1_STUCK_ON): the side points of a spear in a village gap mouth lay in houses, the engine did not carry the move
+   out and the riders stood for minutes. A point in a house goes to the nearest open point on its circle (village model
+   from st["vil1_model"]); a rider still for HS1_STUCK_S under the rear way drops it for SP2_SET_S (ex._hs1w).
 State tac._hs1 {"routed": his ids seen routing, "said": {uid: target}}. Log "HS1: ..." once per directive target.
 Never raises: any error returns the old value and logs "HS1 error: ..." at most once per minute."""
 import math
@@ -32,6 +36,12 @@ HS1_RALLY_M = 100.0         # a rallied router counts as his line only this clos
 HS1_ERR_S = 60              # an error is logged at most once per this many seconds
 HS1_REAR_WAY_ON = True      # HS1 fix 15.12.: a rear job never turns into a charge at a spear or pike front (off: old)
 HS1_MELEE_M = 10.0          # HS1 fix: a rider this close to the target is in the melee already, no way round any more
+HS1_STUCK_ON = True         # HS1 fix 15.12. (session 20261215_083702): a still rider drops the rear way (off: old)
+HS1_STUCK_S = 10            # ... after this many s within HS1_STUCK_M (above twai_exec STUCK_TICKS 8: one resend first)
+HS1_STUCK_M = 8.0           # ... "still" = moved less than this from where the clock started (twai_exec STUCK_REPORT_DIST)
+HS1_STUCK_GAP_S = 3         # ... a rider not under the rear way this long starts a new clock
+HS1_HOUSE_ON = True         # HS1 fix 15.12.: side and rear points in a village house move to an open point (off: old)
+HS1_HOUSE_STEP_DEG = 15.0   # a side point in a house: other points on the same circle, this many degrees apart
 
 
 from twai_unitq import xz_float as _p
@@ -98,6 +108,7 @@ def job(tac, u, t):
     """directive_groups: Claude's cavalry attack as TWAI's own rear job (Tactician.free_group kind "hammer")."""
     uid, tid = u["id"], t["id"]
     g = tac.free_group(uid, tid, "hammer")
+    __import__("twai_arb5rider").offer(tac, uid, "HS1", g, "rear", tid, None)   # ARB5 fix 15.12.: the resolver values it
     try:
         m = _mem(tac)
         tac.notes[uid] = "rides into the rear of %s (TWAI's rear job picks the way, HS1)" % tid
@@ -108,6 +119,70 @@ def job(tac, u, t):
     except Exception as ex:  # noqa
         _err(tac, "job", ex)
     return g
+
+
+def _xlog(ex, text):
+    """Executor-side log line through the general log the commander hands to PJ2 every tick (twai_pilanow.mark)."""
+    try:
+        log = getattr(getattr(ex, "pj2", None), "log", None)
+        if log is not None:
+            log(text)
+    except Exception:  # noqa
+        pass
+
+
+def _house_fn(st):
+    """in_house(x, z) of the village model when a village tick published it (st["vil1_model"]), else None."""
+    vm = (st or {}).get("vil1_model") if (st or {}).get("vil1") else None
+    return getattr(vm, "in_house", None)
+
+
+def open_point(st, t, u, p):
+    """HS1 fix 15.12.: the side or rear point p, or when it lies in a house (village model) the nearest point to the
+    rider on the same circle round t, off its spear front (SP1_FRONT_DEG) and outside the houses. None: no open point."""
+    import twai_spearguard as SPG
+    inh = _house_fn(st) if HS1_HOUSE_ON else None
+    if inh is None or not inh(p[0], p[1]):
+        return p
+    tp, f = _p(t), SPG._face(t)
+    if f is None:
+        return None
+    r = max(_d(tp, p), 1.0)
+    cands = []
+    for k in range(int(360.0 / HS1_HOUSE_STEP_DEG)):
+        a = math.radians(k * HS1_HOUSE_STEP_DEG)
+        q = (tp[0] + r * math.sin(a), tp[1] + r * math.cos(a))
+        if SPG._angle(f, (q[0] - tp[0], q[1] - tp[1])) >= SPG.SP1_FRONT_DEG and not inh(q[0], q[1]):
+            cands.append(q)
+    return min(cands, key=lambda q: _d(q, _p(u))) if cands else None
+
+
+def _stuck(ex, u, t, st):
+    """HS1 fix 15.12.: True when the rear way to t is dropped for u: the rider stood within HS1_STUCK_M for HS1_STUCK_S
+    under it (an order the engine does not carry out), then for twai_cavspear SP2_SET_S. State ex._hs1w (per battle)."""
+    if not HS1_STUCK_ON:
+        return False
+    import twai_cavspear as CSP
+    w = ex.__dict__.setdefault("_hs1w", {"run": {}, "ban": {}})
+    now, uid, tid, here = st.get("tick") or 0, u["id"], t["id"], _p(u)
+    b = w["ban"].get((uid, tid))
+    if b is not None:
+        if now < b:
+            return True
+        del w["ban"][(uid, tid)]
+    r = w["run"].get(uid)
+    if r is None or r[0] != tid or now - r[3] > HS1_STUCK_GAP_S or _d(here, (r[1], r[2])) > HS1_STUCK_M:
+        w["run"][uid] = [tid, here[0], here[1], now, now]   # target, start x z, last seen, clock start
+        return False
+    r[3] = now
+    if now - r[4] < HS1_STUCK_S:
+        return False
+    ban = getattr(CSP, "SP2_SET_S", 30)
+    w["ban"][(uid, tid)] = now + ban
+    w["run"].pop(uid, None)
+    _xlog(ex, "HS1 fix: %s stuck on the rear way to %s (moved under %.0f m in %d s at (%.0f, %.0f)): no rear way to it "
+              "for %d s, the old chain decides" % (uid, tid, HS1_STUCK_M, now - r[4], here[0], here[1], ban))
+    return True
 
 
 def rear_way(ex, u, m, t, foes, st, g):
@@ -126,6 +201,12 @@ def rear_way(ex, u, m, t, foes, st, g):
         p = SPG._side_point(t, u)
         if _d(_p(u), p) < SPG.SP1_REACHED_M:
             p = SPG._side_point(t, u, deep=True)
+        if HS1_STUCK_ON:   # HS1 fix 15.12.: no point in a house, no rider that stands still under the rear way
+            q = open_point(st, t, u, p)
+            far = _d(_p(u), _p(t)) >= SPG.SP1_CONTACT_M   # closer: the old chain charges the front (iv3 I4), keep it
+            if far and (q is None or _stuck(ex, u, t, st)):
+                return None
+            p = q or p
         ex.status[u["id"]] = "HS1: rides round the spears of %s to its side or rear (no charge into the front)" % t["id"]
         return ("move", p[0], p[1], "run", SPG._bearing_to(p, _p(t)))
     except Exception:  # noqa

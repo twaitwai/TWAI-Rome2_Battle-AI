@@ -302,6 +302,8 @@ def f5_out(tac, st, u, near, foes, own, now):
         uid = u["id"]
         if not losing(tac, u, near, now):
             return None
+        if _mod("twai_cs1commit").holds(tac, uid, now):   # CS1 fix k: a held commitment or the pack ends all out together
+            return None
         c = _mod("twai_arbclaim").claim_of(tac, uid, now) or {}
         if c.get("src") == "SPG1f":   # SPG1's fall back owns a losing rider (it takes the same exit point)
             return None

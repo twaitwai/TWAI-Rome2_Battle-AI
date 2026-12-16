@@ -373,6 +373,12 @@ def check(game_dir, online=False, here=None):
         except OSError as e:
             item(False, "Write rights in the game folder", str(e)[:120], CATALOG["E401"][3])
         lg = os.path.join(game_dir, "twai_log.txt")
+        try:   # INST1 fix 15.12.: the Lua writes into the exchange folder (XDIR1) when the game folder is not writable for it
+            xl = os.path.join(__import__("twai_paths").exchange_dir() or "", "twai_log.txt")
+            if not os.path.exists(lg) and os.path.exists(xl):
+                lg = xl
+        except Exception:  # noqa
+            pass
         if os.path.exists(lg):
             txt = open(lg, "r", encoding="utf-8", errors="replace").read()
             item(bool(re.search(r"\[campaign[23]\]", txt)), "Campaign script loaded at least once", "",   # INST1: 3 too

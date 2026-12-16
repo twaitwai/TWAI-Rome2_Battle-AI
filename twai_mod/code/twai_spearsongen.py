@@ -21,6 +21,7 @@ Field and unfortified settlement battles (twai_genescape.field: no walled siege)
   enemies it touches), not slower than any rider it touches (ESC1: no back turned to a faster rider): it runs to
   SPG1_BEHIND_M behind the nearest own spear unit within SPG1_FALL_M, on the far side from the enemy ("Fall back SPG1
   <uid>", class emergency). Over at the point, after SPG1_FALL_S, or when the spears are gone; then SPG1_REST_S rest.
+  CS1 fix k: never for a rider of a held CS1 commitment or of the pack (twai_cs1commit.holds); its end decides.
 Never raises ("SPG1 error: ..." once per message). Logs: "SPG1: A1.13 attacks his general E1.1 (52 m from our foot
 for 8 s, value 2.3)", "SPG1: no spears on E1.1 (value 1.1 under 1.5 with A1.12, A1.13)", "SPG1: A1.13 on E1.1 ends
 (...)", "SPG1: A1.4 losing against E1.1 falls back behind the spears A1.13", "SPG1: Free flank leaves rider E1.1 to
@@ -37,6 +38,7 @@ SPG1_NEAR_M = 80.0       # his general this close to our foot ...
 SPG1_STAND_S = 8         # ... for this long (or in melee with an own unit) draws spears
 SPG1_MAX_N = 2           # at most this many spear units on one general
 SPG1_VALUE = 1.5         # local value needed to start (owner: power ratio decides)
+KU_SPG1_ON = True        # KU1 fix 15.12.: the start bar (SPG1_VALUE) and the end bar (SPG1_END_VALUE) come from twai_judge (goal, kind), end = T - KU1_HYST; False = the constants
 SPG1_END_VALUE = 1.0     # a running job ends under this value
 SPG1_REACH_M = 120.0     # spear candidates within this of him
 SPG1_FREE_M = 30.0       # a candidate with another enemy this close is not free
@@ -249,8 +251,9 @@ def _generals(tac, st, groups, foes, own, m, now):
             mates = [by[k] for k, x in m["jobs"].items() if x["gid"] == g["id"] and _alive(by.get(k))]
             mates += [a for a in own if a["id"] not in m["jobs"] and _touch(g, [a])]
             v = value(tac, mates, g, _near_his(tac, g, foes))
-            if v < SPG1_END_VALUE:
-                why = "value %.1f under %.1f" % (v, SPG1_END_VALUE)
+            end = _bar(tac, st, mates[0] if mates else g, g, own, SPG1_END_VALUE, True)   # KU1 fix 15.12.: T - KU1_HYST live
+            if v < end:
+                why = "value %.1f under %.1f" % (v, end)
         if why:
             m["jobs"].pop(uid, None)
             tac.log("SPG1: %s on %s ends (%s)" % (uid, j["gid"], why))
@@ -274,13 +277,23 @@ def _generals(tac, st, groups, foes, own, m, now):
             tac.notes[uid] = "SPG1: spears attack his general %s" % gid
 
 
-def _ku1(tac, st, u, g, v, go, own):
+def _bar(tac, st, u, g, own, old, keep=False):
+    """The value bar on his general: the constant old, or (KU1 fix 15.12., KU_SPG1_ON, twai_judge live) T of the goal for
+    the kind of u against g (keep: T - KU1_HYST, the running job)."""
+    KU = __import__("twai_judge")
+    if not KU.is_live(KU_SPG1_ON):
+        return old
+    return KU.bar(tac, KU.kind_of(tac, st, u, g, False, own), keep=keep, old=old, on=KU_SPG1_ON)
+
+
+def _ku1(tac, st, u, g, v, go, own, old_go=None):
     """W2.1 KU1 shadow: the first spear unit against his general with the value of the pick and SPG1's answer (spears go,
-    against SPG1_VALUE). Changes nothing."""
+    against SPG1_VALUE). Shadow: changes nothing. KU1 fix 15.12.: live, it counts the answer used (the bars above)
+    beside the old one (old_go: SPG1_VALUE's)."""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE == "shadow":
-            KU.shadow(tac, st, "SPG1", u, g, KU.kind_of(tac, st, u, g, False, own), v, go, SPG1_VALUE)
+        KU.record(tac, st, "SPG1", u, g, KU.kind_of(tac, st, u, g, False, own), v, go,
+                  go if old_go is None or not KU.is_live(KU_SPG1_ON) else old_go, SPG1_VALUE, on=KU_SPG1_ON)
     except Exception as e:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
 
@@ -297,21 +310,22 @@ def _pick(tac, st, groups, foes, own, m, g, mine, melee, foot, stood, now):
     his = _near_his(tac, g, foes)
     base = [by[k] for k in mine if k in by] + [a for a in melee if a["id"] not in mine]
     take, v = None, 0.0
-    if base and value(tac, base, g, his) >= SPG1_VALUE:
+    bar = _bar(tac, st, cands[0], g, own, SPG1_VALUE)   # KU1 fix 15.12.: KU1's bar (live), else SPG1_VALUE
+    if base and value(tac, base, g, his) >= bar:
         return                                        # the spears already on him are enough: no second unit
     for n in range(1, SPG1_MAX_N - len(mine) + 1):
         pick = cands[:n]
         if len(pick) < n:
             break
         v = value(tac, base + pick, g, his)
-        if v >= SPG1_VALUE:
+        if v >= bar:
             take = pick
             break
-    if v > 0.0:   # W2.1: KU1 shadow, log only (v 0: no value was measured)
-        _ku1(tac, st, (take or cands)[0], g, v, take is not None, own)
+    if v > 0.0:   # W2.1: KU1 record (v 0: no value was measured); the old answer is the constant's
+        _ku1(tac, st, (take or cands)[0], g, v, take is not None, own, v >= SPG1_VALUE)
     if take is None:
         _say(tac, ("low", gid), "SPG1: no spears on %s (value %.1f under %.1f with %s)" % (
-            gid, v, SPG1_VALUE, ", ".join(a["id"] for a in cands[:SPG1_MAX_N - len(mine)])))
+            gid, v, bar, ", ".join(a["id"] for a in cands[:SPG1_MAX_N - len(mine)])))
         return
     why = ("in melee with %s" % melee[0]["id"]) if melee else (
         "%.0f m from our foot for %d s" % (min(_d(a, g) for a in foot), stood))
@@ -342,6 +356,15 @@ def _point(s, e):
     return (s["x"] + dx / ll * SPG1_BEHIND_M, s["z"] + dz / ll * SPG1_BEHIND_M)
 
 
+def _held(tac, uid, now):
+    """CS1 fix k: True when rider uid is in a held CS1 commitment or in the rider pack (the commitment's end pulls all
+    out together). Never raises."""
+    try:
+        return bool(_mod("twai_cs1commit").holds(tac, uid, now))
+    except Exception:  # noqa
+        return False
+
+
 def _fallback(tac, st, groups, foes, own, m, now):
     by = st["by_id"]
     NR = _mod("twai_noretreat")
@@ -354,6 +377,8 @@ def _fallback(tac, st, groups, foes, own, m, now):
             why = "the spears %s are gone" % j["sid"]
         elif now - j["t0"] > SPG1_FALL_S:
             why = "%d s" % SPG1_FALL_S
+        elif _held(tac, uid, now):
+            why = "held by the CS1 commitment"   # CS1 fix k: the commitment decides, not this fall back
         else:
             p = _point(s, e if _alive(e) else u)
             if math.hypot(u["x"] - p[0], u["z"] - p[1]) <= SPG1_ARRIVE_M:
@@ -381,6 +406,9 @@ def _fallback(tac, st, groups, foes, own, m, now):
         s = min(sp, key=lambda a: (_d(a, u), a["id"]))
         hn = str((_holder(groups, uid) or {}).get("name") or "")
         if hn.startswith(EXIT) or not _may(tac, uid, "SPG1f", now):
+            continue
+        if _held(tac, uid, now):   # CS1 fix k: a rider of a held commitment or of the pack leaves only with its end
+            _say(tac, "held" + uid, "SPG1: %s losing against %s stays: held by the CS1 commitment" % (uid, e["id"]))
             continue
         m["fall"][uid] = {"sid": s["id"], "eid": e["id"], "t0": now}
         tac.log("SPG1: %s losing against %s falls back behind the spears %s" % (uid, e["id"], s["id"]))

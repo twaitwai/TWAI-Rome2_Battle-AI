@@ -34,6 +34,8 @@ import math
 
 STR1_ON = True   # owner 07.12.: ratios from stats, men, fatigue and morale, not cost (twai_forecast.power)
 STR1_GLOBAL_ON = True   # owner 09.12.: every strength ratio from unit stats, cost only as backup (STR1b)
+STR1_FC_MELEE_ON = True   # STR1 fix 15.12. (session 20261215_083702): the melee forecast measures foot missiles and
+                          # artillery by the melee role level (a ballista crew was 3949, 2.8 riders; off: old)
 # A type whose fresh full value lies outside this share of its cost is clamped to the band edge (fatigue, morale and
 # men still apply). Native DeI units lie at 0.4 .. 2 (p10 .. p90 per role); vanilla-scale leftovers in the same data
 # reach 20 x and more, spears with a big bonus against riders 2 .. 6 x.
@@ -429,8 +431,21 @@ def off_scale(db, typ):
 
 
 def fc_power(tac, u, F2):
-    """The unit measure of twai_forecast: unit_value with STR1_ON, else F2._power (tac.power)."""
-    return unit_value(tac, u) if STR1_ON else F2._power(tac, u)
+    """The unit measure of twai_forecast: unit_value with STR1_ON, else F2._power (tac.power). STR1 fix 15.12.: the
+    forecast is a melee contest, so a unit outside MELEE_ROLES (foot missiles, javelins, artillery) is measured by the
+    melee role level: its role level prices its shooting (artillery 148 against melee 8), not its melee stats."""
+    if not STR1_ON:
+        return F2._power(tac, u)
+    v = unit_value(tac, u)
+    try:
+        if STR1_FC_MELEE_ON:
+            d = tac.db.get(u["type"]) or {}
+            role = d.get("role") or tac.db.role_of(u)
+            if "melee_attack" in d and role not in MELEE_ROLES and role not in COST_ROLES:
+                v *= k_role(tac.db, "melee") / k_role(tac.db, role)
+    except Exception:  # noqa
+        pass
+    return v
 
 
 def unit_value(tac, u):

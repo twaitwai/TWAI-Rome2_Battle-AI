@@ -3,6 +3,7 @@
 twai_cavcycle, twai_patharound). Scenes of the game 17.11., battle 3 from 00:13:33 (positions in metres, types from
 twai_units.json). H1 is a stub here. Start: python test_twai_gn1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast bar FC_GO_R 1.2 / FC_ALONE_R 2.0; the live KU1 bars are tested in test_twai_ku1_live_1512
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 __import__("twai_strength").STR1_ON = False   # STR1 07.12.: measures the old cost forecast ratios (re-baseline in STR1b)

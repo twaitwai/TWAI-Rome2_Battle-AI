@@ -9,6 +9,7 @@ veto, stale groups, same in effect, ARB7b hold, the leader ask, shadow, summary,
 escort_job, SPG1's job group sends SPG1's order) and full Commander scenes 1 to 6 with the switch on and off.
 Start: python twai_dev\\tests\\test_twai_arb5b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, C4 expects ARB5b jobs in scenes where riders stand below the old CS1 bar 2.0; with KU1 live the CS1 sweep takes those riders first; the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_wingpic").REPLY1_PIC_ON = False
 # REPLY1 fix 15.12.: pinned off: scene 3 needs the FE1 hunt for the GE3 rescue; the wing there is "cover" (outnumbered) and the picture ends the hunt (test_twai_wingpic_1412.py)
 import copy

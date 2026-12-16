@@ -47,6 +47,7 @@ import twai_engineposture as EP
 VIL3_ON = True          # owner 07.12.: on by default ("switch it on if it works as is"); was off since the proxy village sim,
                         # 8 seeds, own/enemy lost off/on: B defence with riders 7393/7743 and 1879/1813, D attack with riders
                         # 5159/5343 and 5124/4055 (Nachtrag_VIL3)
+KU_VIL3_ON = True       # KU1 fix 15.12.: the force check's forecast (who VIL3) uses the KU1 bar of the goal (twai_judge); False = FC bars
 VIL3_PIN_M = 30.0       # own foot this near an enemy pins it (SCV1: twai_streets.SN_CONTACT_M)
 VIL3_MATE_M = 120.0     # own riders striking the same enemy this near to it count as mates (SCV1_MATE_M)
 VIL3_KEEP_S = 2         # a go is kept while VIL1 gave the same strike in the last this many steps
@@ -166,7 +167,14 @@ def rider_go(tac, st, u, e, foes):
             return True
         keep = _mod("twai_gamespeed").window(tac, VIL3_KEEP_S, now)   # SPD1: the last VIL3_KEEP_S Python steps
         old = m["go"].get(uid)
-        if old is not None and old[0] == e["id"] and 0 <= now - old[1] <= keep:   # a go on its way: kept
+        KU = _mod("twai_judge")   # KU1 fix 15.12.: a kept go is judged again after KU1_REJUDGE_S (the stamp below is not refreshed)
+        jd = m.setdefault("jd", {}).get(uid)
+        fresh = not KU.is_live(_mod("twai_forecast").KU_FC_ON and KU_VIL3_ON) or (
+            jd is not None and jd[0] == e["id"] and 0 <= now - jd[1] < KU.KU1_REJUDGE_S)
+        if old is not None and old[0] == e["id"] and 0 <= now - old[1] <= keep and fresh:   # a go on its way: kept
+            if _mod("twai_scvspear").rider_no(tac, st, u, e, foes):   # SCV1 fix 15.12.: not through refused spears
+                m["go"].pop(uid, None)
+                return False
             m["go"][uid] = (e["id"], now)
             return True
         key = (uid, e["id"])
@@ -179,17 +187,24 @@ def rider_go(tac, st, u, e, foes):
                                         and _d(_p(o), _p(e)) <= VIL3_MATE_M}
         go, r = _mod("twai_forecast").decide(tac, st, u, e, foes, tac.own(st), mates=tuple(sorted(mates)),
                                              who="VIL3")
+        lane = bool(go) and _mod("twai_scvspear").rider_no(tac, st, u, e, foes)   # SCV1 fix 15.12.: a spear on the ride line
+        go = bool(go) and not lane
         m["tick"][key] = (now, bool(go))
         if go:
             m["go"][uid] = (e["id"], now)
+            m["jd"][uid] = (e["id"], now)
             return True
         m["go"].pop(uid, None)
+        if lane:   # twai_scvspear said why (its own line)
+            return False
         last = m["said"].get(key)
         if last is None or now - last >= VIL3_SAY_S:
             m["said"][key] = now
-            FC = _mod("twai_forecast")
+            FC, KU = _mod("twai_forecast"), _mod("twai_judge")
+            lv = KU.is_live(FC.KU_FC_ON and KU_VIL3_ON)   # KU1: the bars in the line are the live ones
             tac.log("VIL3: %s does not strike %s: force check ratio %.1f (alone %.1f, together %.1f needed; pinned by "
-                    "%s), waits" % (uid, e["id"], r, FC.FC_ALONE_R, FC.FC_GO_R,
+                    "%s), waits" % (uid, e["id"], r, KU.threshold(tac, "lone") if lv else FC.FC_ALONE_R,
+                                    KU.threshold(tac, "rider_foot") if lv else FC.FC_GO_R,
                                     ", ".join(sorted(_pinners(tac, st, e))) or "nobody"))
         return False
     except Exception as ex:  # noqa: BLE001

@@ -31,6 +31,11 @@ The extensions get the same known view (st units and by_id). VIS1 off: every ene
 Log: one line per sector every CMD1_LOG_S game seconds and at once when its cls_stable changes ("(was even)"); one line
 per non-empty formation every CMD1_FORM_LOG_S game seconds and at once when a unit joins or leaves it.
 
+CMD1 fix 15.12. (game test 20261215_083702): "own_power" stays the plain sum, "reach_power" counts a unit that is not in contact
+by its ride time to the fight of the sector (twai_cmdreach, CMD1R_ON), "ratio" and "cls" come from it; board["arrival"] lists
+enemy groups of 3 or more away from the army (twai_cmdarrive, CMD1A_ON), their units count in the sector of the nearest
+own unit.
+
 Extension points: after the board is built, update() calls twai_cmdgoal.update(tac, st, board) (CMD2, commander goal)
 and then twai_cmdboard.update(tac, st, board) (CMD3, board messages) when these modules exist. They are imported lazily
 once per process; a missing module is no error, an error inside one is logged as "CMD1 error" like any other.
@@ -42,6 +47,8 @@ import sys
 
 import twai_enemyview as VI   # VIS1: known enemies only
 import twai_reply as RP   # REPLY1: a rider in melee counts free when he wins that fight soon
+import twai_cmdreach as RC   # CMD1 fix 15.12.: own sector power by reach (CMD1R_ON)
+import twai_cmdarrive as RA   # CMD1 fix 15.12.: arrival enemy groups, board["arrival"] (CMD1A_ON)
 
 CMD1_ON = True
 CMD1B_ON = True           # CMD1b: own formations for elephants and chariots (off = formations exactly as CMD1)
@@ -225,6 +232,7 @@ def build(tac, st, groups=None):
     his = [e for e in his_all if not e["routing"]]
     sec = {u["id"]: sector_of(_p(u), anchor, lat, band) for u in own_all + his_all}
     in_contact = {u["id"] for u in own if any(_d(_p(u), _p(e)) < contact for e in his)}
+    arrival = RA.update(tac, own, his, sec, now, ratio_class, contact)   # CMD1 fix 15.12.: arrival groups count in the nearest own sector
     # losses: men history per own unit (dead and routing units too)
     loss = {s: 0 for s in SECTORS}
     for u in own_all:
@@ -236,6 +244,7 @@ def build(tac, st, groups=None):
         mine = [u for u in own if sec[u["id"]] == s]
         foes = [e for e in his if sec[e["id"]] == s]
         op, hp = sum(tac.power(u) for u in mine), sum(tac.power(e) for e in foes)
+        rp, far = RC.sector(tac, mine, foes, in_contact, contact)   # CMD1 fix 15.12.: ratio and class by reach (twai_cmdreach)
         free = []
         for e in foes:
             if not _rider(tac, e, T) or (any(_d(_p(e), _p(u)) < contact for u in own) and not (
@@ -247,8 +256,8 @@ def build(tac, st, groups=None):
         sectors[s] = {"own": [u["id"] for u in mine], "enemy": [e["id"] for e in foes],
                       "routing": [e["id"] for e in his_all if e["routing"] and sec[e["id"]] == s],
                       "hidden": [e["id"] for e in foes if e.get("visible") is False],
-                      "own_power": round(op), "enemy_power": round(hp),
-                      "ratio": round(op / hp, 2) if hp > 0 else None, "cls": ratio_class(op, hp),
+                      "own_power": round(op), "enemy_power": round(hp), "reach_power": round(rp), "far": far,
+                      "ratio": round(rp / hp, 2) if hp > 0 else None, "cls": ratio_class(rp, hp),
                       "contact": sum(1 for u in mine if u["id"] in in_contact), "free_riders": free, "lost": loss[s]}
         sectors[s]["cls_stable"] = _stable(mem, s, sectors[s]["cls"], now)
     owners = _owners(groups)
@@ -276,7 +285,8 @@ def build(tac, st, groups=None):
     for F in forms.values():
         F["power"] = round(F["power"])
         F["sectors"] = [s for s in SECTORS if s in F["sectors"]]
-    return {"tick": now, "band": [round(band[0]), round(band[1])], "sectors": sectors, "formations": forms}
+    return {"tick": now, "band": [round(band[0]), round(band[1])], "sectors": sectors, "formations": forms,
+            "arrival": arrival}
 
 
 def _stable(mem, s, raw, now):
@@ -303,7 +313,7 @@ def sector_line(name, S):
     cls = S["cls_stable"] + ("" if S["cls"] == S["cls_stable"] else " (now %s)" % S["cls"])
     return "CMD1: %s own %d (%s) %d vs %d (%s) %d %s, contact %d%s%s, lost %d men/%d s" % (
         name, len(S["own"]), ",".join(S["own"]), S["own_power"], len(S["enemy"]), ",".join(S["enemy"]),
-        S["enemy_power"], cls, S["contact"], (", free enemy riders " + free) if free else "",
+        S["enemy_power"], cls, S["contact"], RC.line_part(S) + ((", free enemy riders " + free) if free else ""),
         (", routing " + ",".join(S["routing"])) if S["routing"] else "", S["lost"], CMD1_LOSS_S)
 
 
@@ -322,6 +332,8 @@ def formation_line(name, F):
 
 def _log(tac, board, mem):
     now = board["tick"]
+    for line in RA.take_lines(tac):   # CMD1 fix 15.12.: the arrival lines
+        tac.log("CMD1: " + line)
     full = mem["last_log"] is None or now - mem["last_log"] >= CMD1_LOG_S
     for s in SECTORS:
         was = mem["was"].get(s)

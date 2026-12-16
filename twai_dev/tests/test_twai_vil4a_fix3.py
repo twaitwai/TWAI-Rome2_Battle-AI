@@ -399,7 +399,14 @@ try:
             byh["A1.6"].update(x=kn["A1.6"][0], z=kn["A1.6"][1])
             byh["E1.8"].update(x=150.0, z=-260.0, men=40)
             byh["A1.5"].update(x=150.0, z=-270.0)
-            th.step(scene(14, ush))
+            # pinned 15.12. (VIL sides step 3): the rider strike on a spear unit now waits for the pin time (CA_PIN_S, live clock,
+            # twai_vilrider); this one-tick scene tests the knot, not the pin gate (test_twai_vilrider_sides.py covers that)
+            import twai_vilrider as _VRS
+            _VRS.VIL4D_RIDER_SIDES_ON = False
+            try:
+                th.step(scene(14, ush))
+            finally:
+                _VRS.VIL4D_RIDER_SIDES_ON = True
             gh2 = {g["units"][0]: g for g in th.last_groups}
             byh["E1.8"].update(x=-74.0, z=-170.0, men=160)   # back to the attrition scene of H1
             byh["A1.5"].update(x=-60.0, z=-470.0)

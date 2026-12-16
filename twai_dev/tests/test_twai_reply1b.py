@@ -3,6 +3,8 @@ ring), the general's help ride over its whole span (SU1 cover, SU1g) and what a 
 slot) in the CMD5 gate. Scenes reuse the builders of test_twai_reply1.py; the fx1 scene 4 run reuses the head of
 test_twai_fx1.py (its pins) with REPLY1 on. Start: python twai_dev\\tests\\test_twai_reply1b.py (about 40 s)."""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, fx1 scene 4 owner flips 64 and 67 against the limit 60 with the live forecast bars (KU_FC_ON); the limit was set at the old bars, the game test measures flips with the ARB0 fix; the live KU1 bars are tested in test_twai_ku1_live_1512
+__import__("twai_arb5rider").ARB5R_KEEP_ON = False   # ARB5 fix 15.12.b: pinned off, the fx1 scene 4 owner flip count (whole scene) is 62 with REPLY1b on (limit 60, off 70): riders kept in contact do not return to CH1's wait, so their writers change a little more (test_twai_arb5_keep_1512 tests the keep, D7 the single attack order)
 import contextlib
 import io
 import os

@@ -42,6 +42,8 @@ import twai_ownrear as OR   # PA3: an all own block is passed on its rear side (
 PA1_ON = True             # PA1 (owner 17.11.: new switches on): field moves and attacks go round unit blocks, never through
 
 PA1_CLEAR_M = 20.0        # a unit blocks within its half width plus this (as twai_exec PATH_CLEAR_M), at least the mover's half
+PA1_FREE_SPEAR_ON = True  # PA1 fix 16.12. (kf1_replay R6): no slot defence reflex of a rider against spears no own foot binds
+PA1_BOUND_M = 35.0        # ... bound: own foot within this of them (as twai_spearring SR1_PIN_M)
 PA1_SPEAR_CLEAR_M = 35.0  # ... an enemy spear or pike unit within its half width plus this (as twai_exec PATH_SPEAR_CLEAR_M)
 PA1_SIDE_M = 45.0         # side point this far beside the outermost blocker, plus its half width (as twai_exec PATH_DETOUR_M)
 PA1_SPEAR_SIDE_M = 55.0   # ... beside an enemy spear or pike unit (as twai_exec PATH_SPEAR_DETOUR_M)
@@ -91,6 +93,13 @@ def active(st):
     return PA1_ON and bool(st.get("pa1_field")) and st.get("phase") != "deploy"
 
 
+def _bound(e, st):
+    """Own foot stands at the spears e (PA1_BOUND_M): they cannot turn to a rider."""
+    side = e.get("side")
+    return any(o.get("side") != side and o.get("kind") not in ("cav", "ship", "ranged") and not o.get("routing") and (o.get("men") or 0) > 0
+               and _d((o["x"], o["z"]), (e["x"], e["z"])) <= PA1_BOUND_M for o in st.get("units") or ())
+
+
 def may_engage(u, e, st):
     """engage_within: False for cavalry and a non-routing spear or pike front over SP1_CONTACT_M away."""
     try:
@@ -100,7 +109,11 @@ def may_engage(u, e, st):
             return True
         if u.get("kind") != "cav":
             return PK.may_engage(u, e, st)   # PK1: foot never engages a pike front over 25 m away
-        return _d((u["x"], u["z"]), (e["x"], e["z"])) < SPG.SP1_CONTACT_M or not SPG.spear_front(e, u, st)
+        if _d((u["x"], u["z"]), (e["x"], e["z"])) < SPG.SP1_CONTACT_M:
+            return True
+        if PA1_FREE_SPEAR_ON and not e.get("routing") and SPG.spear(e, st) and not _bound(e, st):
+            return False   # PA1 fix 16.12.: a waiting rider never rides at free spears by reflex, from no side (they turn)
+        return not SPG.spear_front(e, u, st)
     except Exception:  # noqa
         return True
 

@@ -79,6 +79,7 @@ import twai_framer as FRM      # CLT1: engine frame changes told to Claude (swit
 import twai_planwarn as PW      # MX3: E501 only for notes on Claude's groups (switch PW.MX3_ON)
 import twai_diag as DGN      # W0: strict mode helpers, error line counter and end-of-battle error summary
 import twai_vilreplan as VRP     # VIL2h: a village map found late: the start plan again (VRP.VIL2H_ON)
+import twai_localevent as LE   # LR1 fix 15.12.: level easy answers the Claude events in every battle kind (LE.LR1_EVENT_ON)
 
 try:
     from twai_diag import Diag, NullDiag, find_claude, plain_os_error
@@ -885,6 +886,7 @@ class Commander:
         if FRM.FRAME_MODE != "off":   # CLT1: Claude's frame is the baseline (levels normal and hard)
             FRM.baseline(self, st)
         PTC.answered(self.tac, st)   # PT2 (switch twai_plantask.PT1_ON): the next ask counts from this answer
+        LE.claude_plan(self, st, plan)   # LR1 fix 15.12.: Claude's plan overrides: a village mass plan is made again
         self.log("Battle plan %d (%.1f s): %s" % (self.plans, self.latency, plan.get("intent", "")))
         for w in warn:
             self.log("   Note: " + w)

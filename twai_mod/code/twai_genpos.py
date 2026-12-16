@@ -39,6 +39,9 @@ GE4_ENGAGE_M = 80.0      # B: it attacks a threat this close to the general
 GE4_BEHIND_M = 20.0      # B: behind the line = this far behind the rearmost line1 unit (the melee at the front is not)
 GE4_FLANK_M = 30.0       # B: round a wing = this far beyond the lateral end of line1 (and closing)
 GE4_HIST_S = 8           # B: enemy positions kept this long
+GE4_RUN_FAR_ON = True    # GE4 fix 15.12.: the slot runs while the general is far from his slot point (off: as before)
+# A, run far: he runs while he is more than GENERAL_BACK (his own distance behind the line, twai_tactics) from his slot
+# point and walks again within GENERAL_GIVE_M of it (the Z15b give-way distance): no new number, one hysteresis.
 NAME = "Guard general GE4 escort %s"   # the "Guard general" prefix: twai_front2.KEEP_PREFIX keeps it
 SLOT = "General"                      # the general's slot move in Tactician.general_groups
 SLOT_NOTE = "General behind"          # its notes: "General behind the line", "General behind X (...)" (shadow)
@@ -294,6 +297,28 @@ def apply(tac, st, groups, foes, used):
         _err(tac, ex)
 
 
+def _run_far(tac, m, g, grp, p):
+    """GE4 fix 15.12. (game test 20261215_083702: A2.1 walked 640 m at 1.5 m/s, 300 to 450 m behind his group, because
+    the slot group only runs with an enemy within 200 m): the slot group runs while the general is far from his slot
+    point p (hysteresis GENERAL_BACK / GENERAL_GIVE_M); an existing run stays. Never raises."""
+    if not GE4_RUN_FAR_ON:
+        return
+    try:
+        T = _T(tac)
+        far, near = float(getattr(T, "GENERAL_BACK", 70.0)), float(getattr(T, "GENERAL_GIVE_M", 45.0))
+        run, d = m.setdefault("run", set()), _d(_xz(g), p)
+        if d > far:
+            run.add(g["id"])
+        elif d < near:
+            run.discard(g["id"])
+            m["said"].pop("far_" + g["id"], None)
+        if g["id"] in run and not grp.get("run"):
+            grp["run"] = True
+            _say(tac, m, "far_" + g["id"], "run", "GE4: general %s runs to his slot, %.0f m away" % (g["id"], d))
+    except Exception as ex:  # noqa: BLE001
+        _err(tac, ex)
+
+
 def _slot_multi(tac, st, groups, foes, m, now):
     """GE4 fix 14.12.: with 2 or more generals every general's slot group goes behind his own line (twai_genhome); the
     single general path below stays as it was. True: this path handled the tick."""
@@ -317,6 +342,7 @@ def _slot_multi(tac, st, groups, foes, m, now):
         if close < give:                           # Z15b give-way of the old slot
             k = min(give_back, give - close)
             p = (p[0] - fwd[0] * k, p[1] - fwd[1] * k)
+        _run_far(tac, m, g, grp, p)
         grp["to"] = [p[0], p[1]]
         grp["positions"] = [{"unit": gid, "x": p[0], "z": p[1]}]
         tac.notes[gid] = "General behind his own group (GE4)"
@@ -356,6 +382,7 @@ def _slot(tac, st, groups, foes, used):
         if close < give:                           # Z15b give-way of the old slot: an enemy near it moves it back
             k = min(give_back, give - close)
             p = (p[0] - fwd[0] * k, p[1] - fwd[1] * k)
+        _run_far(tac, m, g, grp, p)
         old = (float(grp["to"][0]), float(grp["to"][1]))
         if _d(old, p) < 1.0 and not GE4_OWN_SLOT_ON:
             m["said"].pop("slot", None)   # as before the B-T04-1 fix

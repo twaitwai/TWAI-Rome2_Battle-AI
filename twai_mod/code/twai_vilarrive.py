@@ -20,16 +20,19 @@ VIL4D_SPREAD_S = 60.0        # guessed: a group arriving this much later than th
 VIL4D_GO_WINDOW_S = 25.0     # guessed: the go does not wait for units arriving within this
 
 
-def prune(tac, gs, redo, eta, min_units=2):
+def prune(tac, gs, redo, eta, min_units=2, keep=None):
     """gs: the gap dicts (main first), redo(gs) -> {gap name: [unit dict]} (stage match and deal for that list),
     eta(unit, gap) -> seconds to its staging point. Returns (gs, want): the worst non-main gap whose group arrives later
-    than the fastest group + VIL4D_SPREAD_S, or holds fewer than min_units, is dropped and the units are dealt again."""
+    than the fastest group + VIL4D_SPREAD_S, or holds fewer than min_units, is dropped and the units are dealt again.
+    keep(g, gs) (VIL4d fix 15.12., owner: attack from several sides): True exempts g from the late-arrival rule (the
+    only gap on its side of a big mass); fewer than min_units still drops it."""
     gs = list(gs)
     want = redo(gs)
     while VIL4D_ARRIVE_ON and len(gs) > 1:
         t = {g["name"]: max([eta(u, g) for u in want[g["name"]]] or [0.0]) for g in gs}
         fast = min(t[g["name"]] for g in gs if want[g["name"]]) if any(want[g["name"]] for g in gs) else 0.0
-        bad = [g for g in gs[1:] if t[g["name"]] > fast + VIL4D_SPREAD_S or len(want[g["name"]]) < min_units]
+        bad = [g for g in gs[1:] if (t[g["name"]] > fast + VIL4D_SPREAD_S and not (keep and keep(g, gs)))
+               or len(want[g["name"]]) < min_units]
         if not bad:
             break
         g = max(bad, key=lambda x: (t[x["name"]], x["name"]))

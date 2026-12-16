@@ -25,6 +25,7 @@ FC_WINDOW_S, FC_FIGHT_S = 25.0, 10.0   # owner: forecast window; fight time befo
 FC_GO_R, FC_ALONE_R = 1.2, 2.0        # owner: ratio at the end of the window; one against one only as a clear win
 FC_HELP_M, FC_LANE_M, FC_DOGLEG_M = 35.0, 40.0, 45.0   # as SU1: helpers beside the target, lane, dogleg
 FC_SAY_S = 30
+KU_FC_ON = True     # KU1 fix 15.12.: the forecast go asks twai_judge (goal, kind) instead of FC_GO_R / FC_ALONE_R; False = old bars
 FC_BUSY_W = 0.3     # PK2 (owner 18.11.): weight of a busy enemy (melee with another own unit, pinned) in the enemy sum
 FC_FAR_W = 0.3      # PK2 (owner 18.11.): weight of an enemy on the far side of the target in the enemy sum
 FC_FAR_COS = 0.5    # far side: farther from the rider than the target and cos(target->enemy, rider->target) above this
@@ -259,10 +260,10 @@ def _decide(tac, st, u, x, foes, own, mates, urgent, who, span=None):
     alone = len(here) == 1 and not join
     esc =all(t > t_out for _, t in come) or all(vu > (NR.speed(tac, f) or 0.0) for f in [x] + [f for f, _ in come])
     go = urgent or (esc and r >= (FC_ALONE_R if alone else FC_GO_R))
-    KU = _m("twai_judge")   # KU1 (13.12.): shadow only, the go above stays the decision
-    if KU.KU1_MODE == "shadow":
-        KU.shadow(tac, st, who, u, x, KU.kind_of(tac, st, u, x, alone, own), r, go,
-                  FC_ALONE_R if alone else FC_GO_R, extra=lambda ok: urgent or (esc and ok))
+    KU = _m("twai_judge")   # KU1 (15.12. live, KU_FC_ON / KU_VIL3_ON): the ratio bar is KU1's (goal, kind), escape and urgent stay
+    if KU.KU1_MODE != "off":
+        go = KU.decide(tac, st, who, u, x, KU.kind_of(tac, st, u, x, alone, own), r, go, FC_ALONE_R if alone else FC_GO_R,
+                       extra=lambda ok: urgent or (esc and ok), on=KU_FC_ON and (who != "VIL3" or _m("twai_vilcmd").KU_VIL3_ON))
     tac.__dict__["_fc_esc"] = esc   # PT1: escape_ok reads the escape part
     said = tac.__dict__.setdefault("_fc_said", {})
     last = said.get((u["id"], x["id"]))

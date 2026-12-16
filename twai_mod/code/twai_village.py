@@ -130,6 +130,9 @@ import twai_vilattr as VA   # VIL4d fix (owner 09.12.): attack mode by melee uni
 import twai_vilarrive as VAR   # VIL4d fix 09.12.: gaps dealt by arrival time, the go does not idle
 import twai_vilpush as VP   # VIL4a/VIL4g/VIL1 fix 09.12.: own column points, whole-attack team, early approach
 import twai_genhome as GH   # GE4 fix 14.12.: every general behind his own gap group, normal general behaviour
+import twai_vilring as VR   # VIL4g fix 15.12. (VIL sides step 2): outside legs to the own gap, pass fights another group holds
+import twai_vilfill as VF   # VIL4d fix 15.12. (VIL sides step 4): late units fill the weakest gap, a 4th side for big masses
+import twai_vilrider as VRS   # VIL4d fix 15.12. (VIL sides step 3): riders on 2 sides, mouth strike behind the pin gate, one job
 
 VIL1_ON = True
 VIL1_BATTLE_TYPES = ("settlement_unfortified",)   # campaign battle types of a settlement without walls
@@ -199,6 +202,7 @@ VIL4A_WP_M = 40.0           # point or inside the ring (the executor re-adds a p
 VIL4B_KEEP_K = 1.0          # hysteresis: the target of the last tick is kept while within this share of the range
 VIL4D_ON = True             # VIL4d: mass (at least his garrison's men) on 2 to 3 gaps from several sides, decided at the go
 VIL4F_ON = True             # VIL4f (critic 07.12., H1): field pike wall, BO1 and the H2 veto leave VIL1/FORT1 units alone
+VIL4F_LF1_ON = True         # VIL4f fix 15.12. (VIL sides step 1): LF1 (twai_linefront) leaves village and fort plan units alone
 VIL4D_GAPS_MAX = 3          # owner decision 07.12. (orchestrator): mass splits over 2 to 3 gaps
 VIL4D_PER_GAP = 2           # owner decision 07.12. (orchestrator): at least this many melee units per gap
 VIL4D_SIDE_DEG = 60.0       # guessed: side gaps lie at least this far apart in bearing from his centre
@@ -285,6 +289,12 @@ def plan_owned(g):
         return False
 
 
+def lf1_skips(g):
+    """VIL4f fix 15.12. (VIL sides step 1): True when LF1 (twai_linefront.candidates, "back level with the phalanx block")
+    must leave group g alone: the village or fort plan owns it (plan_owned). Switch VIL4F_LF1_ON (and VIL4F_ON). Never raises."""
+    return bool(VIL4F_LF1_ON and plan_owned(g))
+
+
 def _vdf():
     """VIL4h (twai_vildef): village defence follow-ups (street walk, lend, general side step and hammer)."""
     return sys.modules.get("twai_vildef") or __import__("twai_vildef")
@@ -311,6 +321,7 @@ def _vwalk(tac, st, s, m, foes, used, out, now, want, free):
         _group(tac, s, out, used, uid, nm, now, **g)
         tac.notes[uid] = why
         got.add(uid)      # also on an error below: a unit that has its group here must not get a second one
+        VRS.offer_last(tac, st, out, uid, now)   # VIL4d fix 15.12.: the rider owner weighs it
     try:
         S = _vs()
         if S.SN_VIL_ON:
@@ -320,8 +331,9 @@ def _vwalk(tac, st, s, m, foes, used, out, now, want, free):
             S.vil_foot(tac, m, st, foes, inside, used, add)
         C = _vsc()
         if C.SCV1_VIL_ON:
-            riders = [u for u in free if u["id"] not in used and _role(tac, u) in RIDERS and _is_cav(tac, u)]
-            C.vil_riders(tac, m, st, foes, riders, used, add)
+            riders = [u for u in free if u["id"] not in used and _role(tac, u) in RIDERS and _is_cav(tac, u)
+                      and not VRS.striking(s, u["id"], now)]   # VIL4d fix 15.12.: a rear strike keeps its rider
+            VRS.scv_keep(s, C.vil_riders(tac, m, st, foes, riders, used, add, VRS.kept(s, now), VRS.side_names(s)), now)
     except Exception as ex:  # noqa
         tac.log("VIL1 attack: street net error %s: %s (the old orders go on)" % (type(ex).__name__, ex))
     return got
@@ -1278,6 +1290,7 @@ def _follow_shoot(tac, s, out, used, u, g, us, m, foes, k, now):
     back = VIL4B_BACK_M + k * VIL1_STAGE_STEP_M
     if not s["go"] or lead is None:      # behind the stage column of its gap
         spot = _add(g["pt"], g["out"], _stage_m(s, g["name"]) + (len(us) + k) * VIL1_STAGE_STEP_M)
+        spot = VF.wait_spot(tac, s, u, g, us, spot, _add(g["pt"], g["out"], _stage_m(s, g["name"])))   # VIL4b fix 15.12.: not alone ahead of its foot
     elif through and _d(_pos(lead), g["pt"]) > back:   # inside the street, behind the lead on its way in
         lp = _pos(lead)
         spot = _add(lp, _norm(g["pt"][0] - lp[0], g["pt"][1] - lp[1]), back)
@@ -1484,7 +1497,10 @@ def _attack_plan(tac, st, s, m, his, foot):
     with the fewest of his men. A foot unit not in the plan (freed later) joins the main gap."""
     attack_mode(tac, st, s)   # VIL4d: a new mode before the go drops the old plan first
     ap = s.get("aplan")
+    if VF.maybe_big(tac, s, ap, len(foot)):   # VIL4d fix 15.12.: late units made the foot a big mass: the mass plan again (once)
+        ap = None
     if ap is None:
+        bg = None
         tac.__dict__.pop("_vil_hold", None)   # VIL4d fix 14.12.: the holder shares are those of this plan only
         mc = _mean(_pos(u) for u in foot)
         near = sorted(m.gaps, key=lambda g: _d(_add(g["pt"], g["out"], VIL1_STAGE_M), mc))
@@ -1497,6 +1513,7 @@ def _attack_plan(tac, st, s, m, his, foot):
                                            _d(g["pt"], mc)))]
         elif VIL4D_ON and _src(s) == SRC:   # VIL4d: 2 to 3 gaps towards his men, the heaviest on the main gap
             gs, want = _mass_plan(tac, s, m, his, foot, mc)
+            bg = VF.big(len(foot))
         else:
             gs = near[:len(foot)]
         if want is None:
@@ -1509,13 +1526,14 @@ def _attack_plan(tac, st, s, m, his, foot):
                     want[g["name"]].append(u["id"])
             for k, u in enumerate(pool):          # the rest round robin, nearest gaps first
                 want[gs[k % len(gs)]["name"]].append(u["id"])
-        ap = s["aplan"] = {"gaps": [g["name"] for g in gs], "near": [g["name"] for g in near], "want": want}
+        ap = s["aplan"] = {"gaps": [g["name"] for g in gs], "near": [g["name"] for g in near], "want": want, "big": bg}
     planned = {x for v in ap["want"].values() for x in v}
-    for u in foot:
-        if u["id"] not in planned:
-            ap["want"][ap["gaps"][0]].append(u["id"])
     by_id = {u["id"]: u for u in foot}
     gl = {g["name"]: g for g in m.gaps}
+    for u in foot:
+        if u["id"] not in planned:   # VIL4d fix 15.12.: the gap with the lowest own power vs his holders (VF), else the main gap
+            ap["want"][VF.late_gap(tac, s, ap, by_id, gl, his, u, m) or ap["gaps"][0]].append(u["id"])
+    VF.stuck(tac, st, s, ap, by_id, gl, his, m)   # VIL4d fix 15.12. c/d (session 20261215_193043): a unit that cannot reach its way is dealt again (not the PA1 queue)
     gs = [gl[k] for k in ap["gaps"]]
     want = {k: [by_id[x] for x in ap["want"][k] if x in by_id] for k in ap["gaps"]}
     return gs, want, [gl[k] for k in ap["near"]]
@@ -1552,12 +1570,13 @@ def _mass_plan(tac, s, m, his, foot, mc):
     ranked = sorted(m.gaps, key=lambda g: (wm[g["name"]] + VIL4D_APPROACH_K * app[g["name"]] + hold(g), g["name"]))
     # SN fix 09.12.: his holders by stats count (VIL4d fix 14.12.: melee power on the same scale as the way, missile less)
     n = max(1, min(VIL4D_GAPS_MAX, len(foot) // VIL4D_PER_GAP, len(ranked)))
+    n4 = VF.gaps_max(n, VIL4D_GAPS_MAX, len(foot), len(ranked))   # VIL4d fix 15.12.: a big mass may add a 4th gap on a free side
     gs = [ranked[0]]
     lim = max(wm[gs[0]["name"]] * VIL4D_WAY_K, wm[gs[0]["name"]] + VIL4D_WAY_ADD_M)
     bear = lambda g: math.degrees(math.atan2(g["pt"][0] - hc[0], g["pt"][1] - hc[1]))
     for sep in (VIL4D_SIDE_DEG, 0.0):   # other sides first, then any gap with a short way
         for g in ranked[1:]:
-            if len(gs) < n and g not in gs and wm[g["name"]] <= lim and all(
+            if len(gs) < (n4 if sep else n) and g not in gs and wm[g["name"]] <= lim and all(
                     abs((bear(g) - bear(x) + 180.0) % 360.0 - 180.0) >= sep for x in gs):
                 gs.append(g)
     heavy = sorted(foot, key=lambda u: (0 if holder_rank(tac, u) <= 1 else 1, -_power(tac, u), u["id"]))
@@ -1574,7 +1593,9 @@ def _mass_plan(tac, s, m, his, foot, mc):
                 w[gl[i % len(gl)]["name"]].append(u["id"])
         return w
     eta = lambda x, g: _walk_way(m, _pos(by[x]), g, _stage_m(s, g["name"])) / sp(by[x])
-    gs, want = VAR.prune(tac, gs, redo, eta)   # VIL4d fix 09.12.: no group for a gap that arrives much later (switch there)
+    side_keep = (lambda g, gl: VF.VIL4D_SIDE_KEEP_ON and VF.big(len(foot)) and all(   # VIL4d fix 15.12.: a lone side stays
+        abs((bear(g) - bear(x) + 180.0) % 360.0 - 180.0) >= VIL4D_SIDE_DEG for x in gl if x is not g))
+    gs, want = VAR.prune(tac, gs, redo, eta, keep=side_keep)   # VIL4d fix 09.12.: no group for a gap that arrives much later (switch there)
     far = max([_d(_pos(by[x]), _add(g["pt"], g["out"], s["stage_m"][g["name"]])) / sp(by[x])
                for g in gs for x in want[g["name"]]] or [0.0])
     s["wait_s"] = min(VIL4D_WAIT_MAX_S, max(VIL1_STAGE_WAIT_S, far + 15.0))
@@ -1775,6 +1796,7 @@ def _attack(tac, st, s, m, foes, used, now):
         w, pl, mode, s.get("cpm", 0), s["men"][0], s["men"][1],
         "mass on %d gaps at once" % len(gs) if mode == "mass" else VA.mode_text(mode, gs[0]["name"])))   # VIL4d fix text
     cm = _contact()
+    _vsc().pin_tick(tac, st, foes)   # SCV1 fix 15.12.: the live pin clock runs every village tick
     by = {g["name"]: g for g in gs}
     if s["t0"] is None or VP.hold_go(tac, s, gs, want, now):   # VIL1 fix 09.12.: no go clock on the early march
         s["t0"] = now
@@ -1798,6 +1820,7 @@ def _attack(tac, st, s, m, foes, used, now):
     att, ww = VA.attrition(tac, st, s, m, foes, used, out, now, gs, want, mode)   # VIL4d fix: relief by turns
     walk = att | (_vwalk(tac, st, s, m, foes, used, out, now, ww, free) if s["go"] and w == SRC else set())   # SN fix 09.12.
     sp = VP.spots(tac, st, s, m, gs, want, walk)   # VIL4a fix 09.12.: own column points ({}: the shared ones)
+    rc = VR.ctx(tac, s, m, want, foes, now)   # VIL4g fix 15.12.: outside legs and passing held fights (None: switch off)
     for n, us in want.items():
         g = by[n]
         for i, u in enumerate(us):
@@ -1805,7 +1828,7 @@ def _attack(tac, st, s, m, foes, used, now):
             if uid in walk:
                 continue
             stage = _add(g["pt"], g["out"], _stage_m(s, n) + i * VIL1_STAGE_STEP_M)
-            e = _nearest(u, foes, within=cm * 1.4)
+            e = _nearest(u, VR.walk_foes(rc, u, n, g["pt"], foes), within=cm * 1.4)   # VIL4g fix 15.12.: a fight another group holds is passed
             if e is not None:
                 _group(tac, s, out, used, uid, "%s %s fight" % (n, uid), now,
                        task="attack", target=e["id"], on_target_lost="nearest")
@@ -1813,7 +1836,8 @@ def _attack(tac, st, s, m, foes, used, now):
             if not s["go"]:
                 _group(tac, s, out, used, uid, "%s %s stage" % (n, uid), now, task="move",
                        to=list(stage), face=list(g["pt"]), run=_d(_pos(u), stage) > 80.0 and not VAR.pace(
-                           s, uid, _d(_pos(u), stage), _vwalk_mps(tac, u), tmax), **_pt(uid, stage))   # VIL4d fix 09.12.
+                           s, uid, _d(_pos(u), stage), _vwalk_mps(tac, u), tmax), **_pt(uid, stage),
+                       **VR.wp(rc, u, n, stage, now))   # VIL4d fix 09.12.; VIL4g fix 15.12.: outside legs
                 continue
             ins = VIL4A_WP_ON and m.is_inside(*_pos(u))   # round 2 H4: inside the ring = through the gap
             if VIL4G_ON and not ins and not s["through"].get(uid) and _d(_pos(u), g["inner"]) <= VIL1_READY_M:
@@ -1826,6 +1850,7 @@ def _attack(tac, st, s, m, foes, used, now):
                 if VIL4A_WP_ON and _d(_pos(u), g["pt"]) <= VIL4A_WP_M:
                     nowp.add(uid)
                 wp = [] if VIL4A_WP_ON and uid in nowp else [list(g["pt"])]
+                wp = VR.through_wp(rc, u, n, stage, now, wp)   # VIL4g fix 15.12.: outside legs first
                 ip = sp.get(uid, g["inner"])   # VIL4a fix 09.12.
                 _group(tac, s, out, used, uid, "%s %s through" % (n, uid), now, task="move",
                        to=list(ip), waypoints=wp, face=list(m.plaza), run=True, **_pt(uid, ip))
@@ -1843,6 +1868,8 @@ def _attack(tac, st, s, m, foes, used, now):
     engaged = [e for e in foes if any(_d(_pos(e), _pos(u)) < cm * 1.4 for u in foot)]
     engaged = _vsc().rh_engaged(tac, st, engaged, foes)   # SCV1 fix 12.12.: a rider army's riders see every live enemy
     mi = ri = 0
+    rs = VRS.sides(tac, st, s, m, gs, engaged, [u for u in free if _role(tac, u) in RIDERS and _is_cav(tac, u)
+                                                and not _is_general(tac, u)], now)   # VIL4d fix 15.12.: riders on 2 sides
     GH.publish_gaps(tac, s, gs, want, now)   # GE4 fix 14.12.: the gap groups of this tick (homes of the generals)
     for u in [u for u in free if u["id"] not in used]:
         r = _role(tac, u)
@@ -1868,22 +1895,29 @@ def _attack(tac, st, s, m, foes, used, now):
             e = _nearest(u, engaged, within=300.0)
             if e is not None and not _vc().rider_go(tac, st, u, e, foes):   # VIL3: force check, else it lurks
                 e = None
-            if e is not None and w == SRC and _vsc().SCV1_VIL_ON and m.is_inside(*_pos(e)):
+            if e is not None and w == SRC and _vsc().SCV1_VIL_ON and m.is_inside(*_pos(e)) and not VRS.mouth(
+                    tac, st, s, e, gs, now):
                 e = None   # SCV1 fix 09.12.: a target inside the ring is reached by the street net once a gap is open
+            if e is not None and VRS.strike_no(tac, st, s, u["id"], e, now):
+                e = None   # VIL4d fix 15.12.: a spear unit only after the pin gate (live clock), else it waits at its lurk point
             if e is not None:
                 _group(tac, s, out, used, u["id"], "riders %s on %s" % (u["id"], e["id"]), now, task="attack",
                        target=e["id"], attack_from="rear", on_target_lost="halt", run=True)
+                VRS.strike_start(s, u["id"], e["id"], now)
+                VRS.offer_last(tac, st, out, u["id"], now)
             else:
-                g = VA.rider_gap(s, gs, others, main)   # VIL4d fix 14.12.: the weakest held gap of the plan first
+                g, gk = VA.rider_gap(s, gs, others, main), rs.get(u["id"])   # VIL4d fix 14.12.: the weakest held gap first
+                g = gk[0] if gk else g   # VIL4d fix 15.12.: its side's gap of the two
                 lurk = _add(g["pt"], g["out"], VIL1_LURK_M)
                 if VIL4G_FREE_ON:   # VIL4g: beside the stage column of its gap, free points
-                    lurk = _lurk(g, ri)
+                    lurk = _lurk(g, gk[1] if gk else ri)
                     ri += 1
                 kp = VA.knot(tac, st, s, m, foes, mode, u)   # VIL4d fix 09.12.: attrition: a street knot, no queue
                 lurk = kp or lurk
                 _group(tac, s, out, used, u["id"], "riders %s lurk" % u["id"], now, task="move", to=list(lurk),
                        face=list(g["pt"] if kp is None else m.plaza), run=_d(_pos(u), lurk) > 80.0,
-                       **(_pt(u["id"], lurk) if kp else _free_pt(u["id"], lurk)))
+                       **(_pt(u["id"], lurk) if kp else _free_pt(u["id"], lurk)), **VRS.legs(rc, u, g, lurk, now, kp))
+                VRS.offer_last(tac, st, out, u["id"], now)
         elif _role(tac, u) == "elephant" and VA.knot(tac, st, s, m, foes, mode, u):   # VIL4d fix 09.12. (EL2 strikes
             kp = VA.knot(tac, st, s, m, foes, mode, u)                             # run before VIL1)
             _group(tac, s, out, used, u["id"], "elephants %s wait" % u["id"], now, task="move", to=list(kp),
@@ -1907,6 +1941,7 @@ def groups(tac, st, foes, used):
             _vr().step(tac, st, s)   # VIL2i: undecided at the battle start: the pick once more on the final positions
             _vm().step(tac, st, s)   # VIL2f: clear house walks drop wrong layouts of a tie (switch in twai_vilmove)
             m = model(tac, st, s)
+            st["vil1_model"] = m   # HS1 fix 15.12.: the executor's side and rear points avoid houses (twai_hammerside)
             ghosts = not foes and VIL4C_ON and m is not None and bool(_his(st, tac))   # VIL4c: known, not seen
             if ghosts:
                 _say(tac, s, "vil4c", "VIL4c: no enemy in sight, VIL1 keeps its groups on his known units (last seen)")

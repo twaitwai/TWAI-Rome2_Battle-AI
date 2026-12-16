@@ -11,6 +11,7 @@
 Parts 3-4 need the maps (TWAI_GAME with twai\\data\\twai_karten) and twai_units.json.
 Run: PYTHONPATH=. python3 test_twai_z13z11.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CS1 bar 2.0; the live KU1 bars are tested in test_twai_ku1_live_1512
 import math
 import os
 import sys

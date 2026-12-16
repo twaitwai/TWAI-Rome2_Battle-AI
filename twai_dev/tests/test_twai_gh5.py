@@ -112,6 +112,7 @@ def steps(on, plan, phase=None, **kw):
 
 
 __import__("twai_cavsweep").CS1_ON = False   # the scenes test the hunt chain alone (CS1 would sweep with the riders)
+__import__("twai_gencover").CMD3G_ON = False   # CMD3 fix 15.12.: pinned off, the 3d control reproduces the old game bug (our general alone on E1.1); CMD3G sends A1.5 to cover him, which is the fix (tested in test_twai_cmd3_cover_1512)
 
 print("--- 1. switch, values")
 check("1a: GH5_ON on, GH5_JG1_LEASH on (owner 01.12.), GH5_FOOT_M 100 m, GH5_MATE_S 5 s", HC.GH5_ON is True

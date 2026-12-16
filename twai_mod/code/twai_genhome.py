@@ -77,6 +77,12 @@ def publish_gaps(tac, s, gs, want, now):
         _err(tac, m if isinstance(m, dict) else tac.__dict__.setdefault("ge4h", {"err": False}), ex)
 
 
+def published(tac):
+    """The gap groups VIL1 published last (publish_gaps): {"tick", "rows"} or None (VIL4d fix 15.12.: twai_vilfill.leads)."""
+    m = tac.__dict__.get("ge4h")
+    return m.get("pub") if isinstance(m, dict) else None
+
+
 def _field_cands(tac, st):
     """[(key, ids)] of the field: line 1, line 2, reserve; with only line 1 its lateral sectors (centre first)."""
     roles = {k: [u for u in tac.with_role(st, k) if not tac.is_general(u)] for k in ("line1", "line2", "reserve")}

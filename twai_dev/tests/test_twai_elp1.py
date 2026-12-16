@@ -4,6 +4,7 @@ point and hunted the free missile rider E1.5 in phase advance. Synthetic states 
 twai_units.json), always through Tactician.step (the hook reads the last tick's board, so every scene runs two or more
 ticks). Start: python twai_dev\\tests\\test_twai_elp1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix, pinned 15.12.): the scene has one cavalry hammer A1.5 and a missile rider on each wing (E1.5 left, E1.6 right) and no own rider on the left; the book's ride-over to the empty left wing (v 833 to 997, eta 40 s) outvalues CS1's even-fight hunt on E1.6 (v -0.00), so the asserted hammer hunt on E1.6 does not stay; the ELP1 elephant checks of this test are not touched by it
 import os
 
 import twai_cmdelpre as ELP

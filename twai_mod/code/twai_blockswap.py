@@ -211,7 +211,8 @@ def _adopt(tac, rec):
 def _apply(tac, st, groups, foes, pkw_mem, m):
     rec, now = m["swap"], _now(st)
     by = st.get("by_id") or {}
-    members = [by[x] for x in rec["order"] if x in by and tac.alive(by[x])]
+    VF = LK._mod("twai_vilfill")   # VIL4d fix 15.12.: a unit of the village or fort plan is no swap member
+    members = [by[x] for x in rec["order"] if x in by and tac.alive(by[x]) and not VF.plan_unit(groups, x)]
     if not members:
         return _end(tac, m, "ends: no block left")
     try:

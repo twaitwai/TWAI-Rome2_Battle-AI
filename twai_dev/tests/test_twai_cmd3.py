@@ -131,8 +131,14 @@ check("10 a mate in contact with the enemy answers", b["msgs"]["requests"][0]["a
 us = [U("A1.7", 0, 0, 180), U("E1.3", 0, 300, 300)]
 b = board(us)
 CB.update(t, st(107, us), b)
-check("11 contact gone: no request, solved line", not b["msgs"]["requests"] and
-      any(l == "CMD3: request A1.7 solved" for l in cmd3(t)), cmd3(t))
+check("11 contact gone: no request, held; no solved line yet (CMD3 fix 15.12.: the unit's state decides)",
+      not b["msgs"]["requests"] and len(b["msgs"]["held"]) == 1 and
+      not any("solved" in l for l in cmd3(t)), cmd3(t))
+for k in range(108, 135):
+    b = board(us)
+    CB.update(t, st(k, us), b)
+check("11b calm for CMD3_LOSS_S s with the attacker gone: the solved line", not b["msgs"]["held"] and
+      any(l.startswith("CMD3: request A1.7 solved") for l in cmd3(t)), cmd3(t))
 t = Tac()
 us = [U("A1.2", 0, 0, 200), U("E1.1", 10, 15, 200), U("E1.2", -10, 15, 200)]
 b = board(us)

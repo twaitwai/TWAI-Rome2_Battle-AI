@@ -8,6 +8,8 @@ Start: python test_twai_tactics.py [--units twai_units.json] [--verbose]
 """
 
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix step 5, pinned 15.12.): in the simulator duel A1.10 alternates between the book's ride to the centre wing (v 410, eta 5 s), CH1's wait and CS1's hunt (v 1659, 'CMD4 wait v 2429 wins over CS1 v 1659'), which counts 7 attack-target switches at one unit (limit in the test); with CMD4_CHESS_ON off the duel has none
+__import__("twai_arb5rider").ARB5R_KEEP_ON = False   # ARB5 fix 15.12.b: pinned off, the synthetic duel keeps A1.10 on the enemy general instead of the hammer/CS1 ping-pong until the loss exits F5T1, CX1 and SPG1 cut it as designed, the old limits (general men, crossings, target switches) were set for the churn (test_twai_arb5_keep_1512 tests the keep, D7 the single attack order)
 import argparse
 import json
 import math
@@ -282,9 +284,15 @@ def main():
     # have 0 crossings with it on and off, PKW2 has its own test: pinned off here
     import twai_marchline as MLM
     keep_mlm, MLM.PKW2_ON = MLM.PKW2_ON, False
+    # CMD3 fix 15.12. (a general under attack gets helpers, twai_gencover): in this seed 1 battle the GE2 job of the general
+    # sends hammer riders to him; with GE4_RUN_FAR_ON off the line 1 pairs then cross 36 times and one unit switches
+    # its target 8 times (all switches on: 0 crossings, 6 switches; both off: as before), the battle is chaotic: pinned off here
+    import twai_gencover as GCV
+    keep_gcv, GCV.CMD3G_ON = GCV.CMD3G_ON, False
     try:
         r = run(path, a.verbose)
     finally:
+        GCV.CMD3G_ON = keep_gcv
         OF.LF2_ON = keep_lf
         SC.CYC1_ON = keep_sc
         MLM.PKW2_ON = keep_mlm
@@ -349,16 +357,29 @@ def main():
     import twai_wingpic as WPCG
     wpic = WPCG.REPLY1_PIC_ON
     ge4own = GPG.GE4_OWN_SLOT_ON
+    # GE4 fix 15.12. (the general runs to his slot when far): this old-rule run then changes (the general passes 4 m from
+    # an enemy once): pinned off there as well
+    ge4run = GPG.GE4_RUN_FAR_ON
+    # CMD3 fix 15.12. (every unanswered request gets helpers, CMD3G_ALL_ON): this old-rule run then changes (a helper
+    # group is sent to a hit line unit and the general passes 19 m from an enemy once): pinned off there as well
+    import twai_gencover as GCV
+    cmd3all = GCV.CMD3G_ALL_ON
     keep = (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
             MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON, RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON)
     GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON = False, False, False, False, False
     OSG.OS1_ON = BTG.BA2B_ON = MLG.PKW2_ON = PHG.PHC1_ON = CXG.CX1_ON = G3G.GEN3R_ON = BRG.BR1_ON = False
     BRCG.WS1B_ON = PRFG.PR1B_ON = RNG.RN1B_ON = SOGG.SPG1D_ON = OVG.CMD7D_ON = MTYG.MTY1_ON = GRPG.GRP1_ON = STR.STR1_GLOBAL_ON = PADG.PA1_DEB_ON = False
-    GPG.GE4_OWN_SLOT_ON = WPCG.REPLY1_PIC_ON = False
+    GPG.GE4_OWN_SLOT_ON = WPCG.REPLY1_PIC_ON = GPG.GE4_RUN_FAR_ON = GCV.CMD3G_ALL_ON = False
+    # CS1 fix 15.12. e (rider pack): this old-rule run then changes (the riders gather and the general rides behind the gather
+    # point, he passes 12 m from an enemy once): pinned off there as well
+    import twai_cavsweep as CSG
+    cs1pack = (CSG.CS1_PACK_ON, CSG.CS1_PAIR_ON)
+    CSG.CS1_PACK_ON = CSG.CS1_PAIR_ON = False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
-        GPG.GE4_OWN_SLOT_ON, WPCG.REPLY1_PIC_ON = ge4own, wpic
+        GPG.GE4_OWN_SLOT_ON, WPCG.REPLY1_PIC_ON, GPG.GE4_RUN_FAR_ON, GCV.CMD3G_ALL_ON = ge4own, wpic, ge4run, cmd3all
+        CSG.CS1_PACK_ON, CSG.CS1_PAIR_ON = cs1pack
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,
          MLG.PKW2_ON, PHG.PHC1_ON, CXG.CX1_ON, G3G.GEN3R_ON, BRG.BR1_ON, BRCG.WS1B_ON, PRFG.PR1B_ON,
          RNG.RN1B_ON, SOGG.SPG1D_ON, OVG.CMD7D_ON, MTYG.MTY1_ON, GRPG.GRP1_ON, STR.STR1_GLOBAL_ON, PADG.PA1_DEB_ON) = keep

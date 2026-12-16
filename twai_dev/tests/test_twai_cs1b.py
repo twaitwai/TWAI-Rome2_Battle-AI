@@ -5,6 +5,7 @@ re-sent 3 s later (GL610), the sweep ended while E1.1 was only bound (GL1002-110
 Synthetic states: line at z 0, fwd +z, lat +x, the general's place (0, -70).
 Start: python twai_dev/tests/test_twai_cs1b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CS1 bar 2.0 / 2.5; the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_strength").STR1_MODEL_ON = False   # STR1b pin 09.12.: red since the fitted model (70cb6b7): CS1 sweep wait scene measured on cost
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12.: the same scene on cost
 import copy
@@ -110,6 +111,8 @@ MB = dict(LINE, **{"A1.4": (-120, 20), "A1.5": (120, 20), "E1.1": (90, -40)})
 MB2 = dict(MB, **{"E1.1": (100, 300)})
 OLD = (CS.CS1_ON, CS.CS1B_ON, CH.CH1_ON, CH.CH1B_ON, SR.SR1_ON)
 CS.CS1_ON = CS.CS1B_ON = CH.CH1_ON = CH.CH1B_ON = SR.SR1_ON = True
+CS.CS1_PACK_ON = CS.CS1_PAIR_ON = False   # scene reason (CS1 fix 15.12. e, pack): these scenes assert the single hunts of 3 or 4 shock riders at once (the matchup, hunt time and target keeping of CS1b); the pack gathers first and pairs the targets (test_twai_cs1_pack_1512)
+CS.CS1_SPREAD_ON = False   # scene reason (CS1 fix 15.12. wide approach): these scenes assert the single "CS1 hunt" groups of riders 60 to 300 m from his riders; the wide approach (test_twai_cs1_wide_1512) would give "CS1 wide" moves there
 
 print("--- 1. (a) mode B only while the general really rides (battle 2)")
 la = []
@@ -270,5 +273,6 @@ check("full Tactician.step in the battle 2 scene: no CS1 / SR1 error, no CS1 gro
       and not any(str(g.get("name")).startswith("CS1") for g in last), [x for x in ls if "CS1" in x][-3:])
 
 CS.CS1_ON, CS.CS1B_ON, CH.CH1_ON, CH.CH1B_ON, SR.SR1_ON = OLD
+CS.CS1_SPREAD_ON = True
 print("CS1b: %d checks, %d fails" % (count[0], len(fails)))
 raise SystemExit(len(fails))

@@ -246,8 +246,9 @@ _fc, BFG.FIELD_CHECK_ON = BFG.FIELD_CHECK_ON, False
 cs, lgs, pss = commander("easy", dict(FIELD, kind="siege"), "plans_siege")
 run(cs)
 BFG.FIELD_CHECK_ON = _fc
+# LR1 fix 15.12.: a siege event gets one "LR1 fix: siege ... has no local re-plan yet" log line (twai_localevent), no review
 check("siege at level easy: no local start plan, no local review", not records(pss)
-      and not any(x.startswith("LR1") for x in lgs) and "_lr1" not in cs.__dict__)
+      and not any(x.startswith("LR1") and not x.startswith("LR1 fix:") for x in lgs) and "_lr1" not in cs.__dict__)
 LR.LR1_ON = False
 co, lgo, po = commander("easy", name="plans_off")
 run(co)

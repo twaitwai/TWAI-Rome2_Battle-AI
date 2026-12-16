@@ -58,6 +58,7 @@ CH1_ON = True              # owner 22.11.: new switches on; False = the engine e
 CH1_ARMY_R = 1.3           # owner R1: all own riders this many times the free enemy riders: free to attack
 CH1_LOCAL_R = 1.5          # owner R1 / R2d: ... or locally at the clash this many times
 CH1_KEEP_R = 1.2           # owner design (FC_GO_R): a running go is kept while the ratio stays at least this
+KU_CH1_ON = True           # KU1 fix 15.12.: the army, local and keep bars and the two latches come from twai_judge (goal, kind); False = the constants
 CH1B_ON = True             # CH1b 22.11.: one army ratio per tick, hysteresis, javelin cap only with ammunition
 CH1_ARMY_OFF_R = 1.1       # CH1b: once free, the army goes back to hold only below this
 CH1_STATE_S = 20           # CH1b: an army state lasts at least this long (s)
@@ -179,8 +180,9 @@ def field(tac, st, deploy_ok=False):
 class Ctx:
     """Per call: own and enemy units, free enemy riders, the general's place, the line front, a ratio cache."""
 
-    def __init__(self, tac, st, mem=None):
+    def __init__(self, tac, st, mem=None, static=False):
         self.tac, self.st, self.now = tac, st, st.get("tick") or 0
+        self.static = static   # CS1 fix 15.12.: ratios without the TR1 ground factor and the own break discount
         self.mem = mem if mem is not None else {"u": {}}
         self.by = st.get("by_id") or {u["id"]: u for u in st.get("units") or ()}
         self.own = [u for u in tac.own(st)]
@@ -217,10 +219,11 @@ class Ctx:
         return max(0.0, _d(_p(u), c) - _contact()) / max(0.5, _speed(self.tac, u))
 
     def ratio(self, a, e):
-        k = (a["id"], e["id"])
+        k = (a["id"], e["id"], self.static)
         if k not in self.rc:
             try:
-                v = float(_mod("twai_gangpower").ratio(self.tac, a, e))
+                v = float(_mod("twai_gangpower").ratio(self.tac, a, e, static=True) if self.static
+                          else _mod("twai_gangpower").ratio(self.tac, a, e))
             except Exception:  # noqa
                 v = max(1, a.get("men") or 0) / float(max(1, e.get("men") or 0))
             self.rc[k] = max(1e-3, v) if v == v else 1.0
@@ -283,16 +286,17 @@ class Ctx:
             return s["raw"], s["free"]
         raw = self.army()
         old = s.get("free")
+        ar, _l, _k, off_r, state_s, _h = bars(self.tac)   # KU1 fix 15.12.: the constants or KU1's bars and latch
         if old is None:
-            free = raw >= CH1_ARMY_R
+            free = raw >= ar
         elif self.now < s.get("t0", self.now):
-            free = raw >= CH1_ARMY_R      # time went backwards: new battle
-        elif self.now - s.get("t0", self.now) < CH1_STATE_S:
+            free = raw >= ar      # time went backwards: new battle
+        elif self.now - s.get("t0", self.now) < state_s:
             free = old
         elif old:
-            free = raw >= CH1_ARMY_OFF_R
+            free = raw >= off_r
         else:
-            free = raw >= CH1_ARMY_R
+            free = raw >= ar
         if free != old or "t0" not in s:
             s["t0"] = self.now
             try:
@@ -305,7 +309,7 @@ class Ctx:
     def army_free(self, c=None):
         """True when the army ratio frees the riders (hysteresis with CH1b, else the plain 1.3 test)."""
         if not CH1B_ON:
-            return self.army(c) >= CH1_ARMY_R
+            return self.army(c) >= bars(self.tac)[0]
         return self.army_tick()[1]
 
     def local_es(self, c, t=None):
@@ -360,17 +364,30 @@ def _exception(ctx, u, g, t):
     return None
 
 
+def bars(tac, kind="rider_rider"):
+    """(army bar, local bar, keep bar, army off bar, army state s, hold s): the CH1 constants, or (KU1 fix 15.12., KU_CH1_ON,
+    twai_judge live) T of the goal and kind, T - KU1_HYST for the running go and the army state, the hold latch capped to
+    KU1_REJUDGE_S (the army state hold CH1_STATE_S stays: the judgment is made every tick, only the flip waits)."""
+    KU = _mod("twai_judge")
+    if not KU.is_live(KU_CH1_ON):
+        return CH1_ARMY_R, CH1_LOCAL_R, CH1_KEEP_R, CH1_ARMY_OFF_R, CH1_STATE_S, CH1_HOLD_S
+    T = KU.threshold(tac, kind)
+    return T, T, T - KU.KU1_HYST, T - KU.KU1_HYST, CH1_STATE_S, KU.latch_s(CH1_HOLD_S)   # the 20 s army state hold stays (owner: anti-oscillation)
+
+
 def judge(ctx, u, g, c, t, key):
     """(go, why, army ratio, local ratio). See the module text (R1, R2, hysteresis). KU1 (13.12.): shadow call
-    with the larger of army and local ratio; the exceptions (committed charge, R2) count as the same answer."""
+    with the larger of army and local ratio; the exceptions (committed charge, R2) count as the same answer. KU1 fix
+    15.12.: live, the bars are KU1's (bars) and the call counts the answer used beside the old start rule."""
     res = _judge(ctx, u, g, c, t, key)
     KU = _mod("twai_judge")
-    if KU.KU1_MODE == "shadow" and t is not None:
+    if KU.KU1_MODE in ("shadow", "live") and t is not None:
         go_, why = res[0], str(res[1])
         by_ratio = why == "not outnumbered" or why.startswith("local ")
-        KU.shadow(ctx.tac, ctx.st, "CH1", u, t, "rider_rider" if rider(ctx.tac, t) else KU.kind_of(
-            ctx.tac, ctx.st, u, t, False, ctx.own), max(res[2] or 0.0, res[3] or 0.0), go_, CH1_LOCAL_R,
-                  extra=lambda ok: ok or (go_ and not by_ratio))
+        old = (go_ and not by_ratio) or (res[2] or 0.0) >= CH1_ARMY_R or (res[3] or 0.0) >= CH1_LOCAL_R
+        KU.record(ctx.tac, ctx.st, "CH1", u, t, "rider_rider" if rider(ctx.tac, t) else KU.kind_of(
+            ctx.tac, ctx.st, u, t, False, ctx.own), max(res[2] or 0.0, res[3] or 0.0), go_, old if KU.is_live(KU_CH1_ON)
+            else go_, CH1_LOCAL_R, extra=lambda ok: ok or (go_ and not by_ratio), on=KU_CH1_ON)
     return res
 
 
@@ -379,7 +396,10 @@ def _judge(ctx, u, g, c, t, key):
     a = ctx.army_tick()[0] if CH1B_ON else ctx.army(c)
     l_ = ctx.local(u, c, t)
     keep = rec.get("st") == "go" and rec.get("key") == key
-    held = rec.get("st") == "hold" and ctx.now - rec.get("t0", ctx.now) < CH1_HOLD_S
+    KU = _mod("twai_judge")
+    _a, lbar, kbar, _o, _s, hold_s = bars(ctx.tac, "rider_rider" if t is None or rider(ctx.tac, t) else KU.kind_of(
+        ctx.tac, ctx.st, u, t, False, ctx.own))   # KU1 fix 15.12.: local, keep bars and the hold latch (the constants off)
+    held = rec.get("st") == "hold" and ctx.now - rec.get("t0", ctx.now) < hold_s
     free_a = ctx.army_free(c)
     RP, WP = _mod("twai_reply"), _mod("twai_wingpic")
     pic = WP.read(ctx.tac, ctx.st, u, t) if WP.on() and not _general(ctx.tac, u) else None   # REPLY1 fix 15.12.
@@ -398,7 +418,7 @@ def _judge(ctx, u, g, c, t, key):
                    "there (army state %s)" % (u["id"], a, "free" if free_a else "hold"), ctx.now)
         free_a = a >= wr and (free_a or key[0] == "h")   # the arc ("h"): by the wing alone
     lx = 0.0 if cov else l_   # REPLY1 fix: on a cover side the local clash ratio frees nobody
-    if free_a or lx >= CH1_LOCAL_R or (keep and max(a, lx) >= CH1_KEEP_R):
+    if free_a or lx >= lbar or (keep and max(a, lx) >= kbar):
         if not held:
             return True, "not outnumbered" if free_a else "local %s" % _r(l_), a, l_
     if keep and t is not None and _d(_p(u), _p(t)) <= CH1_COMMIT_M:
@@ -603,7 +623,8 @@ def _apply(tac, st, groups, ctx, m):
             continue
         seen.add(uid)
         rec = m["u"].setdefault(uid, {})
-        if exempt(tac, st, u, g, now) or _mod("twai_cmdcav").member(tac, uid, now):   # CMD4: the cavalry group leads it
+        if exempt(tac, st, u, g, now) or _mod("twai_cmdcav").member(tac, uid, now) \
+                or _mod("twai_cs1commit").holds(tac, uid, now):   # CMD4: the cavalry group leads it; CS1 fix: a committed rider
             rec.pop("st", None)
             continue
         new = _unit(ctx, u, g, rec)
@@ -654,8 +675,8 @@ def _unit(ctx, u, g, rec):
         return None
     cl = clash(ctx, u, g)
     if cl is None:
-        if rec.get("st") == "hold" and now - rec["t0"] < CH1_HOLD_S:
-            return _wait(ctx, u, g, rec, None, None, None)   # a hold lasts at least CH1_HOLD_S
+        if rec.get("st") == "hold" and now - rec["t0"] < bars(tac)[5]:
+            return _wait(ctx, u, g, rec, None, None, None)   # a hold lasts at least CH1_HOLD_S (KU1 live: KU1_REJUDGE_S)
         rec.pop("st", None)
         return None
     c, t, key = cl
@@ -772,10 +793,10 @@ def brief_lines(tac, st):
             return []
         ctx = Ctx(tac, st, tac.__dict__.get("_ch1"))
         if not ctx.free:
-            return ["CAVALRY BALANCE: no free enemy riders (CH1 holds the cavalry under %.1f)" % CH1_ARMY_R]
+            return ["CAVALRY BALANCE: no free enemy riders (CH1 holds the cavalry under %.1f)" % bars(tac)[0]]
         c = ctx.home or tuple(tac.anchor)
         return ["CAVALRY BALANCE: own riders %s of his (CH1 holds the cavalry under %.1f)" % (
-            _r(ctx.army_tick()[0] if CH1B_ON else ctx.army(c)), CH1_ARMY_R)]
+            _r(ctx.army_tick()[0] if CH1B_ON else ctx.army(c)), bars(tac)[0])]
     except Exception as e:  # noqa: BLE001
         LK.err(tac, "CH1", e)
         return []
@@ -786,6 +807,17 @@ def army_ratio(tac, st):
     per tick), INF without free enemy riders. Never raises (1.0 on an error). Used by CS1."""
     try:
         return Ctx(tac, st, tac.__dict__.get("_ch1")).army_tick()[0] if CH1B_ON else (lambda x: x.army(x.ref()))(Ctx(tac, st))
+    except Exception as e:  # noqa: BLE001
+        LK.err(tac, "CH1b", e)
+        return 1.0
+
+
+def army_ratio_static(tac, st, no_general=False):
+    """CS1 fix 15.12.: the standing army cavalry ratio (twai_gangpower.ratio static=True: no TR1 height or ground factor,
+    no own H1 break discount) for ENDING a running sweep. No CH1b state, no cache, no log. INF without free enemy
+    riders. Never raises (1.0 on an error)."""
+    try:
+        return Ctx(tac, st, tac.__dict__.get("_ch1"), static=True).army(None, no_general=no_general)
     except Exception as e:  # noqa: BLE001
         LK.err(tac, "CH1b", e)
         return 1.0

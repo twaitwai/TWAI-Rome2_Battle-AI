@@ -77,6 +77,11 @@ def _build(tac, st):
     for u in alive:
         if (not u.get("routing") and not tac.is_general(u) and CMD._formation(tac, u, T) == "cavalry"):
             riders[sec(u)].append(u)
+    for uid, to in _m("twai_cavjob").riding(tac, now).items():   # CMD4 fix 15.12.: a rider riding over counts where it rides to
+        mv = next((u for s in CMD.SECTORS for u in riders[s] if u["id"] == uid), None)
+        if mv is not None and to in riders and sec(mv) != to:
+            riders[sec(mv)].remove(mv)
+            riders[to].append(mv)
     his = [e for e in _m("twai_enemyview").known(tac, st) if e.get("kind") != "ship" and (e.get("men") or 0) > 0
            and not e.get("routing") and CMD._rider(tac, e, T)]
     free = {s: [] for s in CMD.SECTORS}
@@ -108,6 +113,8 @@ def _build(tac, st):
         r = RP.wing_ratio(tac, own, es)
         old = side_rec.get(s)
         new = advance(old, r, now, win_r, keep_r, hold_s)
+        if new["state"] == "cover" and _m("twai_cs1commit").wing_held(tac, now, [u["id"] for u in own]):
+            new = {"state": "free", "t0": now}   # CS1 fix 15.12.: a wing in a held rider melee is not "cover"
         if old is None or new["state"] != old["state"]:
             RP.say(tac, ("wing", s, new["state"], now), "wing %s %s own %s vs %s ratio %s" % (
                 s, new["state"], _fmt(u["id"] for u in own), _fmt(e["id"] for e in es),
@@ -133,6 +140,15 @@ def picture(tac, st):
         return pic
     except Exception:  # noqa
         return None
+
+
+def bound_for(tac, st, side):
+    """CMD4 fix 15.12.: ids of the own riders riding over to `side` (their ride-over offer won within 3 s): the picture counts
+    them at that side's wing. No picture or no ride: []."""
+    try:
+        return sorted(u for u, s in _m("twai_cavjob").riding(tac, (st or {}).get("tick")).items() if s == side)
+    except Exception:  # noqa
+        return []
 
 
 def side_of(tac, st, u):

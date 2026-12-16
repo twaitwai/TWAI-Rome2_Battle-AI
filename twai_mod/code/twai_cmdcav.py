@@ -80,6 +80,7 @@ CMD4B_ON = True            # CMD4b (owner 24.11.): the general stays in a group 
 CMD4_SOLO_R = 1.5          # owner 23.11.: the cavalry group without the general acts at this ratio
 CMD4_GEN_R = 1.5           # owner 15.12. (was 2.0, owner 23.11.): ... with the general taking part at this ratio
 CMD4_KEEP_D = 0.3          # guessed (orchestrator brief): a running group keeps on down to its threshold minus this
+KU_CMD4_ON = True          # KU1 fix 15.12.: the solo, general and keep bars come from twai_judge (goal, kind), keep = T - KU1_HYST; False = the constants
 CMD4_STATE_S = 5           # guessed: after a fall back the hold lasts at least this long (s)
 CMD4_FALL_S = 10           # guessed: a fall back lasts this long (s), then hold
 CMD4_SCREEN_M = 40.0       # guessed (brief: 30 to 50 m): screen point this far from the core towards the threat
@@ -173,6 +174,12 @@ def escort_free(tac, eid, now=None):
     return covers_general(tac, eid, now) or (_fresh(m, now) and m["state"] == "charge" and eid == m.get("tgt"))
 
 
+def _gen_bar(tac):
+    """The ratio a running gen group must keep to hold the general: CMD4_GEN_R, or (KU1 fix 15.12., KU_CMD4_ON, live)
+    the KU1 keep bar of the goal for the general riding with it."""
+    return __import__("twai_judge").bar(tac, "general", keep=True, old=CMD4_GEN_R, on=KU_CMD4_ON)
+
+
 def holds_general(tac, st, g, foes, now=None):
     """CMD4b (owner 24.11.): True when the screening or charging group of the last tick rides with the general g in
     mode gen at a ratio of CMD4_GEN_R or more, he is not routing, worn (twai_genescape.worn) or wavering, has no exit
@@ -185,7 +192,7 @@ def holds_general(tac, st, g, foes, now=None):
         m = tac.__dict__.get("_cmd4")
         now = st.get("tick") if now is None else now
         if not _fresh(m, now) or m["state"] not in ACTIVE or m.get("mode") != "gen" or m.get("gen") != g["id"] \
-                or (m.get("r") or 0.0) < CMD4_GEN_R or g.get("routing"):
+                or (m.get("r") or 0.0) < _gen_bar(tac) or g.get("routing"):
             return False
         GE = _mod("twai_genescape")
         lv = _level(tac, g["id"])
@@ -212,7 +219,7 @@ def hold_general(tac, st, g, foes):
     if m.get("said") != g["id"]:
         m["said"] = g["id"]
         tac.log("CMD4b: general %s stays in the cavalry group (ratio %s, needs %.1f): no escape, SU1 or GN1 job" % (
-            g["id"], _r(m.get("r")), CMD4_GEN_R))
+            g["id"], _r(m.get("r")), _gen_bar(tac)))
     p = _p(g)
     return {"name": "General", "units": [g["id"]], "task": "move", "to": [p[0], p[1]], "shape": "free",
             "positions": [{"unit": g["id"], "x": p[0], "z": p[1]}]}
@@ -333,6 +340,8 @@ def value(ctx, team, enemies):
 def _core(ctx, cand, m, prey):
     """The skirmisher the group forms round: the old core while it qualifies, else the one nearest to an enemy rider."""
     sk = [u for u, _g, _k in cand.values() if _skirm(ctx.tac, u)]
+    if not sk:   # CMD4 fix 15.12.: no skirmisher: the job book's pack (melee riders) forms the group
+        sk = _mod("twai_cavjob").pack_riders(ctx.tac, [u for u, _g, _k in cand.values()], ctx.st.get("tick"))
     if not sk or not prey:
         return None
     old = next((u for u in sk if u["id"] == m.get("core")), None)
@@ -472,6 +481,9 @@ def _orders(ctx, groups, m, team, cand, gu, gg, core, ens, tgt):
             new[u["id"]] = G4.slot_group(tac, st, u) if sp is None else \
                 _move(tac, u, sp, _p(threat), "screens %s" % threat["id"])
     _put(groups, new)
+    for uid, g in new.items():   # ARB5 fix 15.12.: a charge is a rider offer the resolver values
+        if g.get("task") == "attack":
+            _mod("twai_arb5rider").offer(tac, uid, "CMD4", g, "charge", g.get("target"), None)
 
 
 def _fall_orders(ctx, groups, m, cand, gu, gg, foes, now):
@@ -568,14 +580,29 @@ def apply(tac, st, groups, foes=None):
         _err(tac, m, e)
 
 
-def _ku1(ctx, core, x, near, r, go, thr):
+def _bar(ctx, core, x, near, gen, old, keep=False):
+    """The ratio bar of the group: CMD4_SOLO_R / CMD4_GEN_R (old; keep: minus CMD4_KEEP_D), or (KU1 fix 15.12., KU_CMD4_ON,
+    twai_judge live) T of the goal for the kind of the core against its target (the general riding with it: general),
+    keep: T - KU1_HYST."""
+    KU = __import__("twai_judge")
+    if not KU.is_live(KU_CMD4_ON):
+        return old - (CMD4_KEEP_D if keep else 0.0)
+    x = x or (near[0] if near else None)
+    kind = "general" if gen else KU.kind_of(ctx.tac, ctx.st, core, x, False, ctx.own) if x is not None else "rider_rider"
+    return KU.bar(ctx.tac, kind, keep=keep, old=old, on=KU_CMD4_ON)
+
+
+def _ku1(ctx, core, x, near, r, go, thr, old_go=None):
     """W2.1 KU1 shadow: the group core against the committed target (else the first rider in reach) with the group's
-    value r, its answer (act / keep) and its threshold. Changes nothing."""
+    value r, its answer (act / keep) and its threshold. Shadow: changes nothing. KU1 fix 15.12.: live, it counts the
+    answer used (the bars above) beside the old one (old_go: the constants' answer)."""
     try:
         KU = __import__("twai_judge")
         x = x or (near[0] if near else None)
-        if KU.KU1_MODE == "shadow" and core is not None and x is not None:
-            KU.shadow(ctx.tac, ctx.st, "CMD4", core, x, KU.kind_of(ctx.tac, ctx.st, core, x, False, ctx.own), r, go, thr)
+        if KU.KU1_MODE != "off" and core is not None and x is not None:
+            live = KU.is_live(KU_CMD4_ON)
+            KU.record(ctx.tac, ctx.st, "CMD4", core, x, KU.kind_of(ctx.tac, ctx.st, core, x, False, ctx.own), r, go,
+                      go if old_go is None or not live else old_go, thr, on=KU_CMD4_ON)
     except Exception as e:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(ctx.tac, "log", None), "KU1", e)
 
@@ -598,6 +625,9 @@ def _apply(tac, st, groups, foes, m, now):
     W = CH.CH1_WINDOW_S
     save = (((getattr(tac, "board", None) or {}).get("goal") or {}).get("army")) == "save the army"
     cand = candidates(ctx, groups, now)
+    CJ = _mod("twai_cavjob")   # CMD4 fix 15.12.: the job book offers rear and pack jobs (switch CJ.CMD4_JOB_ON)
+    if CJ.CMD4_JOB_ON:
+        CJ.step(ctx, cand, groups, now)
     gu, gg = general(ctx, groups, m, now)
     prey = [f for f in ctx.fight if CH.rider(tac, f) and CH._share_ok(tac, f)]   # free and bound enemy riders
     core = _core(ctx, cand, m, prey)
@@ -647,15 +677,17 @@ def _apply(tac, st, groups, foes, m, now):
         mode, team = None, team_s
         cm, cwhy = _commit(ctx, team_s, near, now)
         r = value(ctx, team_s, _plus(ens, cm))
-        if r >= CMD4_SOLO_R:
-            mode, need = "solo", "%s without the general, needs %.1f" % (_r(r), CMD4_SOLO_R)
+        solo_r = _bar(ctx, core, cm, near, False, CMD4_SOLO_R)   # KU1 fix 15.12.: KU1's bars (live), else the constants
+        if r >= solo_r:
+            mode, need = "solo", "%s without the general, needs %.1f" % (_r(r), solo_r)
         elif gen_in:
             cm, cwhy = _commit(ctx, with_g, near, now)
             r_s, r = r, value(ctx, with_g, _plus(ens, cm))
-            if r >= CMD4_GEN_R:
-                mode, team, need = "gen", with_g, "%s with the general, needs %.1f" % (_r(r), CMD4_GEN_R)
+            gen_r = _bar(ctx, core, cm, near, True, CMD4_GEN_R)
+            if r >= gen_r:
+                mode, team, need = "gen", with_g, "%s with the general, needs %.1f" % (_r(r), gen_r)
         _ku1(ctx, core, cm, near, r, mode is not None, CMD4_GEN_R if mode == "gen" or (mode is None and gen_in)
-             else CMD4_SOLO_R)   # W2.1: KU1 shadow, log only
+             else CMD4_SOLO_R, r >= CMD4_SOLO_R or (gen_in and r >= CMD4_GEN_R))   # W2.1 / KU1 fix: the answer used
         if mode is None:
             return
         if cm is None and EK.EK1_ON:   # GT2 EK1: no rider commits: an easy kill at a good ratio is charged
@@ -679,15 +711,18 @@ def _apply(tac, st, groups, foes, m, now):
         cm, cwhy = _commit(ctx, team, near, now)
         r = value(ctx, team + _mod("twai_huntchain").melee_mates(ctx, team, tgt or cm),   # GH5: own units in melee
                   _plus(ens, tgt, cm))                                                 # with the target count
-        keep = (CMD4_GEN_R if mode == "gen" else CMD4_SOLO_R) - CMD4_KEEP_D
+        keep = _bar(ctx, core, tgt or cm, near, mode == "gen", CMD4_GEN_R if mode == "gen" else CMD4_SOLO_R, True)
+        keep_old = (CMD4_GEN_R if mode == "gen" else CMD4_SOLO_R) - CMD4_KEEP_D   # KU1 fix 15.12.: the constants' bar
         if mode == "solo" and r < keep and gen_in:
             cm2, why2 = _commit(ctx, with_g, near, now)
             r2 = value(ctx, with_g, _plus(ens, tgt, cm2))
-            if r2 >= CMD4_GEN_R:
+            if r2 >= _bar(ctx, core, cm2, near, True, CMD4_GEN_R):
                 _gen_note(tac, m, gu["id"], True, "ratio %s with him, %s without" % (_r(r2), _r(r)), now)
-                mode, team, r, cm, cwhy, keep = "gen", with_g, r2, cm2, why2, CMD4_GEN_R - CMD4_KEEP_D
+                mode, team, r, cm, cwhy = "gen", with_g, r2, cm2, why2
+                keep = _bar(ctx, core, cm, near, True, CMD4_GEN_R, True)
+                keep_old = CMD4_GEN_R - CMD4_KEEP_D
         m["mode"], m["r"] = mode, r
-        _ku1(ctx, core, tgt or cm, near, r, not (save or r < keep), keep)   # W2.1: KU1 shadow, log only
+        _ku1(ctx, core, tgt or cm, near, r, not (save or r < keep), keep, not (save or r < keep_old))   # W2.1 / KU1 fix
         if save or r < keep:
             _set(tac, m, now, "fall", "cavalry group falls back (%s): %s" % (
                 "goal save the army" if save else "ratio %s under %.1f" % (_r(r), keep), _ids(team)))

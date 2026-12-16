@@ -65,7 +65,11 @@ import twai_spearring as SR   # SR1: riders keep away from enemy spears (SR.SR1_
 import twai_cavexit as CX   # CX1: the ride-ahead point out of his riders' and spears' reach (CX.CX1_ON)
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_genhome as GH   # GE4 fix 14.12.: the cover point of each general (his own line or gap group)
+import twai_cs1commit as CMT   # CS1 fix 15.12.: the rider melee commitment (CS1_COMMIT_ON)
+import twai_cswide as CSWD   # CS1 fix 15.12.: the wide approach, slots round his rider pack (CS1_SPREAD_ON)
 import twai_ridehold as CPP   # CPP1: CS1 proof for ARB7b, no ride ahead on an old spot, wing hysteresis, GEN3 guard
+import twai_cspack as CSPK   # CS1 fix 15.12. e: the rider pack (gather, charge, withdraw)
+import twai_cspair as CSPR   # CS1 fix 15.12. e: one opponent each at the first charge
 
 CS1_ON = True                # owner 22.11.: new switches on; False = the engine exactly as before
 CS1_SOLO_R = 2.0             # owner: superiority without the general: the riders ride alone, he covers
@@ -95,6 +99,29 @@ CS1B_PAIR_R = 1.5            # CS1b (b): two or more hunters together worth this
 CS1C_ON = True               # CS1c (owner 23.11., session 20261123_014110): general refused, bound riders; False = CS1b
 CS1E_ON = True               # CS1e (game test 20261123_151227): no take of a rider that covers a missile rider (MC1 cover)
 CS1D_ON = True               # CS1d (IV3 scene 1): no take from an emergency group (SU1 relief); False = CS1c
+CS1_COMMIT_ON = True         # CS1 fix 15.12. (game test 20261215_012707 B4): static end test, riders stay in a rider melee
+#                              together (twai_cs1commit); False = CS1 as before
+KU_CS1_ON = True             # KU1 fix 15.12.: the sweep bars (rider_rider, general with him), its off bar and its start latch come
+#                              from twai_judge (goal, kind) instead of CS1_SOLO_R / CS1_WITH_GEN_R; False = the constants
+CS1_WRAP_ON = True           # CS1 fix 15.12. (game test 20261215_193043): a joiner of a rider melee whose target is bound by own riders
+#                              rides round to its rear (attack_from rear, the foot way: flank_point, OS1, PA1); False = head-on
+CS1_BOUND_REAR_ON = True      # CS1 fix k (owner 16.12.): a rider (not his general) bound by own spears is hit from the rear by the sweep; False = head-on as before
+CS1_SPREAD_ON = True         # CS1 fix 15.12. (owner, game test 20261215_193043 19:38:52): the riders ride WIDE at his rider pack, each its own
+#                              slot (front line, with more riders than his also both flanks and the rear), then charge together
+#                              (twai_cswide); the CS1 offer carries the sweep ratio into the ARB5 value (pack); False = one clump
+CS1_SIEGE_WIDE_ON = True     # CS1 fix 15.12. (owner: "in cities also OUTSIDE the city"): in a siege (attack or defence) several riders with an attack
+#                              group on a pack on open ground outside the walls ride wide (siege_wide, hook in the two siege finishers
+#                              of Tactician); nothing inside the walls or on the street net; False = the siege orders exactly as before
+CS1_GEN_BLOW_ON = True       # CS1 fix 15.12. (same test): a held rider melee re-checks mode B (the general rides) with the KU1 general
+#                              bar, and in mode A the general covers behind the melee, not at his GE4 slot; False = as before
+CS1_GEN_LOG_S = 10           # the "ratios with general" log line under a held melee at most this often (s)
+CS1_GEN_BEHIND_M = 50.0      # chosen: the general covers this far behind the centre of the held melee (strike reach 80 m)
+CS1_GEN_SAFE_M = CS1_GEN_STRIKE_M   # chosen: ... never with a free enemy rider (in no melee with own riders) this close to that point
+CS1_PACK_ON = True           # CS1 fix 15.12. e (owner, game test 20261215_221429): the riders gather at one point out of his reach, count only who is
+#                              there (local ratio, KU1 bars), decide gather / charge / withdraw for the WHOLE pack, meet his charge
+#                              (twai_cspack); False = today's sweep (each rider alone, the army ratio decides)
+CS1_PAIR_ON = True           # CS1 fix 15.12. e: at the first charge every rider its own opponent, one line, at most one crossing, a spare
+#                              rider rides round (twai_cspair); False = nearest first as before
 PREFIX = "CS1 "
 CLAUDE = ("Claude:", "Plan:")
 GEN_KEEP = ("General", "Guard general", "Escape")
@@ -125,21 +152,30 @@ def _say(tac, m, uid, key, text):
     _ulog(tac, text)   # P2b T17 M1
 
 
-def want(r0, r1):
-    """Mode by the owner rule: "A" (without the general >= 2.0), "B" (with him >= 2.5) or None."""
-    if r0 >= CS1_SOLO_R:
+def bars(tac):
+    """(bar without the general, bar with him): CS1_SOLO_R, CS1_WITH_GEN_R, or (KU1 fix 15.12., KU_CS1_ON, twai_judge live)
+    T of the goal for a rider fight (rider_rider) and for the general riding with them (general)."""
+    KU = __import__("twai_judge")
+    return (KU.bar(tac, "rider_rider", old=CS1_SOLO_R, on=KU_CS1_ON), KU.bar(tac, "general", old=CS1_WITH_GEN_R, on=KU_CS1_ON))
+
+
+def want(r0, r1, a_r=None, b_r=None):
+    """Mode by the owner rule: "A" (without the general >= 2.0), "B" (with him >= 2.5) or None. The bars: CS1_SOLO_R,
+    CS1_WITH_GEN_R, or the KU1 bars (bars) given by the caller."""
+    if r0 >= (CS1_SOLO_R if a_r is None else a_r):
         return "A"
-    if r1 >= CS1_WITH_GEN_R:
+    if r1 >= (CS1_WITH_GEN_R if b_r is None else b_r):
         return "B"
     return None
 
 
 def _ku1(tac, st, ctx, mode, r0, r1):
     """W2.1 KU1 shadow: one representative pair (first own non-general rider, nearest free enemy rider) with the ratio
-    the sweep decided on (mode B: with the general, else without him) and its answer (sweep on). Changes nothing."""
+    the sweep decided on (mode B: with the general, else without him) and its answer (sweep on). Shadow: changes
+    nothing. KU1 fix 15.12.: live, it counts the answer the sweep used (bars) beside the old start rule."""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE != "shadow":
+        if KU.KU1_MODE == "off":
             return
         us = [u for u in ctx.own if CH.rider(tac, u) and not CH._general(tac, u)]
         if not us or not ctx.free:
@@ -147,8 +183,9 @@ def _ku1(tac, st, ctx, mode, r0, r1):
         u = us[0]
         e = min(ctx.free, key=lambda f: _d(_p(f), _p(u)))
         b = mode == "B"
-        KU.shadow(tac, st, "CS1", u, e, KU.kind_of(tac, st, u, e, False, ctx.own), r1 if b else r0, mode is not None,
-                  CS1_WITH_GEN_R if b else CS1_SOLO_R)
+        old = mode is not None if not KU.is_live(KU_CS1_ON) else want(r0, r1) is not None
+        KU.record(tac, st, "CS1", u, e, KU.kind_of(tac, st, u, e, False, ctx.own), r1 if b else r0, mode is not None, old,
+                  CS1_WITH_GEN_R if b else CS1_SOLO_R, on=KU_CS1_ON)
     except Exception as ex:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
 
@@ -158,41 +195,75 @@ def _txt(mode, r0, r1):
 
 
 # ---------------------------------------------------------------- the sweep state
-def _state(tac, st, m, now, free, left):
-    """Update m["mode"] with hysteresis. Returns (mode, r0, r1, started) where started is True on a change to on."""
+def _stat(m, mode, r0, r1, e0, e1):
+    """CS1 fix 15.12.: the ratios of this tick for the log lines (full, static, local rider melee ratio)."""
+    a = mode != "B"
+    loc = m.get("loc")
+    m["stat"] = "full %s, static %s, local %s" % (CH._r(r0 if a else r1), CH._r(e0 if a else e1),
+                                                  "none" if loc is None else CH._r(loc))
+
+
+def _state(tac, st, m, now, free, left, hold=False, blow=None, pack=False):
+    """Update m["mode"] with hysteresis. Returns (mode, r0, r1, started) where started is True on a change to on.
+    CS1 fix 15.12. (CS1_COMMIT_ON): a running sweep ends on the STATIC ratios (e0, e1: no ground or height factor, no
+    own break discount) and never while a rider melee is held (hold); the start keeps the full ratios.
+    CS1 fix 15.12. (CS1_GEN_BLOW_ON): under a held melee in mode A the ratio WITH the general is re-judged every
+    KU1_REJUDGE_S against the KU1 general bar; over it and blow() (the general may ride, GN2 and escort) true: mode B."""
     r0, r1 = CH.army_ratio_without_general(tac, st), CH.army_ratio(tac, st)
     mode, age = m["mode"], now - m["t0"]
+    KU = __import__("twai_judge")
+    live = KU.is_live(KU_CS1_ON)   # KU1 fix 15.12.: KU1's bars, off bar T - KU1_HYST, state lock CS1_MIN_S stays
+    a_r, b_r = bars(tac)
+    min_s = CS1_MIN_S   # the 15 s state lock stays (owner: anti-oscillation); the ratio is judged every tick, only the flip waits
     if mode is not None:
+        e0, e1 = r0, r1
+        if CS1_COMMIT_ON and left:
+            e0, e1 = CH.army_ratio_static(tac, st, True), CH.army_ratio_static(tac, st)
+            _stat(m, mode, r0, r1, e0, e1)
+        m["gr"] = (e0, e1, a_r, b_r)
         if not left:
             _off(tac, m, now, "no enemy riders left")
             return None, r0, r1, False
-        thr = CS1_SOLO_R if mode == "A" else CS1_WITH_GEN_R
-        v = r0 if mode == "A" else r1
+        thr = a_r if mode == "A" else b_r
+        v = e0 if mode == "A" else e1
         if v >= thr:
             m["under"] = None
         elif m["under"] is None:
             m["under"] = now
-        lost = v < CS1_OFF_F * thr or (m["under"] is not None and now - m["under"] >= CS1_UNDER_S)
-        if age < CS1_MIN_S:
+        lost = v < thr - KU.KU1_HYST if live else (
+            v < CS1_OFF_F * thr or (m["under"] is not None and now - m["under"] >= CS1_UNDER_S))
+        if CS1_GEN_BLOW_ON and hold and mode == "A" and blow is not None and e1 >= b_r \
+                and now - m.get("blow_t", -INF) >= __import__("twai_judge").KU1_REJUDGE_S:
+            m["blow_t"] = now   # the general's blow: judged once per KU1 re-judge, over the lock of the sweep state
+            if blow():
+                m["blow"] = True
+                tac.log("CS1: general blow: the held rider melee goes to mode B (with general %s over the KU1 general bar %s)"
+                        % (CH._r(e1), CH._r(b_r)))
+                return _on(m, now, "B", True), r0, r1, True
+        if age < min_s:
             return mode, r0, r1, False
-        if mode == "B" and r0 >= CS1_SOLO_R:
+        if mode == "B" and e0 >= a_r and not (hold and m.get("blow")):
             return _on(m, now, "A"), r0, r1, True
+        if lost and (hold or pack):
+            return mode, r0, r1, False   # CS1 fix: a held rider melee keeps the sweep (e: so does a latched pack charge)
         if lost:
-            w = want(r0, r1)
+            w = want(e0, e1, a_r, b_r)
             if w is not None and w != mode:
                 return _on(m, now, w), r0, r1, True
             _off(tac, m, now, "superiority lost: %s" % (
-                ("without general %s" % CH._r(r0)) if mode == "A" else ("with general %s" % CH._r(r1))))
+                ("without general %s" % CH._r(e0)) if mode == "A" else ("with general %s" % CH._r(e1))))
             return None, r0, r1, False
         return mode, r0, r1, False
-    w = want(r0, r1)
-    if w is not None and free and age >= CS1_MIN_S:
+    w = want(r0, r1, a_r, b_r)
+    if w is not None and free and age >= min_s:
+        if CS1_COMMIT_ON:
+            _stat(m, w, r0, r1, CH.army_ratio_static(tac, st, True), CH.army_ratio_static(tac, st))
         return _on(m, now, w), r0, r1, True
     return None, r0, r1, False
 
 
-def _on(m, now, mode):
-    m.update(mode=mode, t0=now, under=None, gen=None)
+def _on(m, now, mode, blow=False):
+    m.update(mode=mode, t0=now, under=None, gen=None, blow=blow, wide=None)
     m["u"] = {}
     return mode
 
@@ -201,9 +272,11 @@ def _off(tac, m, now, why):
     if m["mode"] is not None:
         try:
             tac.log("CS1: sweep off (%s)" % why)
+            if CS1_COMMIT_ON and m.get("stat"):
+                tac.log("CS1: ratios at the stop (%s)" % m["stat"])
         except Exception:  # noqa
             pass
-    m.update(mode=None, t0=now, under=None, gen=None)
+    m.update(mode=None, t0=now, under=None, gen=None, commit=None, loc=None, wide=None, pk=None, pair=None, pkids=None)
     m["u"] = {}
 
 
@@ -378,14 +451,16 @@ def apply(tac, st, groups, foes=None):
                 _off(tac, m, now, "no field battle step")
             m["tick"] = now
             return
-        _apply(tac, st, groups, m, now)
+        _apply(tac, st, groups, m, now, foes)
+        if CS1_SPREAD_ON:
+            _foot_wide(tac, st, groups, m, now)   # CS1 fix 15.12.: several riders on a foot or missile pack: wide, all sides
         CPP.cs1_wrote(tac, groups, now)   # CPP1: the units CS1 drives this tick (ARB7b proof)
         m["tick"] = now
     except Exception as e:  # noqa: BLE001
         LK.err(tac, "CS1", e)
 
 
-def _apply(tac, st, groups, m, now):
+def _apply(tac, st, groups, m, now, foes=None):
     ctx = CH.Ctx(tac, st)
     if CS2.CS2_ON:
         CS2.track(ctx, groups)   # CS2: who charges or touches soft foot (before the contact skips below)
@@ -405,10 +480,33 @@ def _apply(tac, st, groups, m, now):
     left = _b_left(tac, st, m, ens, left_ids, now) if CS1B_ON else bool(left_ids)
     if CS1B_ON:
         _b_brk(tac, m, now)
-    mode, r0, r1, started = _state(tac, st, m, now, bool(ctx.free), left)
+    cm = None
+    if CS1_COMMIT_ON and m["mode"] is not None:   # CS1 fix 15.12.: the rider melee commitment (twai_cs1commit)
+        try:
+            cm = CMT.plan(ctx, m, foes, CS1_PACK_ON and CSPK.live(m, now))
+            m["loc"] = cm["local"]
+        except Exception as e:  # noqa: BLE001   (an error: no commitment, the sweep goes on as before)
+            cm = None
+            LK.err(tac, "CS1", e)
+    held = bool(cm and cm["state"] == "hold")
+    mode, r0, r1, started = _state(tac, st, m, now, bool(ctx.free), left, held,
+                                   (lambda: _blow_ok(ctx, m, cm, groups)) if CS1_GEN_BLOW_ON else None,
+                                   CS1_PACK_ON and CSPK.live(m, now))
+    if CS1_COMMIT_ON:
+        try:
+            mode = _commit_end(tac, ctx, m, groups, now, cm, mode)   # the end of a commitment (sweep off, out rides)
+        except Exception as e:  # noqa: BLE001
+            LK.err(tac, "CS1", e)
     _ku1(tac, st, ctx, mode, r0, r1)   # W2.1: KU1 shadow, log only
     if mode is None:
         return
+    join = cm["join"] if held else {}
+    if CS1_GEN_BLOW_ON and held:
+        _gen_log(tac, m, mode, now)
+    wr = m.setdefault("wrap", {})
+    for k in [k for k in wr if k not in join]:
+        del wr[k]   # CS1 fix 15.12. (wrap): a wrap lasts as long as its join
+    cyc, joined, cycled = set(cm["cyc"]) if cm is not None else set(), [], []
     if CS1B_ON:
         ctx.cs1_cov = m.setdefault("cov", set())
     cand = ctx.free + bound   # CS1c (b): bound enemy riders are prey too (to help kill them)
@@ -418,6 +516,40 @@ def _apply(tac, st, groups, m, now):
         m["cov"] = set(covered)
     old = CPP.stale(tac, m, cand, left_ids, now)   # CPP1: no rider in sight, last seen spot too old (None: off)
     hunters, gen_txt, k = [], "", 0
+    wp = None
+    melee_now = held or bool(cm is not None and cm["engaged"])
+    pk = pa = None
+    if CS1_PACK_ON and (not melee_now or CSPK.live(m, now)):   # CS1 fix 15.12. e: ONE pack decision for the riders of open ground (a latched charge goes on)
+        try:
+            pk = _pack(ctx, m, groups, {} if CSPK.live(m, now) else join, mode, left_ids, now)   # a latched charge: its riders keep their pairs, the join of the melee leads only riders in their own clash
+        except Exception as e:  # noqa: BLE001
+            pk = None
+            LK.err(tac, "CS1", e)
+    plive = isinstance(m.get("pair"), dict) and now - m["pair"].get("t", -99) <= CSPR.PAIR_STALE_S   # a latched first charge still runs
+    if CS1_PAIR_ON and (pk is None or pk["dec"] == "charge") and (not melee_now or pk is not None or plive):
+        try:
+            pa = _pair(ctx, m, groups, {} if plive else join, prey, pk, now, plive)
+        except Exception as e:  # noqa: BLE001
+            pa = None
+            LK.err(tac, "CS1", e)
+    if pk is not None and pk["dec"] == "charge":
+        m["pkids"] = set(m.get("pkids") or ()) | set(pk["ids"])   # the riders of a pack charge: their first clash is theirs (_clash)
+    if pa is None:
+        m["pair"] = None
+        m["pkids"] = set()
+    if CS1_SPREAD_ON:
+        m["pack_r"] = r1 if mode == "B" else r0   # the sweep's own superiority ratio goes into the ARB5 value of its offers
+        try:
+            melee = melee_now or pk is not None   # a rider melee runs: the late riders wrap round (WRAP), no wide; e: with a pack the gather line is the formation (the wide slots opposed one rider of his alone, 8 round 1)
+            wp = None if melee else CSWD.plan(ctx, m, [u for u in ctx.riders if not CH._general(tac, u) and not u.get("routing")
+                                                       and CSWD.shock(tac, u) and u["id"] not in join
+                                                       and not CH._touch(u, ctx.fight)],
+                                              [e for e in prey if not CSWD.held(ctx, e)], now)   # bound targets: ride in at once
+            if wp is not None:
+                _say(tac, m, "_wide", (tuple(sorted(wp["side"].items())),), "CS1: " + CSWD.text(wp))
+        except Exception as e:  # noqa: BLE001
+            wp = None
+            LK.err(tac, "CS1", e)
     pend, rides = [], None     # CS1b (b): hunts wait for the matchup check; (a): the general rides in mode B
     order = ctx.own
     if CS1B_ON and mode == "B":
@@ -428,16 +560,34 @@ def _apply(tac, st, groups, m, now):
         uid = u["id"]
         gen = CH._general(tac, u)
         if rides is False and not gen:
-            if not (CS1C_ON and r0 >= CS1_SOLO_R):
-                break   # CS1b (a): mode B only while the general really rides
+            if not (pk is not None and uid in pk["ids"]) and not (CS1C_ON and r0 >= bars(tac)[0]) \
+                    and not (CS1_GEN_BLOW_ON and held):
+                break   # CS1b (a): mode B only while the general really rides (CS1 fix: a held melee goes on without him)
             rides = "solo"   # CS1c (a): the general does not ride, without him 2.0 holds: the riders hunt alone
         g = next((x for x in groups if uid in (x.get("units") or ())), None) or {}
         at = next((i for i, x in enumerate(groups) if x is g), None)
-        if gen and mode == "A":
+        if pk is not None and not gen and uid in pk["ids"]:   # CS1 fix 15.12. e: a pack member has the pack's order every tick
+            new = _pk_order(tac, st, ctx, m, u, pk, pa, prey)
+            if new is not None:
+                hunters.append(uid)
+                LK.put(groups, uid, new, at)
+                LK.note(tac, uid, "CS1: %s" % new["name"][len(PREFIX):])
+            continue
+        if gen and (mode == "A" or (pk is not None and pk["dec"] != "charge")):
             gen_txt = "; general %s covers" % uid
-            new = _cover(ctx, m, u, g)
+            new = _cover(ctx, m, u, g, cm)
+            if pk is not None:   # e: the general goes behind the gather point (GN2 radius), not to his slot
+                new = _pk_gen(ctx, m, u, new, pk)
+                rides = "solo" if rides is False else rides
         else:
-            if _claude(g) or CH._touch(u, ctx.fight):
+            if _claude(g):
+                continue
+            if CH._touch(u, ctx.fight):
+                new = _clash(tac, st, ctx, u, pa, m) if not gen else None   # e: a paired rider in its first clash fights on (no DD1 delay, no wait)
+                if new is not None:
+                    hunters.append(uid)
+                    LK.put(groups, uid, new, at)
+                    LK.note(tac, uid, "CS1: %s" % new["name"][len(PREFIX):])
                 continue
             if not gen and g and CH.exempt(tac, st, u, g, now) and not str(g.get("name") or "").startswith(PREFIX):
                 continue
@@ -447,8 +597,8 @@ def _apply(tac, st, groups, m, now):
                 continue
             if not gen and CMDH.refuse(tac, st, u, "CS1"):   # CMD5a: the loan book
                 continue
-            if not gen and _mod("twai_wingpic").cover(tac, st, u):   # REPLY1 fix 15.12.: a rider of a "cover" wing
-                continue   # (outnumbered there) is no hunter
+            if not gen and uid not in join and _mod("twai_wingpic").cover(tac, st, u):   # REPLY1 fix 15.12.: a rider of
+                continue   # a "cover" wing (outnumbered there) is no hunter (CS1 fix: a joiner of a held melee is one)
             ok, why = SR.hunter_ok(tac, st, u, now)   # SR1: wavering, under half its men, no ammunition, recovers
             if not ok:
                 gen_txt = ("; general %s stays (%s)" % (uid, why)) if gen else gen_txt
@@ -457,7 +607,35 @@ def _apply(tac, st, groups, m, now):
             if CS1B_ON and now - m.setdefault("brk", {}).get(uid, -INF) <= CS1B_BRK_S:
                 _say(tac, m, uid, ("brk",), "CS1b: %s skipped (CH1 broke it off within %d s)" % (uid, CS1B_BRK_S))
                 continue
+            if uid in join and ctx.by.get(join[uid]) is not None and not ctx.by[join[uid]].get("routing"):
+                e = ctx.by[join[uid]]   # CS1 fix 15.12.: joins the rider melee, charges in (the cycle: a keep range hunt)
+                if pa is not None and uid in (m.get("pkids") or ()) and pa["assign"].get(uid) in _lane(ctx, u, prey):
+                    e = ctx.by[pa["assign"][uid]]   # e: a paired rider joins on its own opponent
+                if CS1_WRAP_ON and uid not in cyc:
+                    e = _wrap_target(m, uid, e, cm, ctx)   # a wrap keeps its target (no flip, the "around" leg is finished)
+                new = _hunt(tac, st, u, e)
+                if uid not in cyc:
+                    new.pop("keep_range_m", None)
+                    if CS1_WRAP_ON:
+                        _wrap(tac, m, u, e, new, cm)
+                (cycled if uid in cyc else joined).append(uid)
+                _say_hunt(tac, m, u, e, new)
+                hunters.append(uid)
+                LK.put(groups, uid, new, at)
+                LK.note(tac, uid, "CS1: %s" % new["name"][len(PREFIX):])
+                continue
+            if wp is not None and uid in wp["slot"] and not gen:   # CS1 fix 15.12.: wide approach, each rider its own slot
+                to = wp["way"][uid]
+                new = _move(PREFIX + "wide " + uid, u, to, wp["centre"])
+                new["run"] = True
+                _wide_offer(tac, m, u, new, wp)
+                hunters.append(uid)
+                LK.put(groups, uid, new, at)
+                LK.note(tac, uid, "CS1: wide %s" % wp["side"][uid])
+                continue
             e = _target(ctx, m, u, _prey_for(ctx, m, u, prey))
+            if pa is not None and uid in pa["assign"] and not gen and pa["assign"][uid] in _lane(ctx, u, prey):
+                e = ctx.by[pa["assign"][uid]]   # CS1 fix 15.12. e: the latched pair
             if gen:
                 pt = _p(e) if e is not None else ahead_point(ctx, m, u, left_ids, k)[0]
                 ok, why = _gen_may_ride(ctx, m, u, g, pt, e["id"] if e is not None else None)
@@ -466,8 +644,10 @@ def _apply(tac, st, groups, m, now):
                         m["gen"] = None
                     gen_txt = "; general %s stays (%s)" % (uid, why)
                     _say(tac, m, uid, ("stay", why), "CS1: general %s does not ride (%s)" % (uid, why))
-                    if CS1C_ON and r0 >= CS1_SOLO_R:   # CS1c (a): without him 2.0 holds: he covers, the others hunt
-                        gen_txt, new = "; general %s covers (%s)" % (uid, why), _cover(ctx, m, u, g)
+                    if m.get("blow"):
+                        m["blow"] = False   # CS1 fix 15.12.: the blow ride was refused: back to the cover (mode A at the next re-judge)
+                    if CS1C_ON and r0 >= bars(tac)[0] or CS1_GEN_BLOW_ON and held:   # CS1c (a): without him the bar holds
+                        gen_txt, new = "; general %s covers (%s)" % (uid, why), _cover(ctx, m, u, g, cm)
                         _say(tac, m, "_c", ("solo", why), "CS1c: general %s refused (%s): without him %s, the riders "
                                                           "hunt, he covers" % (uid, why, CH._r(r0)))
                         if new is not None:
@@ -478,6 +658,8 @@ def _apply(tac, st, groups, m, now):
                 rides = True if rides is False else rides
             if e is not None:
                 new = _hunt(tac, st, u, e)
+                _spare_round(u, e, new, pa)
+                _bound_rear(ctx, m, u, e, new)   # CS1 fix k: a rider of his bound by own foot is taken from the rear
                 if CS1B_ON:
                     pend.append((u, g, e, new))
                     continue
@@ -518,9 +700,278 @@ def _apply(tac, st, groups, m, now):
         _say_hunt(tac, m, u, e, new)
         LK.put(groups, u["id"], new, next((i for i, x in enumerate(groups) if x is g), None))
         LK.note(tac, u["id"], "CS1: %s" % new["name"][len(PREFIX):])
+    if cm is not None:
+        try:
+            _commit_log(tac, m, cm, joined, cycled, now)
+        except Exception as e:  # noqa: BLE001
+            LK.err(tac, "CS1", e)
     if started:
         tac.log("CS1: sweep on (%s): %s hunt%s" % (_txt(mode, r0, r1), ", ".join(sorted(hunters)) or "no rider",
                                                      gen_txt))
+        if CS1_COMMIT_ON and m.get("stat"):
+            tac.log("CS1: ratios at the start (%s)" % m["stat"])
+
+
+# ---------------------------------------------------------------- CS1 fix 15.12. e: the pack and the pairs
+def _pack(ctx, m, groups, join, mode, left_ids, now):
+    """The pack decision of this tick (twai_cspack.plan) for the riders of open ground, or None (the old sweep rules)."""
+    tac = ctx.tac
+    ham = []
+    us = CSPK.members(ctx, groups, join, now, SR.hunter_ok, ham)
+    gens = [g for g in ctx.own if mode == "B" and CH._general(tac, g) and CH.rider(tac, g) and not g.get("routing")]
+    ph = m.get("pkham") if isinstance(m.get("pk"), dict) else None   # riders taken off the hammer stay while the pack lives (no flip)
+    us += [h for h in ham if ph and h["id"] in ph]
+    new = CSPK.needed(ctx, us, gens, [h for h in ham if not ph or h["id"] not in ph], bars(tac)[1 if mode == "B" else 0])
+    for h in new:   # owner 16.12.: beating his riders goes before hammering
+        tac.log("CS1: %s leaves the hammer, the pack needs it against his riders" % h["id"])
+    us += new
+    m["pkham"] = set(ph or ()) | {h["id"] for h in new}
+    if len(us) < CSPK.PK_MIN_RIDERS:
+        m["pk"] = None
+        return None
+    c = _centre(ctx)
+    home = (c[0] - ctx.fwd[0] * CH.CH1_WAIT_M, c[1] - ctx.fwd[1] * CH.CH1_WAIT_M)
+    bar = bars(tac)[1 if mode == "B" else 0]
+    pk = CSPK.plan(ctx, m, us, gens, bar, home, c if _foot_own(ctx) else None,
+                   lambda: ahead_point(ctx, m, us[0], left_ids)[0], now)
+    if pk is not None:
+        if pk.get("say"):
+            tac.log("CS1: " + pk["say"])
+        r = pk["r"]
+        m["pack_r"] = pk["bar"] if r == INF else max(r, pk["bar"])   # the ARB5 value of a pack job: the bar it had to pass
+    return pk
+
+
+def _pair(ctx, m, groups, join, prey, pk, now, plive=False):
+    """The latched pairs of the first charge (twai_cspair): own riders of the pack (or of the sweep) against his riders."""
+    tac = ctx.tac
+    first = None
+    if pk is not None:
+        own = [u for u in ctx.own if u["id"] in pk["team"] and u["id"] in pk["ids"]]
+        his = list(prey)
+        first = [e for e in prey if e["id"] in pk["es"]] or None
+    else:
+        own = CSPK.members(ctx, groups, join, now, SR.hunter_ok)
+        his = list(prey)
+    if len(own) < (1 if plive else 2) or not his:
+        return None
+    a, spare, fresh, info = CSPR.latch(m, now, own, his, lambda u, e: _loses(tac, u, e), first, {u["id"] for u in ctx.own})
+    if fresh:
+        tac.log("CS1: " + CSPR.text(a, spare, info))
+    return {"assign": a, "spare": spare}
+
+
+def _clash(tac, st, ctx, u, pa, m):
+    """A paired rider in contact: an attack on its own opponent when it touches it, else on the nearest enemy it touches (it
+    never gets a delay or wait move through its first clash). None for riders without a pair or not of a pack charge."""
+    if pa is None or u["id"] not in pa["assign"] or u["id"] not in (m.get("pkids") or ()):
+        return None
+    touched = [e for e in CH._touch(u, ctx.fight) if not e.get("routing")]
+    if not touched:
+        return None
+    e = next((x for x in touched if x["id"] == pa["assign"][u["id"]]), None) or min(
+        touched, key=lambda x: (not CH.rider(tac, x), _d(_p(u), _p(x)), x["id"]))
+    new = _hunt(tac, st, u, e)
+    if not _skirm(tac, u):
+        new.pop("keep_range_m", None)
+    return new
+
+
+def _spare_round(u, e, new, pa):
+    """A spare rider (more own than his) rides round to the rear of its target (the CS1 wrap way)."""
+    if pa is not None and u["id"] in pa["spare"] and _d(_p(u), _p(e)) > _mod("twai_exec").FLANK_CONTACT:
+        new["attack_from"] = "rear"
+
+
+def _pk_gen(ctx, m, u, new, pk):
+    """The covering general rides behind the gather point (inside his GN2 radius: pk gen_pt), else his cover stays."""
+    if new is None or new.get("task") != "move" or pk.get("gen_pt") is None or CH._touch(u, ctx.fight):
+        return new
+    pt = pk["gen_pt"]
+    return _move(PREFIX + "cover " + u["id"], u, pt, (pt[0] - pk["f"][0] * 100.0, pt[1] - pk["f"][1] * 100.0))
+
+
+def _pk_order(tac, st, ctx, m, u, pk, pa, prey):
+    """The group of pack member u this tick: gather and withdraw are a slot in the line at G (facing him); charge is an attack
+    on its paired target (a late rider: the nearest). No wide approach: the gather line is the formation."""
+    uid, dec = u["id"], pk["dec"]
+    pr = m.get("pack_r")
+    if dec == "charge":
+        e = ctx.by.get((pa or {"assign": {}})["assign"].get(uid) or "")
+        new = _round(tac, m, ctx, u, e) if e is not None and not e.get("routing") else None
+        if new is not None:   # owner 16.12.: round the spears on the way, the opponent stays
+            _mod("twai_arb5rider").offer(tac, uid, "CS1", new, "wide", e["id"], None, (), None, None, pr)
+            return new
+        if e is None or e.get("routing") or e["id"] not in _lane(ctx, u, prey):
+            e = _target(ctx, m, u, _prey_for(ctx, m, u, prey))
+        if e is not None:
+            new = _hunt(tac, st, u, e)
+            new.pop("keep_range_m", None)
+            _spare_round(u, e, new, pa)
+            _mod("twai_arb5rider").offer(tac, uid, "CS1", new, "hunt", e["id"], None, (), None, None, pr)
+            _say(tac, m, uid, ("hunt", e["id"], "pack"), "CS1: %s charges %s (%d m, pack)%s" % (
+                uid, e["id"], round(_d(_p(u), _p(e))), ", rides round" if new.get("attack_from") == "rear" else ""))
+            return new
+    to = pk["slot"].get(uid) or pk["g"]
+    m["u"][uid] = ("pack", dec)   # CMD8 / CPP1 key of a rider the sweep drives
+    new = _move(PREFIX + "pack " + ("gather" if dec != "withdraw" else "withdraw") + " " + uid, u, to,
+                (to[0] + pk["face"][0] - pk["g"][0], to[1] + pk["face"][1] - pk["g"][1]))
+    if dec == "withdraw":
+        new["run"] = True
+    _mod("twai_arb5rider").offer(tac, uid, "CS1", new, "wide", pk["tid"], None, (), None, None, pr)
+    return new
+
+
+def _bound_rear(ctx, m, u, e, new):
+    """CS1 fix k (owner 16.12., his riders bound by our spears): a free rider of the sweep that hunts an enemy rider already
+    bound in melee with own foot rides round to its rear (attack_from "rear", the _wrap way), sticky per target
+    (m["fwrap"]) so the executor's phase memory is not reset every tick. Writes into new."""
+    fw, uid = m.setdefault("fwrap", {}), u["id"]
+    held = CS1_BOUND_REAR_ON and not ctx.tac.is_general(e) and any(LK.spear_type(ctx.tac, o) and not LK.is_pike(ctx.tac, o) for o in CH._touch(e, ctx.own_nc))
+    if not held or new.get("attack_from"):
+        if not held:
+            fw.pop(uid, None)
+        return
+    if fw.get(uid) == e["id"] or _d(_p(u), _p(e)) > _mod("twai_exec").FLANK_CONTACT:
+        fw[uid] = e["id"]
+        new["attack_from"] = "rear"
+        _say(ctx.tac, m, uid, ("brear", e["id"]), "CS1: %s rides round to the rear of %s (bound by own spears)" % (uid, e["id"]))
+
+
+def _wrap_target(m, uid, e, cm, ctx):
+    """CS1 fix 15.12. (wrap): a joiner that already wraps round keeps its enemy rider while he stays in the melee."""
+    k = (m.get("wrap") or {}).get(uid)
+    if k is None or k[0] == e["id"]:
+        return e
+    t = ctx.by.get(k[0])
+    inside = {x["id"] for cl in cm["clusters"] for x in cl["enemy"]}
+    return t if t is not None and not t.get("routing") and (t.get("men") or 0) > 0 and k[0] in inside else e
+
+
+def _wrap(tac, m, u, e, new, cm):
+    """CS1 fix 15.12. (wrap, game test 20261215_193043): a joiner whose enemy rider is already bound by own riders
+    (twai_cs1commit res["wrap"]) and who is farther than the executor's FLANK_CONTACT gets attack_from "rear": the foot
+    way (flank_point, OS1 side free of own units, PA1 path round own blocks, HS1 house point). Sticky per target
+    (m["wrap"]): the executor's phase memory is reset by every change of attack_from. Writes into new."""
+    uid, wr = u["id"], m.setdefault("wrap", {})
+    old = wr.get(uid)
+    if old is not None and old[0] == e["id"]:
+        new["attack_from"] = "rear"
+        return
+    by = cm["wrap"].get(uid) if cm is not None else None
+    if by is None or _d(_p(u), _p(e)) <= _mod("twai_exec").FLANK_CONTACT:
+        wr.pop(uid, None)
+        return
+    wr[uid] = (e["id"], tuple(by))
+    new["attack_from"] = "rear"
+    _say(tac, m, uid, ("wrap", e["id"]), "CS1: %s wraps round to the rear of %s (bound by %s)" % (
+        uid, e["id"], ", ".join(by) or "his mates"))
+
+
+def _blow_ok(ctx, m, cm, groups):
+    """CS1 fix 15.12. (general blow): True when a general of ours may ride into the held melee (GN2 limits, escort, his
+    general's threat: _gen_may_ride) against the enemy rider of the melee nearest to him. Never raises."""
+    try:
+        tac = ctx.tac
+        GN = _mod("twai_genradius")
+        for u in ctx.own:
+            if not CH._general(tac, u) or not CH.rider(tac, u) or u.get("routing"):
+                continue
+            es = [x for cl in cm["clusters"] for x in cl["enemy"] if not x.get("routing")]
+            if not es:
+                return False
+            h = GN.home(tac, ctx.st, u)
+            if GN.GN2_ON and h is not None and _d(h, _p(u)) > GN.GN2_RADIUS_M + GN.GN2_SLACK_M:
+                _say(tac, m, "_blow" + u["id"], ("far",), "CS1: general %s cannot strike the held melee (he stands far from "
+                                                       "his place, GN2 would end the ride at once)" % u["id"])
+                continue   # GN2 end_why measures him from his place: a start from there ends in the same tick
+            e = min(es, key=lambda x: (_d(_p(x), _p(u)), x["id"]))
+            g = next((x for x in groups if u["id"] in (x.get("units") or ())), None) or {}
+            ok, why = _gen_may_ride(ctx, m, u, g, _p(e), e["id"])
+            if ok:
+                return True
+            _say(tac, m, "_blow" + u["id"], ("why", why), "CS1: general %s cannot strike the held melee (%s)" % (u["id"], why))
+        return False
+    except Exception as ex:  # noqa: BLE001
+        LK.err(ctx.tac, "CS1", ex)
+        return False
+
+
+def _gen_log(tac, m, mode, now):
+    """CS1 fix 15.12.: under a held rider melee the ratio with the general against the KU1 general bar, every CS1_GEN_LOG_S."""
+    gr = m.get("gr")
+    if gr is None or now - m.get("glog", -INF) < CS1_GEN_LOG_S:
+        return
+    m["glog"] = now
+    tac.log("CS1: ratios with general %s (T general %s), without general %s (T riders %s), mode %s, melee held" % (
+        CH._r(gr[1]), CH._r(gr[3]), CH._r(gr[0]), CH._r(gr[2]), mode))
+
+
+def _behind_melee(ctx, u, cm):
+    """CS1 fix 15.12. (general blow): the cover point of a general behind the nearest held melee, CS1_GEN_BEHIND_M on the
+    own side of its centre (inside his strike reach CS1_GEN_STRIKE_M of its enemy riders), or None when a free enemy rider
+    (no melee with own riders) is within CS1_GEN_SAFE_M of the point."""
+    cls = [cl for cl in cm["clusters"] if cl.get("centre") is not None]
+    if not cls:
+        return None
+    cl = min(cls, key=lambda c: _d(_p(u), c["centre"]))
+    c = cl["centre"]
+    es = cl["enemy"] or []
+    back = (-ctx.fwd[0], -ctx.fwd[1])
+    if es:
+        ec = (sum(float(x["x"]) for x in es) / len(es), sum(float(x["z"]) for x in es) / len(es))
+        dx, dz = c[0] - ec[0], c[1] - ec[1]
+        n = (dx * dx + dz * dz) ** 0.5
+        if n > 1.0:
+            back = (dx / n, dz / n)
+    pt = (c[0] + back[0] * CS1_GEN_BEHIND_M, c[1] + back[1] * CS1_GEN_BEHIND_M)
+    for f in ctx.free:
+        if not CH._touch(f, ctx.own) and _d(_p(f), pt) <= CS1_GEN_SAFE_M:
+            return None
+    return pt
+
+
+def _commit_log(tac, m, cm, joined, cycled, now):
+    """CS1 fix 15.12.: the committed ids of this tick (CH1 and the wing picture read them) and one log line on a change."""
+    held = cm["state"] == "hold"
+    eng = list(cm["engaged"])
+    m["commit"] = {"tick": now, "ids": set(eng) | set(joined) | set(cycled)} if held else None
+    key = (cm["state"], tuple(eng), tuple(sorted(joined)), tuple(sorted(cycled)))
+    if m.get("cmkey") == key or cm["state"] == "none" and m.get("cmkey") is None:
+        return
+    m["cmkey"] = key
+    _say(tac, m, "_cm", key, "CS1: commit %s (%s)%s: engaged %s; joining %s; cycling %s" % (
+        cm["state"], m.get("stat") or "no ratio", ("; " + cm["why"]) if cm["why"] else "", ", ".join(eng) or "none",
+        ", ".join(sorted(joined)) or "none", ", ".join(sorted(cycled)) or "none"))
+
+
+def _commit_end(tac, ctx, m, groups, now, cm, mode):
+    """CS1 fix 15.12.: a commitment that ends ends for all together: the sweep goes off ("CS1 out <id>" rides for the
+    engaged and the free mates of the melee, CMT.CM_OUT_S) and the out rides in progress go on. Returns the mode."""
+    o = CMT._mem(m)
+    if cm is not None and cm["state"] == "end":
+        o["until"], o["ids"] = now + CMT.CM_OUT_S, tuple(cm["end_ids"])
+        m["cmkey"] = None
+        tac.log("CS1: commit end (%s): %s; out %s" % (m.get("stat") or "no ratio", cm["why"],
+                                                      ", ".join(cm["end_ids"]) or "none"))
+        if mode is not None:
+            _off(tac, m, now, "commitment ended: %s" % cm["why"])
+            mode = None
+    if now >= o["until"]:
+        return mode
+    for uid in o["ids"]:
+        u = ctx.by.get(uid)
+        if u is None or u.get("routing") or (u.get("men") or 0) <= 0 or not CH.rider(tac, u) or CH._general(tac, u):
+            continue
+        g = next((x for x in groups if uid in (x.get("units") or ())), None) or {}
+        if _claude(g) or (g and CH.exempt(tac, ctx.st, u, g, now) and not str(g.get("name") or "").startswith(PREFIX)):
+            continue
+        pt = CMT.out_point(ctx, u)
+        new = _move(PREFIX + "out " + uid, u, pt, (pt[0] + ctx.fwd[0] * 100.0, pt[1] + ctx.fwd[1] * 100.0))
+        new["run"] = True
+        LK.put(groups, uid, new, next((i for i, x in enumerate(groups) if x is g), None))
+        LK.note(tac, uid, "CS1: out")
+    return mode
 
 
 def _covering(tac, uid):
@@ -541,8 +992,63 @@ def _outranked(g):
         return False
 
 
+def _foot_wide(tac, st, groups, m, now, siege=False):
+    """CS1 fix 15.12. (owner: riders always do this on open ground): two or more own riders that go for the same pack of enemy
+    foot or missiles (an attack group of any writer, twai_cswide.foot_pack: no spears, no pinned pack, no skirmishers) ride to
+    their own slots round it (front line, flanks, rear with more riders) and charge together. Never raises."""
+    try:
+        ctx = CH.Ctx(tac, st)
+        pack, rs = CSWD.foot_pack(ctx, groups, siege)
+        if not pack:
+            if isinstance(m.get("wide"), dict):
+                m["wide"]["f"] = None
+            return
+        wp = CSWD.plan(ctx, m, rs, pack, now, "f", siege)
+        if wp is None:
+            return
+        _say(tac, m, "_widef", (tuple(sorted(wp["side"].items())),), "CS1: " + CSWD.text(wp))
+        for u in rs:
+            uid = u["id"]
+            if uid not in wp["slot"]:
+                continue
+            g = next((x for x in groups if uid in (x.get("units") or ())), None) or {}
+            new = _move(PREFIX + "wide " + uid, u, wp["way"][uid], wp["centre"])
+            new["run"] = True
+            LK.put(groups, uid, new, next((i for i, x in enumerate(groups) if x is g), None))
+            LK.note(tac, uid, "CS1: wide %s" % wp["side"][uid])
+    except Exception as e:  # noqa: BLE001
+        LK.err(tac, "CS1", e)
+
+
+def siege_wide(tac, st, foes, groups):
+    """Hook of siege_finish and siege_attack_finish (CS1_SIEGE_WIDE_ON): two or more riders with an attack group of the siege
+    chain on one pack OUTSIDE the walls (twai_cswide.open_ground siege: is_inside False, 60 m off the wall line) get the wide
+    slots. Groups with via, route, free_form or pure keys (street net, directed sallies), generals, Claude's, skirmishers stay.
+    Cheap pre-check first (fewer than CSW_MIN_RIDERS attacking riders: nothing runs). Never raises."""
+    try:
+        if getattr(tac, "city", None) is None or not (tac.siege_att() or tac.siege_def()):
+            return
+        by = st.get("by_id") or {}
+        if sum(1 for g in groups if g.get("task") == "attack" for x in g.get("units") or ()
+               if (by.get(x) or {}).get("kind") == "cav") < CSWD.CSW_MIN_RIDERS:
+            return
+        now = st.get("tick") or 0
+        m = _mem(tac, now)
+        _foot_wide(tac, st, groups, m, now, True)
+        m["tick"] = now
+    except Exception as e:  # noqa: BLE001
+        LK.err(tac, "CS1", e)
+
+
+def _wide_offer(tac, m, u, new, wp):
+    """CS1 fix 15.12.: the wide approach slot move is offered to ARB5 as a hunt on the pack's nearest rider (with the sweep ratio)."""
+    _mod("twai_arb5rider").offer(tac, u["id"], "CS1", new, "wide", wp["tid"], None, (), None, None, m.get("pack_r"))
+
+
 def _say_hunt(tac, m, u, e, new):
     uid = u["id"]
+    _mod("twai_arb5rider").offer(tac, uid, "CS1", new, "hunt", e["id"], None, (), None, None,
+                                 m.get("pack_r") if CS1_SPREAD_ON else None)   # ARB5 fix 15.12.: the resolver values it (pack: the sweep ratio)
     _say(tac, m, uid, ("hunt", e["id"], "keep_range_m" in new), "CS1: %s %s %s (%d m)%s" % (
         uid, "skirmishes" if "keep_range_m" in new else "hunts", e["id"], round(_d(_p(u), _p(e))),
         (", keeps %d m" % new["keep_range_m"]) if "keep_range_m" in new else ", charge"))
@@ -595,6 +1101,32 @@ def _prey_for(ctx, m, u, prey):
     return out
 
 
+def _lane(ctx, u, prey):
+    """CS1 fix 16.12.: ids of the prey that u reaches without free spears on the straight way (SR1); a pair outside it is not ridden."""
+    sp = getattr(ctx, "sr1_sp", None)
+    return {e["id"] for e in prey if not (SR.SR1_ON and sp) or SR.path_spear(ctx.tac, ctx.st, _p(u), _p(e), sp) is None}
+
+
+def _round(tac, m, ctx, u, e):
+    """CS1 fix 16.12.: the move group to the waypoint beside free spears that stand on the way to the own opponent (open ground,
+    twai_cspack.way_round), or None: the way is free, or there is no way round."""
+    sp, uid, rn = getattr(ctx, "sr1_sp", None), u["id"], m.setdefault("round", {})
+    if not (SR.SR1_ON and sp) or not CSWD.open_ground(tac, ctx.st, [_p(u), _p(e)]):
+        rn.pop(uid, None)
+        return None
+    old = rn.get(uid)
+    got = CSPK.way_round(tac, ctx.st, u, e, sp, SR.SR1_RING_M, lambda a, b: SR.path_spear(tac, ctx.st, a, b, sp),
+                         old[1] if old is not None and old[0] == e["id"] else None)
+    if got is None:
+        rn.pop(uid, None)
+        return None
+    rn[uid] = (e["id"], got[0])
+    _say(tac, m, uid, ("round", e["id"], got[1]), "CS1: %s rides round the spears %s to %s" % (uid, got[1], e["id"]))
+    new = _move(PREFIX + "pack round " + uid, u, got[0], _p(e))
+    new["run"] = True
+    return new
+
+
 def _keep_ahead(ctx, m, uid, pt):
     """CS1b (d): the old ride-ahead point while the new one lies within CS1B_AHEAD_KEEP_M and CS1B_AHEAD_KEEP_S has
     not passed (and the old one keeps the gap to enemy foot)."""
@@ -644,19 +1176,26 @@ def _matchup(ctx, m, pend):
     return out
 
 
-def _cover(ctx, m, u, g):
+def _cover(ctx, m, u, g, cm=None):
     """Mode A: the general keeps a general, guard or escape job (None); from any other group he covers behind the
-    centre of the own foot and strikes an enemy rider within CS1_GEN_STRIKE_M of him."""
+    centre of the own foot and strikes an enemy rider within CS1_GEN_STRIKE_M of him. CS1 fix 15.12. (CS1_GEN_BLOW_ON):
+    under a held rider melee (cm) his GE4 slot ("General") gives way: he covers behind the melee and strikes an enemy
+    rider of it (never with a free enemy rider near that point: he stays at his slot)."""
     if CPP.cs1_leaves_gen(ctx.tac, m, u["id"], ctx.now):   # CPP1: no cover move while his GEN3 strike runs
         return None
     name = str((g or {}).get("name") or "")
-    if (g and not name.startswith(PREFIX) and (name.startswith(GEN_KEEP) or _claude(g)
-                                               or CH.exempt(ctx.tac, ctx.st, u, g, ctx.now))) \
+    held = CS1_GEN_BLOW_ON and cm is not None and cm["state"] == "hold" and name == "General"
+    if held:
+        pt = _behind_melee(ctx, u, cm)
+        if pt is None or CH._touch(u, ctx.fight):
+            return None
+    elif (g and not name.startswith(PREFIX) and (name.startswith(GEN_KEEP) or _claude(g)
+                                                 or CH.exempt(ctx.tac, ctx.st, u, g, ctx.now))) \
             or CH._touch(u, ctx.fight):
         return None
     near = [f for f in ctx.free if _d(_p(f), _p(u)) <= CS1_GEN_STRIKE_M]
     if near:
-        e = min(near, key=lambda f: (_d(_p(f), _p(u)), f["id"]))
+        e = min(near, key=lambda f: ((not CH._touch(f, ctx.own)) if CS1_GEN_BLOW_ON else 0, _d(_p(f), _p(u)), f["id"]))
         _say(ctx.tac, m, u["id"], ("strike", e["id"]), "CS1: general %s strikes %s (%d m, within %d m)" % (
             u["id"], e["id"], round(_d(_p(u), _p(e))), CS1_GEN_STRIKE_M))
         return {"name": PREFIX + "cover " + u["id"], "units": [u["id"]], "task": "attack", "target": e["id"],
@@ -664,6 +1203,11 @@ def _cover(ctx, m, u, g):
     c = _centre(ctx)
     to = (c[0] - ctx.fwd[0] * CH.CH1_WAIT_M, c[1] - ctx.fwd[1] * CH.CH1_WAIT_M)
     to = (GH.point(ctx.tac, ctx.st, u) if GH.GE4_MULTI_ON else None) or to   # GE4 fix 14.12.: behind his own group
-    _say(ctx.tac, m, u["id"], ("cover",), "CS1: general %s covers %d m behind the line centre" % (
-        u["id"], CH.CH1_WAIT_M))
+    if held:
+        to = pt
+        _say(ctx.tac, m, u["id"], ("behind", round(pt[0] / 20.0), round(pt[1] / 20.0)),
+             "CS1: general %s covers behind the held melee at (%d, %d), not at his slot" % (u["id"], round(pt[0]), round(pt[1])))
+    else:
+        _say(ctx.tac, m, u["id"], ("cover",), "CS1: general %s covers %d m behind the line centre" % (
+            u["id"], CH.CH1_WAIT_M))
     return _move(PREFIX + "cover " + u["id"], u, to, (to[0] + ctx.fwd[0] * 100.0, to[1] + ctx.fwd[1] * 100.0))

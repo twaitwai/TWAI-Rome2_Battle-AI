@@ -4,6 +4,8 @@ test_twai_h2.py and test_twai_h2b.py (metres, bearing 0 = facing +z, types from 
 melee as the NR1 rule does. Claims of other modules are written by hand (GE3, GE1, PK1, MS1). The last check runs the
 simulator battle of test_twai_tactics through Tactician.step. Start: python twai_dev\\tests\\test_twai_arb1a.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavspears").CS1_SPEARS_ON = False   # CS1 fix 16.12. i pin: the spear support changes the simulated battle of S9 after the refused claim (on 6, 4 against off 7, 5); over 13 scenes it is neutral
+__import__("twai_cavsweep").CS1_BOUND_REAR_ON = False   # CS1 fix k pin: the rear ride at a rider bound by own spears changes the simulated battle of S9 (own alive on 2 against off 3 with the arbiter on and off); the rule has its own tests (cs1_spears_1612, cmd6b)
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 __import__("twai_giveup").LOST1F_ON = False   # LOST1 fix 08.12. pin: this simulated battle measures ARB1, not the withdraw timing

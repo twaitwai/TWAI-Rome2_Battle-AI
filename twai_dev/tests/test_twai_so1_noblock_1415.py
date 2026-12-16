@@ -405,12 +405,19 @@ import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 TOOLS = os.path.join(ROOT, "twai_dev", "tools")
+# scene reason (CMD4 fix step 5, pinned 15.12.): this guard measures SO1's and CMD6b's decisions (head-on seconds with them on against off) in the child
+# process, which has the default switches; with the cavalry job book's chess offers on, the riders ride over to the other wing in player_spears and the
+# count of head-on seconds moves (on 4 against off 4 instead of a rise), so the chess offers are off in the child
 CHILD = (
     "import sys, json\n"
     "sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])\n"
     "import _twaipath\n"
     "import twai_standoff as SO, twai_cmdlead as LD\n"
     "SO.SO1_NOBLOCK_ON = LD.CMD6B_ALL_ON = (sys.argv[5] == 'on')\n"
+    "import twai_cavjob as CJ\n"   # scene reason (CMD4 fix, 15.12.): see the comment above CHILD
+    "CJ.CMD4_CHESS_ON = False\n"
+    "import twai_cavspears as CSP\n"   # scene reason (CS1 fix 16.12. i): own spears leave the line for the rider fight in player_spears and
+    "CSP.CS1_SPEARS_ON = False\n"   # move the on/off comparison of SO1 (on 1.07, off 0.96); over 13 scenes the support is neutral (1.038 to 1.034)
     "import twai_scenebank as SB\n"
     "SB.run_child(sys.argv[3], sys.argv[4], 600, sys.argv[6])\n"
     "raw = json.load(open(sys.argv[6]))\n"

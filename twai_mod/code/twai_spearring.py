@@ -30,6 +30,7 @@ import sys
 import twai_linekeep as LK
 
 SR1_ON = True              # owner 23.11.: new switches on; False = CS1, F5 and SP2 exactly as before
+SR1_WAIT_ON = True         # fix 16.12.: the wait point of a hammer rider lies at own foot and outside the ring of free spears
 SR1_RING_M = 80.0          # owner brief: no rider hunt target this close to a free enemy spear, pike or hoplite unit
 SR1_PATH_M = 50.0          # owner brief: a hunt path passes no free spear closer than this (corridor half width)
 SR1_AHEAD_FOOT_M = 100.0   # owner brief: a CS1 ahead point keeps at least this far from enemy foot
@@ -133,6 +134,39 @@ def ring(tac, st, p, extra=0.0, spears=None):
     """The nearest free spear within SR1_RING_M + extra of point p, or None."""
     sp = [s for s in (free_spears(tac, st) if spears is None else spears) if _d(_p(s), p) <= SR1_RING_M + extra]
     return min(sp, key=lambda s: (_d(_p(s), p), s["id"])) if sp else None
+
+
+def wait_mates(tac, uid, own):
+    """SR1 fix 16.12.: the units a hammer rider without a target may wait at when no spear and no line 1 is left: own foot, not
+    another rider (who rides about, kf1_replay: past the enemy spears). Switch off or an error: own."""
+    try:
+        return [a for a in own if a["id"] != uid and not tac.is_cav_unit(a)] if SR1_WAIT_ON else own
+    except Exception:  # noqa
+        return own
+
+
+def off_ring(tac, st, u, p):
+    """SR1 fix 16.12. (kf1_replay R6): the wait point p of rider u, pushed out of the SR1_RING_M ring of free spears, away from the
+    nearest one (three pushes at most; still inside: the rider stays where it is when that is farther off, else p). Never raises."""
+    if not (SR1_ON and SR1_WAIT_ON):
+        return p
+    try:
+        sp, q = free_spears(tac, st), (float(p[0]), float(p[1]))
+        if ring(tac, st, q, 0.0, sp) is None:
+            return p
+        for _ in range(3):
+            s = ring(tac, st, q, 0.0, sp)
+            if s is None:
+                break
+            d = _d(_p(s), q)
+            v = ((q[0] - s["x"]) / d, (q[1] - s["z"]) / d) if d > 1.0 else ((u["x"] - s["x"]), (u["z"] - s["z"]))
+            n = math.hypot(*v) or 1.0
+            q = (s["x"] + v[0] / n * (SR1_RING_M + 5.0), s["z"] + v[1] / n * (SR1_RING_M + 5.0))
+        if ring(tac, st, q, 0.0, sp) is not None and ring(tac, st, _p(u), 0.0, sp) is None:
+            q = _p(u)
+        return q
+    except Exception:  # noqa
+        return p
 
 
 def path_spear(tac, st, a, b, spears=None):

@@ -34,6 +34,7 @@ Never raises ("LF1 error: ..."); switch off: nothing changes.
 """
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import twai_linekeep as LK
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 
 LF1_ON = True            # owner 23.11.: new switches on
 LF1_AHEAD_M = 5.0        # owner value: no other line 1 unit more than this ahead of the block front
@@ -107,6 +108,8 @@ def candidates(tac, st, groups, foes, phal):
         name = str((g or {}).get("name") or "")
         if g is not None and (LK.owner(g)[1] in ("exit", "directive") or name.startswith(SKIP_NAMES)):
             continue
+        if g is not None and LK._mod("twai_village").lf1_skips(g):
+            continue   # VIL4f fix 15.12. (own switch VIL4F_LF1_ON): the village or fort plan owns this unit (battle 2: 12 of 28 held 400 to 700 m from their gaps)
         if _bf1(tac, uid, name):
             continue   # BF1: a binder, flanker or PK1 holder is not pulled back level with the block
         if LF1C_ON and fighting(tac, st, u, g, foes):
@@ -175,9 +178,9 @@ def _apply(tac, st, groups, foes, pkw_mem):
         t = front - LK.dot(a, fwd)
         p = (a[0] + lat[0] * lu + fwd[0] * t, a[1] + lat[1] * lu + fwd[1] * t)
         LK.take_out(groups, uid)
-        groups.append({"name": LF1_NAME % uid, "units": [uid], "task": "move", "shape": "free",
+        groups.append(_tag_same({"name": LF1_NAME % uid, "units": [uid], "task": "move", "shape": "free",
                        "positions": [{"unit": uid, "x": p[0], "z": p[1]}], "to": [p[0], p[1]],
-                       "face": [p[0] + fwd[0] * 2000.0, p[1] + fwd[1] * 2000.0], "run": False})
+                       "face": [p[0] + fwd[0] * 2000.0, p[1] + fwd[1] * 2000.0], "run": False}))
         back.add(uid)
         LK.held(tac, st, uid)
         LK.note(tac, uid, "LF1: back level with the phalanx block")

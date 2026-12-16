@@ -3,12 +3,15 @@ Frame of test_twai_ch1b.py. Game test 20261122_194728 battle 3 (one enemy rider 
 A1.5, the general and more riders). Synthetic states: line at z 0, fwd +z, lat +x, the general's place (0, -70).
 Start: python twai_dev/tests/test_twai_cs1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_cavjob").CMD4_CHESS_ON = False   # scene reason (CMD4 fix step 5, pinned 15.12.): the full-step scene sends CS1's hunt on E1.1 through the KU1 weigh and it says no ('CS1 v 165 weigh no'), so the idle riders take the best other job, the book's ride over to the other wing (v 138); this test checks that the CS1 hunt survives CH1, not the chess offers
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CS1 bar 2.0 / 2.5; the live KU1 bars are tested in test_twai_ku1_live_1512
 import copy
 import os
 
 import twai_arbiter as ARB
 import twai_cavhold as CH
 import twai_cavsweep as CS
+CS.CS1_PACK_ON = CS.CS1_PAIR_ON = False   # scene reason (CS1 fix 15.12. e, pack): these scenes assert the single hunt group, hunt target keeping and the matchup of 3 shock riders at once; the pack gathers first and pairs the targets (test_twai_cs1_pack_1512)
 import twai_front2 as F2
 import twai_pikes as PK
 import twai_tactics as T

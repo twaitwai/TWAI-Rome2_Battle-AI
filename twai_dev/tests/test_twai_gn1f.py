@@ -3,6 +3,7 @@ NOHIT counts from then, the end text "keeps out of reach" only for a target that
 20261206_000910 battle 1: A1.1 circled E1.1 (pinned by A1.10) 48-64 m away for 30 s, "keeps out of reach".
 Synthetic scenes (positions in metres, types from twai_units.json). Start: python twai_dev\\tests\\test_twai_gn1f.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast bar FC_GO_R 1.2 / FC_ALONE_R 2.0; the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_strength").STR1_ON = False   # STR1 07.12.: measures the old cost forecast ratios (re-baseline in STR1b)
 import os
 

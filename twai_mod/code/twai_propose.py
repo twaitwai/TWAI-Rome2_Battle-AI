@@ -52,6 +52,9 @@ ARB5_LIVE_FAM = ("may_leave", "ARB3", "ridertable", "lure")   # GOLIVE1: familie
 #                                                                only); LURE1 05.12.: "lure" = twai_lure's strike jobs
 ARB5_RIDER_LIVE_ON = True  # ARB5 fix 14.12. (owner): family "rider" (twai_arb5rider: CH1's hold against the charge it
 #                            vetoes, KU1 and commitment) is live; False = no rider record, the last writer as before
+ARB5_RIDER_ALL_ON = True   # ARB5 fix 15.12. (owner: the best job wins): F3, CS1, FE1, HS1 and CMD4 offer their rider group
+#                            and twai_arb5rider._rule_all picks one owner per rider by twai_jobvalue.value (gain x chance -
+#                            risk); False = the CH1 pair only (KU1 and commitment), the last writer otherwise
 ARB5_SAME_M = 12.0        # GOLIVE1: two move jobs this close (m) are the same in effect (twai_noretreat NR_LEAVE_M)
 ARB5_SAY_S = 10           # TARGET 8: a disagreement line at most once per unit per this many seconds
 ARB5_SAMPLES = 12         # sample lines kept for the summary (the owner reads them in the Nachtrag)
@@ -354,6 +357,7 @@ def _resolve(tac, st, groups, foes=None):
     m = _meta(tac, now)
     reg = registry(tac)
     _prune(reg, now)
+    _mod("twai_arb5rider").begin(tac, st, foes)   # ARB5 fix 15.12.: the rider owner reads this tick's state
     ARB, ACL = _mod("twai_arbiter"), _mod("twai_arbclaim")
     m["slot"], m["view"], m["chosen"], m["pend"], m["done"] = now, {}, {}, {}, {}
     m["_free"] = m["_ctx"] = None   # GOLIVE1: this tick's NRF1 free set and may_leave context, built on first use
@@ -423,6 +427,7 @@ def _resolve(tac, st, groups, foes=None):
     for uid in [u for u in hold if u not in uids]:
         hold.pop(uid, None)
     m["_free"] = m["_ctx"] = None
+    _mod("twai_arb5rider").finish(tac, st, groups)   # ARB5 fix 15.12.b: the riders' final charges for next tick's zone
 
 
 def _purge(tac, m, reg, uid, losers, groups, win):

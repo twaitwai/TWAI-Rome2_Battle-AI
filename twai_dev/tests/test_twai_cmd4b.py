@@ -4,6 +4,7 @@ Scene of game test 20261124_000650 (A1.1 Rom_General and A1.5 AOR_9_Campanian_Ca
 each), real DeI unit values (twai_units_dei.json). Line 1 at z 0, fwd +z. E1.1 rides at the group and the general.
 Start: python twai_dev/tests/test_twai_cmd4b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old CMD4 general bar 2.0 (keep 1.7); the live KU1 bars are tested in test_twai_ku1_live_1512
 import copy
 import os
 

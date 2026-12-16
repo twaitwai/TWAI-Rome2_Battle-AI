@@ -207,6 +207,7 @@ def busy_riders(tac):
         pass
     out |= set(((tac.__dict__.get("_vis1c") or {}).get("chase") or {}))
     out |= set((tac.__dict__.get("_seek1") or {}).get("owned") or ())
+    out |= _mod("twai_cspack").held_ids(tac)   # CS1 fix e: the riders of the sweep's pack are its alone (DD2 and GH2 leave them)
     return out
 
 

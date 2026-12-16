@@ -59,6 +59,8 @@ SHARED_PREFIXES = {
     "VIL4g": "the VIL4g fix 09.12. (ALN1c whole-attack team, VIL4G_TEAM_ON) lives in twai_vilpush; twai_village keeps "
              "the VIL4g lines",
     "TR1": "TR1 is built in two modules: twai_terrainmap (source) and twai_terraintac (TR1c/TR1d tactics)",
+    "FE1": "twai_farmissile is the FE1 fix 15.12. (one rider hunts a lone missile or artillery unit, FE1M_ON, no new ID)",
+    "CMD4": "twai_cavjob is the CMD4 fix 15.12. (the cavalry job book: rear, pack, ride, hunt offers, CMD4_JOB_ON, no new ID)",
 }
 # C. switch names defined in several modules on purpose: name -> reason
 SHARED_SWITCHES = {
@@ -74,6 +76,9 @@ SHARED_HEADS = {
     "SG1": "package SG1 is built in three modules (twai_citywall2 master switch, twai_cityfire, twai_cityatt)",
     "SV2": "twai_evadeodds is the SV2 fix of 19.11., twai_skirmintent the package",
     "GE4": "twai_genhome is the GE4 fix 14.12. (every general behind his own line or gap group, GE4_MULTI_ON), twai_genpos the package",
+    "FE1": "twai_farmissile is the FE1 fix 15.12. (one rider hunts a lone missile or artillery unit, FE1M_ON), twai_farfoes the package",
+    "SCV1": "twai_scvspear is the SCV1 fix 15.12. (a rider is not kept in melee with, nor sent through, spears the pin gate refuses), "
+            "twai_siegecav the package",
     "SO1": "KNOWN clash: the GT24b stand-off breaker (twai_standoff) reused the ID of the 12.11. sally check "
            "(twai_battlefield); tolerated only with separate state (check A) and switches; never reuse an ID again",
 }

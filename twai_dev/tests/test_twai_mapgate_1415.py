@@ -265,7 +265,9 @@ BEACH_RE = re.compile(r"(?<![\w.])beach_lines\(|\bL\.beach_lines\(|\bLND\.beach_
 ALLOW_STATE = {"twai_mapgate": "the gate", "twai_village": "VIL1 itself (its state and model)",
                "twai_vilcity": "VIL1 family: lends the model to the city modules of the ground fight",
                "twai_vildef": "VIL1 family: ground defence (gap holders, reserve)",
-               "twai_vilreplan": "VIL1 family: ground plan"}
+               "twai_vilreplan": "VIL1 family: ground plan",
+               "twai_localevent": "LR1 fix 15.12.: reads the VIL4d mode and drops the attack plan (twai_vilfill.replan), no model",
+               "twai_lrkinds": "LR1 fix 15.12. b: deals the holder plan of the village defence anew (state s[hplan] and its gaps), after the gate: only events of a battle that runs"}
 ALLOW_VMODEL = {"twai_mapgate": "the gate", "twai_village": "VIL1 itself", "twai_vilheight": "VIL2g, a VIL1 step",
                 "twai_vilmove": "VIL2f, a VIL1 step", "twai_vilrecheck": "VIL2i, a VIL1 step",
                 "twai_vilreplan": "VIL1 family: ground plan", "twai_fort": "encampment model (FortModel), no settlement map pick",

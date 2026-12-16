@@ -18,6 +18,7 @@ SL_ON = True               # switch SN5b (on 16.11. for the owner's game test G-
 SL_WIN_RATIO = 1.8         # own strength at least this many times the enemy's (target and who joins)
 SL_WIN_GEN = 1.5           # ... against the enemy general (killing him breaks the enemy morale)
 SL_ABORT_RATIO = 1.2       # out there: below this the riders ride back
+KU_SL_ON = True            # KU1 fix 15.12.: the sortie's start bars (SL_WIN_*) and its abort bar (SL_ABORT_RATIO) come from twai_judge (goal, kind), abort = T - KU1_HYST; False = the constants
 SL_ISO_M = 120.0           # isolated: no other enemy (foot missiles excepted) this near the target
 SL_CAV_M = 250.0           # free enemy cavalry this near the target counts into the estimate
 SL_ABORT_CAV_M = 100.0     # free enemy cavalry this near a rider: back
@@ -229,6 +230,8 @@ def plan(tac, st, m):
         ways.sort(key=lambda w: w[:3])
         gate = ways[0][4]
         team, need = [], SL_WIN_GEN if prio == 0 else SL_WIN_RATIO
+        need_old = need
+        need = _bar(tac, st, ways[0][3], t, own, need_old)   # KU1 fix 15.12.: KU1's bar (live) for the lead rider, else the constant
         ratio, join, total, L = 0.0, [], 0.0, 0.0
         for w in [w for w in ways if w[4] is gate][:SL_MAX_RIDERS]:
             team.append(w)
@@ -239,7 +242,7 @@ def plan(tac, st, m):
             total = 2.0 * t_out + SL_KILL_S + 30.0 / max(ratio, 0.1)
             if ratio >= need and not (sd and prio == 0 and sd.sortie_veto(tac, st, t, [x[3] for x in team], False)):
                 break
-        _ku1(tac, st, team[0][3], t, ratio, ratio >= need, need, own)   # W2.1: KU1 shadow, log only
+        _ku1(tac, st, team[0][3], t, ratio, ratio >= need, need_old, own, ratio >= need_old)   # W2.1 / KU1 fix: used, old
         if ratio < need:
             _say(tac, m, now, t["id"], "no sortie to %s: ratio %.1f (%.1f needed) with %s%s" % (
                 nm, ratio, need, ", ".join(x[1] for x in team),
@@ -254,13 +257,23 @@ def plan(tac, st, m):
         return
 
 
-def _ku1(tac, st, u, t, ratio, go, need, own):
+def _bar(tac, st, u, t, own, old, keep=False):
+    """The ratio bar of a sortie: the constant old, or (KU1 fix 15.12., KU_SL_ON, twai_judge live) T of the goal for the
+    kind of u against t (keep: T - KU1_HYST, the running sortie)."""
+    KU = __import__("twai_judge")
+    if not KU.is_live(KU_SL_ON):
+        return old
+    return KU.bar(tac, KU.kind_of(tac, st, u, t, False, own), keep=keep, old=old, on=KU_SL_ON)
+
+
+def _ku1(tac, st, u, t, ratio, go, need, own, old_go=None):
     """W2.1 KU1 shadow: the lead rider of the sortie team against its target with SL's own ratio, its ratio gate (the
-    SD1 veto and the time limit stay SL's) and its threshold. Changes nothing."""
+    SD1 veto and the time limit stay SL's) and its threshold. Shadow: changes nothing. KU1 fix 15.12.: live, it counts
+    the answer used (KU1's bar) beside the old one (old_go: the constant's)."""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE == "shadow":
-            KU.shadow(tac, st, "SL", u, t, KU.kind_of(tac, st, u, t, False, own), ratio, go, need)
+        KU.record(tac, st, "SL", u, t, KU.kind_of(tac, st, u, t, False, own), ratio, go,
+                  go if old_go is None or not KU.is_live(KU_SL_ON) else old_go, need, on=KU_SL_ON)
     except Exception as e:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", e)
 
@@ -340,7 +353,7 @@ def check(tac, st, m, tid, g, own):
             if CA.is_spear(tac, e) and d <= SL_ABORT_SPEAR_M and not _sc().pinners(tac, own, e):
                 return back(tac, st, m, tid, "{who} aborts: enemy spear %s closes (%.0f m), back to {where}" % (e["id"], d))
     ratio, _j = est(tac, st, us, t, 0.0, own) if us else (0.0, [])
-    if ratio < SL_ABORT_RATIO:
+    if ratio < (_bar(tac, st, us[0], t, own, SL_ABORT_RATIO, True) if us else SL_ABORT_RATIO):   # KU1 fix 15.12.: T - KU1_HYST live
         return back(tac, st, m, tid, "{who} aborts: win estimate %.1f against %s, back to {where}" % (ratio, tid))
     if st["tick"] - g["t0"] > 1.5 * SL_TIME_S:
         return back(tac, st, m, tid, "{who} aborts: the sortie takes too long, back to {where}")

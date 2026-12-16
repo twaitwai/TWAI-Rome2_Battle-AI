@@ -49,6 +49,7 @@ and A1.8 fought 30 to 70 m to its left; hoplites are used like pikes). Switch PH
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import sys
 import twai_linekeep as LK
+from twai_arbiter import tag_same as _tag_same   # ARB0 fix b: FX3 "by" tag, same owner as the name prefix
 import twai_marchline as MLN   # PKW2: one common march depth for the block (switch MLN.PKW2_ON)
 
 PKW1_ON = True            # owner 21.11.: new switches on
@@ -253,6 +254,9 @@ def _sort(tac, st, groups, foes, m):
         if LK._mod("twai_village").plan_owned(g):   # VIL4f (own switch): the village or fort plan owns this unit
             exempt[uid] = "VIL4f"
             continue
+        if LK._mod("twai_vilfill").general_free(tac, st, u):   # VIL4d fix 15.12.: VIL1 leads, a general is no block of one
+            exempt[uid] = "VIL4d"
+            continue
         if LK._mod("twai_elesupport").keeps(tac, st, u, g):   # EL5 (own switch): an elephant's backup for a while
             exempt[uid] = "melee" if LK.melee(u, foes) else "EL5"
             continue
@@ -355,6 +359,7 @@ def _line_groups(tac, st, L, left, right, wall_runs, depth_wall, depth_side, bc,
         g = {"name": WALL if k == 0 else "%s %d" % (WALL, k + 1), "units": [u["id"] for u in run], "task": "move",
              "shape": "line", "gap": PKW1_GAP_M, "to": [to[0], to[1]],
              "face": [to[0] + fwd[0] * 300.0, to[1] + fwd[1] * 300.0], "run": False}
+        _tag_same(g)
         if PKW1_ORDER_ON and len(run) > 1:   # GT2: slots in block order (left to right), not by standing place
             g["order"] = [u["id"] for u in run]
         if (L or {}).get("engage_within_m"):
@@ -634,6 +639,7 @@ def _wait_group(groups, waits, a, fwd, at, places=None):
     if rest:
         g = {"name": WALL + " waits" + (" here" if moved else ""), "units": rest, "task": "halt", "pure": True,
              "face": far}   # stops where it is
+        _tag_same(g)
         groups.insert(min(at, len(groups)), g)
 
 

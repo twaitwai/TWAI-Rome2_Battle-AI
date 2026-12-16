@@ -34,6 +34,9 @@ Battle lost (field only; never in a hold profile, at sea or in a siege; only whi
   GU1 numbers): verdict balance <= LOST_BAL_MAX, own free power <= LOST_FREE_MAX, own losses (GU1 own_losses) >= the
   profile's loss_min. Then tac.hopeless = True (sticky), Claude is asked once, and the existing hopeless_groups withdraws
   every unit except the encircled ones (tac.surrounded), which make the last stand.
+CMD5c fix 15.12. (CMD5C_REACH_ON): need counts the sector's own power as board reach_power (twai_cmdreach), not the plain
+  own_power: units that cannot arrive in time are no help to the sector. The ratio tests (CMD5C_WEAK_R and the others) read
+  board ratio, which CMD1 already takes from reach_power.
 Logs: "CMD5c: left loses (ratio 0.52, lost 31 men/30 s): reserve A1.9 committed (need 820, help 900)", "CMD5c: right
   refused (need 1400, free 300)", "CMD5c: battle lost (left and centre broken, balance 31, losses 38 %): withdraw all but
   A1.3 (encircled)"; one line per key per CMD5C_SAY_S, one "CMD5c error" line ever. Switch CMD5C_ON."""
@@ -42,6 +45,7 @@ import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 
 CMD5C_ON = True
+CMD5C_REACH_ON = True      # CMD5c fix 15.12.: "is this sector strong enough now" counts own units by reach (twai_cmdreach)
 CMD5C_WEAK_R = 0.7         # a line 1 or line 2 sector in contact under this ratio ...
 CMD5C_TRIG_S = 10          # ... for this long asks for large help (as CMD6a's ask hold)
 CMD5C_DECIDE_S = 15        # guessed: re-decide a sector this often
@@ -300,7 +304,15 @@ def _choose(tac, st, board, s):
     loans = (tac.__dict__.get("_cmd5") or {}).get("loans") or {}
     res, l2 = _offers(tac, st, board, s, foes, loans)
     here = sum(p for _u, p, h in res + l2 if h)
-    need = (S.get("enemy_power") or 0) * CMD5C_SAVE_R - ((S.get("own_power") or 0) - here)
+    own = S.get("own_power") or 0
+    if CMD5C_REACH_ON and S.get("reach_power") is not None:
+        # CMD5c fix 15.12. (game test 20261215_083702): the sector sum counted columns 300 to 450 m away as "strong".
+        # Own power is the reach power (twai_cmdreach: 1 up to 30 s, 0 from 120 s ride time); the standing offers leave
+        # it with the same weight they were counted with (own_power stays the plain army share for twai_cmdassign).
+        w = {f[0]: f[2] for f in S.get("far") or ()}
+        own = S["reach_power"]
+        here = sum(p * w.get(u, 1.0) for u, p, h in res + l2 if h)
+    need = (S.get("enemy_power") or 0) * CMD5C_SAVE_R - (own - here)
     R, L = sum(p for _u, p, _h in res), sum(p for _u, p, _h in l2)
     if res and R >= need:
         return "commit reserve", "need %d, help %d" % (need, R), [u for u, _p, _h in res]

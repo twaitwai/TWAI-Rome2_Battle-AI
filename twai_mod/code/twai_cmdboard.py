@@ -21,6 +21,14 @@ unanswered request opens), on an answered request, on a solved message
 (request, gap, cover gone) and once when a request stays unanswered while an offer with eta under CMD3_IDLE_ETA_S
 exists for CMD3_IDLE_S s. Throttle: one line per (message key, event) per CMD3_THROTTLE_S s.
 
+CMD3 fix 15.12. (game test 20261215_083702, switch CMD3S_ON): a request is solved by the unit's state, not by a changed
+contact or a rolled loss window (A1.8 lost 12 men in 10 s, "solved" 4 s later, went on dying and routed). A request that
+stops matching the trigger stays open in msgs["held"] (same fields plus "held": True; "requests" stays as before, its
+readers do not see it) until the unit is calm (under CMD3_CALM_MEN men lost in CMD3_LOSS_S s) for CMD3_LOSS_S s while no
+enemy is in contact or every enemy in contact is also in contact with another own unit, else for CMD3_SOLVE_S s. A unit
+that routs or dies is "failed" (line "request A1.8 failed: unit routing"), a request held CMD3_HOLD_MAX_S s is "dropped".
+twai_gencover answers every unanswered request and every held one it took (CMD3G_ALL_ON).
+
 Tac surface used: db.get, db.role_of, alive, is_general, axes, anchor, log.
 """
 import math
@@ -39,6 +47,10 @@ CMD3_COVER_ESCORT_M = 60.0  # ... and no own melee / shock rider this close to i
 CMD3_IDLE_S = 10           # idle line: unanswered while a free unit with eta under CMD3_IDLE_ETA_S exists this long
 CMD3_IDLE_ETA_S = 20
 CMD3_THROTTLE_S = 30       # one line per message key and event per this many seconds
+CMD3S_ON = True            # CMD3 fix 15.12.: a request is solved by the unit's state, not by a changed contact
+CMD3_CALM_MEN = 2          # calm: under this many men lost in CMD3_LOSS_S s (a quarter of the CMD3_LOSS_MEN bar)
+CMD3_SOLVE_S = 20          # solved: calm this long (two loss windows) while an enemy hits the unit alone
+CMD3_HOLD_MAX_S = CMD3_HARM_CAP   # a held request is dropped after this long (the longest harm window)
 
 ESCORT_ROLES = ("shock_cav", "melee_cav", "chariot")
 
@@ -63,7 +75,7 @@ def _role_owners():
 def _mem(tac):
     m = tac.__dict__.get("_cmd3")
     if m is None:
-        m = {"hist": {}, "first": {}, "own": {}, "said": {}, "answered": {}, "idle": {}, "err": False}
+        m = {"hist": {}, "first": {}, "own": {}, "said": {}, "answered": {}, "idle": {}, "open": {}, "err": False}
         tac.__dict__["_cmd3"] = m
     return m
 
@@ -84,6 +96,68 @@ def _say(tac, mem, key, event, now, text):
     mem["said"][(key, event)] = now
     tac.log("CMD3: " + text)
     return True
+
+
+def _request(u, en, lost, span, foes, own, targets, mb, held=False):
+    """One request message of unit u against the enemies en (shared by a fresh and a held request)."""
+    harm = None
+    if lost > 0 and span > 0:
+        harm = min(CMD3_HARM_CAP, round(u["men"] / (lost / float(span))))
+    answered = any(v["id"] != u["id"] and (targets.get(v["id"]) in en or any(x in en for x in foes[v["id"]]))
+                   for v in own)
+    f, e = mb.get(u["id"], (None, {}))
+    r = {"key": "req " + u["id"], "unit": u["id"], "formation": f, "sector": e.get("sector"),
+         "enemies": list(en), "lost": lost, "harm_s": harm, "answered": answered,
+         "pos": [round(_p(u)[0]), round(_p(u)[1])]}
+    if held:
+        r["held"] = True
+    return r
+
+
+def _held(mem, now, reqs, by, own, foes, targets, mb):
+    """CMD3 fix 15.12.: ([held requests], [(key, event, text)]). A request that stops matching the trigger is held open
+    (board["msgs"]["held"], not in "requests") until the unit's state shows it is solved: it is calm (under
+    CMD3_CALM_MEN men lost in CMD3_LOSS_S s) for CMD3_LOSS_S s when no enemy is in contact or every enemy in contact
+    is also in contact with another own unit (bound), else for CMD3_SOLVE_S s. A routing or dead unit is "failed",
+    a request held longer than CMD3_HOLD_MAX_S is "dropped". The old rule closed a request when the loss window rolled
+    over a burst: the unit went on dying and was never helped."""
+    op = mem["open"]
+    for r in reqs:
+        o = op.setdefault(r["unit"], {"since": now, "enemies": [], "calm": None})
+        o["enemies"], o["calm"] = list(r["enemies"]), None
+    live = {r["unit"] for r in reqs}
+    held, ended = [], []
+    own_ids = {u["id"] for u in own}
+    for uid in sorted(k for k in op if k not in live):
+        o, u, key = op[uid], by.get(uid), "req " + uid
+        why = None
+        if u is None or (u.get("men") or 0) <= 0:
+            why = ("failed", "request %s failed: unit gone" % uid)
+        elif u.get("routing"):
+            why = ("failed", "request %s failed: unit routing" % uid)
+        elif uid not in own_ids:
+            why = ("failed", "request %s failed: unit out of the fight" % uid)
+        if why is None:
+            h = mem["hist"].get(uid) or [(now, u["men"])]
+            lost, span = max(0, h[0][1] - h[-1][1]), now - h[0][0]
+            en = foes.get(uid) or []
+            bound = bool(en) and all(any(v["id"] != uid and e in foes[v["id"]] for v in own) for e in en)
+            need = CMD3_LOSS_S if (not en or bound) else CMD3_SOLVE_S
+            o["calm"] = (o["calm"] if o["calm"] is not None else now) if lost < CMD3_CALM_MEN else None
+            if o["calm"] is not None and now - o["calm"] >= need:
+                how = "attacker gone" if not en else "attacker held by own units" if bound else "no longer hit"
+                why = ("solved", "request %s solved (%s, calm %d s)" % (uid, how, now - o["calm"]))
+            elif now - o["since"] > CMD3_HOLD_MAX_S:
+                why = ("dropped", "request %s dropped after %d s" % (uid, now - o["since"]))
+        if why is not None:
+            op.pop(uid)
+            ended.append((key, why[0], why[1]))
+            continue
+        att = en or [e for e in o["enemies"] if by.get(e) and (by[e].get("men") or 0) > 0 and not by[e].get("routing")]
+        r = _request(u, att, lost, span, foes, own, targets, mb, held=True)
+        r["answered"] = r["answered"] or not att
+        held.append(r)
+    return held, ended
 
 
 def build(tac, st, board, mem):
@@ -116,15 +190,10 @@ def build(tac, st, board, mem):
         lost, span = max(0, h[0][1] - h[-1][1]), now - h[0][0]
         if lost < CMD3_LOSS_MEN and len(en) < 2:
             continue
-        harm = None
-        if lost > 0 and span > 0:
-            harm = min(CMD3_HARM_CAP, round(u["men"] / (lost / float(span))))
-        answered = any(v["id"] != u["id"] and (targets.get(v["id"]) in en or any(x in en for x in foes[v["id"]]))
-                       for v in own)
-        f, e = mb.get(u["id"], (None, {}))
-        reqs.append({"key": "req " + u["id"], "unit": u["id"], "formation": f, "sector": e.get("sector"),
-                     "enemies": list(en), "lost": lost, "harm_s": harm, "answered": answered,
-                     "pos": [round(_p(u)[0]), round(_p(u)[1])]})
+        reqs.append(_request(u, en, lost, span, foes, own, targets, mb))
+    held, ended = [], []
+    if CMD3S_ON:
+        held, ended = _held(mem, now, reqs, by, own, foes, targets, mb)
     # offers
     roles = _role_owners()
     offs = []
@@ -169,7 +238,7 @@ def build(tac, st, board, mem):
                 continue
             cov.append({"key": "cov %s %s" % (u["id"], rid), "unit": u["id"], "enemy": rid,
                         "dist": round(_d(_p(u), _p(e)))})
-    return {"requests": reqs, "offers": offs, "gaps": gaps, "cover": cov}
+    return {"requests": reqs, "offers": offs, "gaps": gaps, "cover": cov, "held": held, "ended": ended}
 
 
 def _req_text(r):
@@ -228,7 +297,7 @@ def update(tac, st, board):
         now = st["tick"]
         msgs = build(tac, st, board, mem)
         keys = set()
-        for kind in ("requests", "offers", "gaps", "cover"):
+        for kind in ("requests", "offers", "gaps", "cover", "held"):
             for m in msgs[kind]:
                 keys.add(m["key"])
                 m["age"] = now - mem["first"].setdefault(m["key"], now)
@@ -237,8 +306,10 @@ def update(tac, st, board):
             del mem["first"][k]
             mem["idle"].pop(k, None)
             mem["answered"].pop(k, None)
-            if not k.startswith("off "):
+            if not k.startswith("off ") and not (CMD3S_ON and k.startswith("req ")):
                 _say(tac, mem, k, "solved", now, "%s solved" % k.replace("req ", "request ", 1))
+        for k, ev, text in msgs.pop("ended", ()):   # CMD3 fix 15.12.: solved, failed (routing, dead) or dropped
+            _say(tac, mem, k, ev, now, text)
         board["msgs"] = msgs
         return msgs
     except Exception as e:  # noqa: BLE001

@@ -3,6 +3,7 @@ withdraw mode (army power ratio), UF1 losses + ATR1 attrition rule, DW1 keep awa
 (general under fire). Stub tactician only: no unit data (twai_units.json) needed.
 Start: python twai_dev\\tests\\test_twai_w1_1312.py"""
 import _twaipath  # noqa: F401  (twai_mod\code on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old KU1 shadow counters and lines at the default mode; the live KU1 bars are tested in test_twai_ku1_live_1512
 import sys
 import types
 

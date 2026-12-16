@@ -7,6 +7,7 @@ guard: a rider or skirmisher that cannot outrun an enemy rider turns to fight it
 executor row and the post rows keep the executor's order.
 Start: python twai_dev\\tests\\test_twai_zr1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, this scene asserts the old forecast, CS1 and CMD4 bars (FC 1.2 / 2.0, CS1 2.0, CMD4 1.5); the live KU1 bars are tested in test_twai_ku1_live_1512
 # REPLY1 pin: F3 compares ZR1 on and off by log lines; REPLY1 changes scene 4 so an ARB5 line carries the exec note
 __import__("twai_reply").REPLY1_ON = False
 import ast

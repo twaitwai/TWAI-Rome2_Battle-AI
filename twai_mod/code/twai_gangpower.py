@@ -142,9 +142,14 @@ def flank_u(tac, own, enemies):
     return flank(count(tac, own), count(tac, enemies))
 
 
-def ratio(tac, a, e):
-    """How many units e (as they are now) own unit a is worth, H1 break scores included."""
+def ratio(tac, a, e, static=False):
+    """How many units e (as they are now) own unit a is worth, H1 break scores included.
+    static=True (CS1 fix 15.12.): the standing strength for ending a running commitment: no TR1 ground and
+    height pair factor and no own H1 break discount (own charge fatigue and contact points), the enemy
+    break discount stays (he is worn when he is worn)."""
     try:
+        if static:
+            return math.exp(edge(tac, a, e) / GP_MEN_SCALE) / max(0.01, _brk(tac, e["id"]))
         r = math.exp(edge(tac, a, e) / GP_MEN_SCALE) * _brk(tac, a["id"]) / max(0.01, _brk(tac, e["id"]))
         if TM.TR1_ON:   # TR1: ground under both units and their height difference (1.0 when unknown)
             r *= GX.pair_factor(tac, a, e)

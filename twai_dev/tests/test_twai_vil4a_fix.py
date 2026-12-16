@@ -7,6 +7,8 @@ Scene: the critic's Consentia replay (session 20261206_185149, the AI attacks th
 testdata/vil2d_deployments.json, real minor maps) with the full Commander.tick (level easy) over the proxy fight.
 Start: python twai_dev\\tests\\test_twai_vil4a_fix.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_vilfill").VIL4B_WAIT_ON = False   # VIL4b fix 15.12. pin: the missile wait changes the W1 bug replay (A1.7 no longer swings at the gap with VIL4a off); tested in test_twai_vil4b_wait_1512
+__import__("twai_judge").KU1_MODE = "shadow"   # KU1 fix 15.12.: pinned to shadow, the W5 proxy fight compares VIL4a on/off at the old forecast bars; the live KU1 bars are tested in test_twai_ku1_live_1512
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): the W1/W5 proxy fight was measured on cost (bug replay)
 import twai_scene  # noqa: F401,E402  (a fresh temp game folder before any runtime import)
 import json

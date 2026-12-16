@@ -2414,6 +2414,8 @@ class Tactician:
         if CD.CD_ON and self.siege_def():   # SN5a: a rider's attack into a front (any source) becomes a lurk
             groups = CD.gate(self, st, foes, groups, used)
         GFR.apply(self, st, groups, foes, used)   # GE1 fix: the general under missile fire leaves their range (siege defence)
+        if ARB.ARB0_ON and ARB.ARB0_SIEGE_ON:   # ARB0 fix b: the owner, flip and move-flip meter in the siege path (log only)
+            ARB.meter(self).update(self, st, groups)
         rest = [u["id"] for u in self.own(st) if u["id"] not in used]
         if rest:
             groups.append({"name": "others", "units": rest, "task": "halt"})
@@ -2424,6 +2426,8 @@ class Tactician:
             CTY.update(self, st, foes, groups)
         if SD.SD1_ON and self.siege_def():   # SD1: W1/W2 on the final orders, defenders stay inside the walls
             groups = SD.fence(self, st, groups)
+        if CSW.CS1_SIEGE_WIDE_ON:   # CS1 fix 15.12.: several riders on a pack outside the walls ride wide (twai_cavsweep.siege_wide)
+            CSW.siege_wide(self, st, foes, groups)
         if not SIEGE_SHIPS_COMMAND:
             # Claude's groups with ships: the executor would refuse them with an E501 on every plan (Z1b)
             ships = {u["id"] for u in st["units"] if u["side"] == "A" and u["kind"] == "ship"}
@@ -3065,9 +3069,11 @@ class Tactician:
             target = pick()
             if target is None:
                 # all targets guarded: wait with the own spears instead of oscillating
-                spears = [a for a in own if is_spear(self.db.get(a["type"]), self.db.role_of(a))] or line1 or own
+                foot = __import__("twai_spearring").wait_mates(self, uid, own)   # SR1 fix 16.12.: no wait at another rider
+                spears = [a for a in own if is_spear(self.db.get(a["type"]), self.db.role_of(a))] or line1 or foot or own
                 h = min(spears, key=lambda a: dist(pos(a), pos(u))) if spears else None
                 back = add(pos(h), self.axes()[0], -40) if h else pos(u)
+                back = __import__("twai_spearring").off_ring(self, st, u, back)   # SR1 fix 16.12.: never a wait beside free spears
                 self.notes[uid] = "Hammer: all targets guarded, waits at %s" % (h["id"] if h else "?")
                 return {"name": "Hammer %s" % uid, "units": [uid], "task": "move", "to": list(back),
                         "shape": "free", "positions": [{"unit": uid, "x": back[0], "z": back[1]}], "run": True,
@@ -4537,6 +4543,10 @@ class Tactician:
         if CTY.CTY1_ON:   # CTY1: city board of the siege attack (gates, fronts, square, goal), measure only
             CTY.update(self, st, foes, groups)
         GFR.apply(self, st, groups, foes, used)   # GE1 fix: the general under missile fire leaves their range (siege attack)
+        if ARB.ARB0_ON and ARB.ARB0_SIEGE_ON:   # ARB0 fix b: the owner, flip and move-flip meter in the siege path (log only)
+            ARB.meter(self).update(self, st, groups)
+        if CSW.CS1_SIEGE_WIDE_ON:   # CS1 fix 15.12.: several riders on a pack outside the walls ride wide (twai_cavsweep.siege_wide)
+            CSW.siege_wide(self, st, foes, groups)
         rest = [u["id"] for u in self.own(st) if u["id"] not in used]
         if rest:
             groups.append({"name": "others", "units": rest, "task": "halt", "engage_within_m": 40})

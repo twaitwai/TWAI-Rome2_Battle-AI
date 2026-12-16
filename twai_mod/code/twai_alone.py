@@ -55,6 +55,7 @@ import re
 ALN1_ON = True            # owner 17.11.: new switches on
 ALN1_AHEAD_M = 40.0       # brief: a foot target this far ahead of the real line front is clamped ...
 ALN1_VALUE = 1.5          # brief: ... when the local value there is under this
+KU_ALN1_ON = True         # KU1 fix 15.12.: the clamp's local value bar comes from twai_judge (goal, kind), a free advance is kept down to T - KU1_HYST; False = ALN1_VALUE
 ALN1_R_M = 80.0           # chosen by us: own and enemy units this close to the target count for the local value
 ALN1_LEASH_M = 30.0       # brief: DD1 takes block members with this leash
 ALN1_LONE_M = 50.0        # chosen by us: no other block member this close: the member is alone (two unit widths)
@@ -289,15 +290,18 @@ def gap_ref(u, q, own, keys, fwd, orders=None, skip=()):
 
 
 def _ku1(tac, st, u, ens, q, v, go, own):
-    """W2.1 KU1 shadow: the unit against the enemy nearest to its target with the local value v, ALN1's answer (the
-    advance is free) and ALN1_VALUE. Changes nothing. (Block 4, _lone, is a stay-or-fall-back question: not hooked.)"""
+    """W2.1 KU1: the unit against the enemy nearest to its target with the local value v, ALN1's answer (the advance is
+    free) and ALN1_VALUE. Returns the answer to use: shadow or off, go (nothing changes); KU1 fix 15.12.: live (KU_ALN1_ON),
+    KU1's own judgment (goal, kind, keep down to T - KU1_HYST). (Block 4, _lone, is a stay-or-fall-back question: not hooked.)"""
     try:
         KU = __import__("twai_judge")
-        if KU.KU1_MODE == "shadow" and ens:
+        if KU.KU1_MODE != "off" and ens:
             e = min(ens, key=lambda f: _d(_p(f), q))
-            KU.shadow(tac, st, "ALN1", u, e, KU.kind_of(tac, st, u, e, False, own), v, go, ALN1_VALUE)
+            return KU.decide(tac, st, "ALN1", u, e, KU.kind_of(tac, st, u, e, False, own), v, go, ALN1_VALUE,
+                             on=KU_ALN1_ON, key=("ALN1", u["id"]))
     except Exception as ex:  # noqa: BLE001
         __import__("twai_diag").swallow(getattr(tac, "log", None), "KU1", ex)
+    return go
 
 
 def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
@@ -329,8 +333,7 @@ def _clamp(tac, st, m, u, o, tgt, line, own, foes, fwd, ref=None):
     if ref is not None and "twai_vilpush" in __import__("sys").modules:   # VIL4g fix 09.12.: VIL1 attack = whole team
         team = _mod("twai_vilpush").team(tac, st, u, own, team, ens)
     v = value(tac, team, ens)
-    _ku1(tac, st, u, ens, q, v, v >= ALN1_VALUE, own)   # W2.1: KU1 shadow, log only
-    if v >= ALN1_VALUE:
+    if _ku1(tac, st, u, ens, q, v, v >= ALN1_VALUE, own):   # W2.1 / KU1 fix 15.12.: the advance is free (KU1's bar live)
         return None
     stop = front + ALN1_AHEAD_M
     here = _p(u)
