@@ -10,18 +10,23 @@ from the game folder (twai_paths.game_root).
 The pointer command also copies the switch files (twai_*_off.txt and the like) into the exchange folder.
 Switch XDIR1_ON (default on). Off: no twai_dir.txt is written (an old one is removed) and --dir is always the game folder.
 Start: python twai_xdir.py pointer --game <game folder>   prints the exchange folder ("" when off or not possible)
-       python twai_xdir.py pick --game <game folder> --exe <path of the running game program>   prints the --dir folder
+       python twai_xdir.py pick --game <game folder> --exe <path of the running game program> [--since <epoch> --wait <s>]
+           prints the --dir folder; with --since the folder of a fresh twai_log.txt (ATT64: second builds), see pick()
 """
 import argparse
 import os
 import re
 import shutil
 import sys
+import time
 
 import twai_paths as P
 
 XDIR1_ON = True   # XDIR1 switch: movable exchange folder (from twai_dir.txt)
 POINTER = "twai_dir.txt"
+LOG = "twai_log.txt"            # ATT64: the first file the Lua code appends to; a fresh one shows where it writes
+PUBLIC = "C:/Users/Public/"     # the Lua code's last folder
+FRESH_SLACK_S = 2.0             # ATT64: clock slack for the mtime test
 
 
 def _norm(p):
@@ -106,11 +111,66 @@ def runs_elsewhere(exe, game):
     return _norm(os.path.dirname(exe)) != _norm(game)
 
 
-def pick(game, exe, xdir=None, on=None):
-    """Folder the Python programs get as --dir: the exchange folder when the game program runs elsewhere, else the game folder."""
+def lua_folders(game, xdir=None, public=None):
+    """ATT64: the folders where the Lua code tries to append to twai_log.txt, in its order: the game folder, the folder
+    in twai_dir.txt, C:/Users/Public/. The pointer folder falls back to the exchange folder when the pointer text cannot
+    be read back as a folder (ANSI path)."""
+    out = [game]
+    ptr = read_pointer(game)
+    xdir = xdir or P.exchange_dir()
+    if ptr:
+        pf = os.path.normpath(ptr)
+        if os.path.isdir(pf):
+            out.append(xdir if xdir and _norm(xdir) == _norm(pf) else pf)
+        elif xdir and os.path.isdir(xdir):
+            out.append(xdir)
+    out.append(os.path.normpath(public or PUBLIC))
+    return out
+
+
+def fresh_folder(game, since, xdir=None, public=None):
+    """ATT64: the first folder of lua_folders whose twai_log.txt was written after the launch (mtime >= since), else None.
+    The starter moved the old logs away, so a fresh log tells where the Lua of THIS session writes."""
+    for f in lua_folders(game, xdir, public):
+        try:
+            if os.path.getmtime(os.path.join(f, LOG)) >= since - FRESH_SLACK_S:
+                return f
+        except OSError:
+            continue
+    return None
+
+
+def inside_game(exe, game):
+    """ATT64 fix: True when the running game program lies inside the game folder (a subfolder such as attila64)."""
+    try:
+        e = os.path.normcase(os.path.abspath(exe or ""))
+        g = os.path.normcase(os.path.abspath(game or ""))
+        return bool(exe) and bool(game) and e.startswith(g.rstrip("\\/") + os.sep)
+    except (TypeError, ValueError):
+        return False
+
+
+def pick(game, exe, xdir=None, on=None, since=None, wait=0, public=None, sleep=time.sleep, clock=time.time):
+    """Folder the Python programs get as --dir. With since (epoch seconds of the game launch): the folder where the Lua
+    really writes this session (fresh twai_log.txt, see fresh_folder), waited for up to wait seconds when the game program
+    does not run from the game folder (second builds). Otherwise, or when nothing shows up, the old rule: the exchange
+    folder when the game program runs elsewhere, else the game folder."""
     on = XDIR1_ON if on is None else on
-    if not on or not runs_elsewhere(exe, game):
+    if not on:
         return game
+    if since is not None:
+        end = clock() + wait
+        while True:
+            f = fresh_folder(game, since, xdir, public)
+            if f:
+                return f
+            if not runs_elsewhere(exe, game) or clock() >= end:
+                break
+            sleep(1)
+    if not runs_elsewhere(exe, game):
+        return game
+    if inside_game(exe, game):   # ATT64 fix: attila64 build runs from <game>\attila64 and its Lua writes into the game
+        return game              # folder; a boot slower than the wait must not send TWAI to the empty exchange folder
     xdir = xdir or P.exchange_dir()
     if not xdir or not os.path.isdir(xdir):
         return game
@@ -122,6 +182,8 @@ def main(argv=None):
     ap.add_argument("cmd", choices=("pointer", "pick"))
     ap.add_argument("--game", required=True)
     ap.add_argument("--exe", default="")
+    ap.add_argument("--since", type=float, default=None, help="ATT64: epoch seconds of the game launch")
+    ap.add_argument("--wait", type=float, default=0, help="ATT64: seconds to wait for a fresh twai_log.txt")
     a = ap.parse_args(argv)
     if a.cmd == "pointer":
         x = write_pointer(a.game)
@@ -129,7 +191,7 @@ def main(argv=None):
             sync_markers(a.game, x)   # XDIR1 fix: the switch files of the game folder count there too
         print(x or "")
     else:
-        print(pick(a.game, a.exe))
+        print(pick(a.game, a.exe, since=a.since, wait=a.wait))
     return 0
 
 

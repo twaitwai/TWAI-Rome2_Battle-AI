@@ -531,6 +531,8 @@ def _pool(tac, st, E, B, ctx, fronts, now):
         g = ctx["gof"].get(uid) or {}
         if g.get("task") == "attack" and g.get("target") != E["id"]:
             continue
+        if _mod("twai_village").holder_taken(tac, uid, g):
+            continue   # VIL6 guard (VIL4F_BF1_ON): a live VIL1 gap holder is no flanker (game test 20261217_115610: A1.3)
         if not _free(tac, u, ctx, now, E) or uid in ((tac.__dict__.get("_cmd5") or {}).get("loans") or ()):
             continue   # CMD5a: a unit on loan keeps its helper job
         if _foot(tac, u, T):

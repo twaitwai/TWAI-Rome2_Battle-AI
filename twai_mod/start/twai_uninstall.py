@@ -43,6 +43,7 @@ GAME_DIRS = ("twai", "twai_karten", "twai_maps", "twai_packdump")
 DEV_MARKERS = ("CLAUDE.md", os.path.join("twai_dev", "docs", "STAND.md"))
 SANITY_FILE = os.path.join("twai_mod", "code", "twai_paths.py")
 GAME_EXE = "Rome2.exe"   # the game process
+GAME_EXES = (GAME_EXE,)   # ATT64: same shape as in the Attila copy (no second-build entry here)
 YES = ("j", "ja", "y", "yes")
 # top-level names of a TWAI folder (ZIP or git clone), lower case; also every name starting with "twai" (pack, picture,
 # a release zip). Hard-coded: a player PC may not have twai_release.py. Any other name keeps the folder (foreign content).
@@ -111,13 +112,17 @@ def dev_copy(root):
 
 
 def game_running(run=subprocess.run):
-    """True while a Rome2.exe process runs. The 'no tasks' text is localized, so only the image name counts."""
-    try:
-        r = run(["tasklist", "/FI", "IMAGENAME eq %s" % GAME_EXE, "/FO", "CSV", "/NH"], capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    out = r.stdout if isinstance(r.stdout, str) else (r.stdout or b"").decode("utf-8", "replace")
-    return ('"%s"' % GAME_EXE.lower()) in out.lower()
+    """True while a game process (GAME_EXE, or the second build of GAME_EXES: ATT64) runs. The 'no tasks' text is
+    localized, so only the image name counts. Only the process list is read: the second game build folder is never touched."""
+    for exe in GAME_EXES:
+        try:
+            r = run(["tasklist", "/FI", "IMAGENAME eq %s" % exe, "/FO", "CSV", "/NH"], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        out = r.stdout if isinstance(r.stdout, str) else (r.stdout or b"").decode("utf-8", "replace")
+        if ('"%s"' % exe.lower()) in out.lower():
+            return True
+    return False
 
 
 def link_target(lnk, run=subprocess.run):

@@ -61,10 +61,12 @@ for p, rel in (("data.pack", "db/land_units_tables/data__"), ("local_en.pack", "
 with open(os.path.join(DUMP, "_bericht.json"), "w", encoding="utf-8") as f:
     json.dump({"packs": [{"pack": "tables_none.pack", "where": "data", "size": 1}]}, f)
 open(os.path.join(DATA, "twai_units_dei.json"), "w").write("{}")
+open(os.path.join(DATA, "twai_deployables_dei.json"), "w").write("{}")   # ATTFIX1: a set has its deployables file too
 B.write_json(MAN, {"ref": "dei", "default": "dei", "battle_pack_universe": ["base_mod.pack"],
                    "dumped": ["base_mod.pack", "data.pack", "local_en.pack"],
                    "sets": {"dei": {"packs": ["base_mod.pack", "data.pack", "local_en.pack"],
-                                    "battle_packs": ["base_mod.pack"], "files": {"units": "twai_units_dei.json"}}}},
+                                    "battle_packs": ["base_mod.pack"],
+                                    "files": {"units": "twai_units_dei.json", "deployables": "twai_deployables_dei.json"}}}},
              compact=False)
 used_mods(["base_mod.pack"], [os.path.join(WS, "111")])
 
@@ -94,6 +96,7 @@ def spy_replace(a, b):
 def write_units(name, n):
     with open(os.path.join(DATA, "twai_units_%s.json" % name), "w", encoding="utf-8") as f:
         json.dump({"u%d" % i: {} for i in range(n)}, f)
+    open(os.path.join(DATA, "twai_deployables_%s.json" % name), "w").write("{}")   # ATTFIX1
 
 
 def units_count(name):
@@ -118,7 +121,8 @@ def fake_build(c, argv):
     man["battle_pack_universe"] = sorted(set(man["battle_pack_universe"]) | set(known))
     write_units(name, BLOCK["units"] or 0)
     man["sets"][name] = {"packs": packs, "battle_packs": [p for p in packs if p in known],
-                         "files": {"units": "twai_units_%s.json" % name}, "note": argv[argv.index("--note") + 1]}
+                         "files": {"units": "twai_units_%s.json" % name, "deployables": "twai_deployables_%s.json" % name},
+                         "note": argv[argv.index("--note") + 1]}
     B.write_json(MAN, man, compact=False)
 
 
@@ -152,6 +156,15 @@ try:
     # 3. nothing changed: no work
     r = run()
     check("no change: status ok, no dump, no build", r["status"] == "ok" and not CALLS["dump"] and not CALLS["build"], r)
+    # ATTFIX1: a set that lacks its deployables file (built before) is rebuilt once, also when the mods did not change
+    import twai_deployables as DPL
+    if DPL.PER_SET:
+        os.remove(os.path.join(DATA, "twai_deployables_dei.json"))
+        r = run()
+        check("ATTFIX1: no change but the set lacks its deployables file: the set is rebuilt",
+              any("dei" in a[a.index("--set") + 1:a.index("--set") + 2] for a in CALLS["build"]), (r, CALLS["build"]))
+        r = run()
+        check("ATTFIX1: after that rebuild: no work", r["status"] == "ok" and not CALLS["build"], r)
     # 4. a new battle pack
     write_pack(os.path.join(GAME, "data", "new_battle.pack"), BATTLE + [("db/unit_abilities_tables/ab", b"a" * 5)], 2000)
     used_mods(["new_battle.pack", "base_mod.pack"], [os.path.join(WS, "111")])

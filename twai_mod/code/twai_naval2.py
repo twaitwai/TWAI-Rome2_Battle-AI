@@ -30,6 +30,13 @@ Port mode (SEA fix 12.12., twai_seaport): a city or settlement battle (kind sieg
 ships is active too, but the Commander then runs its normal tick for the land units and appends the lines of port_lines
 (only the ships NV leads this tick: no landing job, or waiting in the LND1a queue while the fight is on). A holding
 defender (twai_seaport) keeps its ships at the hold point and rams only enemy ships within PORT_HOLD_R of it.
+ATT-SEA (18.12., Attila data): Attila's naval_units_to_unit_abilites_junctions is empty; the ship abilities sit on the
+crew land unit (att_ramming_speed on ram and fire ships, refill_ammo on archer crews, douse_fire). SEA_CREW_ROW_ON: a ship
+whose ships-file row has no Row Hard takes the crew's ship speed ability (a self ability whose first phase raises
+stat_ship_move_speed) from the unit set's abilities json. SEA_SHOOT_ON: a ship that can neither ram nor board (Attila
+light archer ships; Rome II has none) and has a missile crew shoots (attack in fire mode) instead of the ram run, and gets
+no Row Hard. SEA_REFILL_ON: such a shooter with no ammunition left uses the crew's ammo refill ability (a phase that adds
+stat_remaining_ammo) once per active plus recharge time. Log "SEA: ...".
 """
 import json
 import math
@@ -42,6 +49,9 @@ import twai_navfire as NF    # NAV2: archer ships try fire arrows once (switch N
 import twai_seaport as SPT    # SEA fix 12.12.: port mode (switch SPT.SEA_PORT_ON)
 
 SEA_ON = True   # SEA switch (owner rules naval.2 to naval.7); False = ships stay with the game AI as before
+SEA_CREW_ROW_ON = True   # ATT-SEA: Row Hard from the crew's ship speed ability when the ships file has none (Attila)
+SEA_SHOOT_ON = True      # ATT-SEA: a ship without ram and boarding but with a missile crew shoots (fire mode), no ram run
+SEA_REFILL_ON = True     # ATT-SEA: a shooter without ammunition uses the crew's ammo refill ability (Attila refill_ammo)
 
 # TWAI tuning values (not mod values; the owner confirms them after his game test)
 NEIGHBOUR_M = 150.0      # fleet together: every war ship has another own war ship this close
@@ -178,10 +188,56 @@ def port_lines(cmd, st, out):
 
 
 class Info:
-    __slots__ = ("transport", "can_ram", "speed", "radius", "row")
+    __slots__ = ("transport", "can_ram", "speed", "radius", "row", "crew_row", "shooter", "refill")
 
-    def __init__(self, transport, can_ram, speed, radius, row):
+    def __init__(self, transport, can_ram, speed, radius, row, crew_row=None, shooter=False, refill=None):
         self.transport, self.can_ram, self.speed, self.radius, self.row = transport, can_ram, speed, radius, row
+        self.crew_row = crew_row   # ATT-SEA: Row Hard from the crew's abilities (SEA only, not the LND1 landing row)
+        self.shooter = shooter     # ATT-SEA: no ram, no boarding, a missile crew: attack in fire mode
+        self.refill = refill       # ATT-SEA: {"ability", "active_s", "recharge_s"} of the crew's ammo refill, or None
+
+
+def _phases(rec):
+    return [p for p in (rec or {}).get("phases") or [] if isinstance(p, dict)]
+
+
+def _stat(phase, stat, how):
+    """The value of one stat effect of an ability phase, else None."""
+    for e in phase.get("stats") or []:
+        if isinstance(e, (list, tuple)) and len(e) >= 3 and e[0] == stat and e[1] == how:
+            try:
+                return float(e[2])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def crew_abilities(db, utype):
+    """ATT-SEA: (Row Hard row, refill row) from the abilities of a ship's crew unit in the unit set (Attila: the ship
+    abilities sit on the crew land unit). Row Hard = a non-passive ability whose first phase multiplies
+    stat_ship_move_speed by more than 1 (the largest wins; Douse Fire 0.5 and Replenish Ammo 0.25 do not count); refill =
+    an ability with a phase that adds stat_remaining_ammo. Rows carry the keys row_hard() reads; (None, None) without data."""
+    try:
+        d = (db.get(utype) or {}) if db is not None else {}
+        path = getattr(db, "abil_path", None)
+    except Exception:   # noqa
+        return None, None
+    keys = list(d.get("abilities") or []) + [k for k in d.get("active_abilities") or [] if k not in (d.get("abilities") or [])]
+    table = load_ships(path) if keys and path else {}
+    row, best, refill = None, 1.0, None
+    for k in keys:
+        rec = table.get(k)
+        if not isinstance(rec, dict) or rec.get("passive"):
+            continue
+        ph = _phases(rec)
+        times = {"ability": k, "active_s": rec.get("active_time"), "recharge_s": rec.get("recharge_time")}
+        m = _stat(ph[0], "stat_ship_move_speed", "mult") if ph else None
+        if m is not None and m > best:
+            best = m
+            row = dict(times, speed_mult=m, initial_s=0.0, source="crew")
+        if refill is None and any((_stat(p, "stat_remaining_ammo", "add") or 0.0) > 0.0 for p in ph):
+            refill = times
+    return row, refill
 
 
 class Sea:
@@ -208,6 +264,7 @@ class Sea:
         self.target = {}       # uid -> enemy id it rams
         self.last = {}         # uid -> (order, tick) last sent
         self.row_used = {}     # uid -> tick of the last Row Hard
+        self.refill_used = {}  # ATT-SEA: uid -> tick of the last ammo refill
         self.coast = {}        # uid -> ("coast", (x, z)) | ("board",)
         self.released = set()
         self.told = set()
@@ -219,9 +276,15 @@ class Sea:
         if t not in self._info:
             row = self.table.get(t)
             if row is not None:
+                crew_row, refill = crew_abilities(self.db, t) if (SEA_CREW_ROW_ON or SEA_REFILL_ON) else (None, None)
+                crew = row.get("crew") or {}
+                shooter = bool(SEA_SHOOT_ON and row.get("class") != "shp_trn" and not row.get("can_ram", True)
+                               and not row.get("can_board", True) and crew.get("missile"))
                 i = Info(row.get("class") == "shp_trn", bool(row.get("can_ram", True)),
                          float(row.get("speed") or self.fb_speed), float(row.get("radius") or self.fb_radius),
-                         (row.get("row_hard") or [None])[0])
+                         (row.get("row_hard") or [None])[0],
+                         crew_row=crew_row if SEA_CREW_ROW_ON and not row.get("row_hard") and not shooter else None,
+                         shooter=shooter, refill=refill if SEA_REFILL_ON and shooter else None)
             else:
                 role = None
                 try:
@@ -266,7 +329,8 @@ class Sea:
             self.say("land", "own land units %s stay with the game AI in the sea battle" % ", ".join(land))
         if not own:
             return []
-        war = [u for u in own if not self.info(u).transport]
+        # ATT-SEA: shooters stand off, so they neither hold the fleet together nor get a diekplous lane
+        war = [u for u in own if not self.info(u).transport and not self.info(u).shooter]
         self.phase(war, own, foes_all, now)
         fmap = {e["id"]: e for e in foes}
         extra = []
@@ -278,12 +342,16 @@ class Sea:
                 o = self.hold_order(u, foes, foes_all, hold, spots[uid])
             elif self.info(u).transport:
                 o = self.transport_order(u, foes, foes_all, coast)
+            elif self.info(u).shooter:   # ATT-SEA (SEA_SHOOT_ON): no ram, no boarding: shoot, no diekplous lane
+                o = self.ram_order(u, foes, foes_all)
             elif not self.chaos and uid not in self.passed and foes:
                 o = self.diek_order(u, war, foes)
             else:
                 o = self.ram_order(u, foes, foes_all)
             if o is not None and o[0] == "attack":
                 extra += self.row_hard(u, fmap.get(o[1]), now)
+            if self.info(u).shooter:   # ATT-SEA (SEA_REFILL_ON): a dry shooter refills, also in the port hold
+                extra += self.refill(u, now)
             line = self.emit(u, o, now)
             if line:
                 lines.append(line)
@@ -437,15 +505,16 @@ class Sea:
             why = "in front"
             if cur is not None and not self.cost(u, best) < KEEP_K * self.cost(u, cur):
                 best = cur
+        shoot = self.info(u).shooter
         if best["id"] != self.target.get(uid):
-            self.log("SEA: %s rams %s (%s, %.0f m)" % (uid, best["id"], why, dist(u, best)))
+            self.log("SEA: %s %s %s (%s, %.0f m)" % (uid, "shoots at" if shoot else "rams", best["id"], why, dist(u, best)))
         self.target[uid] = best["id"]
-        return ("attack", best["id"])
+        return ("attack", best["id"], "fire") if shoot else ("attack", best["id"])
 
     def row_hard(self, u, e, now):
         """Row Hard about ROW_HARD_M before impact, with the ship's own times from the ships file."""
-        r = self.info(u).row
-        if not r or not r.get("ability") or e is None or self.gap(u, e) > ROW_HARD_M:
+        r = self.info(u).row or self.info(u).crew_row   # ATT-SEA: the crew's ship speed ability (Attila ram speed)
+        if self.info(u).shooter or not r or not r.get("ability") or e is None or self.gap(u, e) > ROW_HARD_M:
             return []
         if now - self.t0 < float(r.get("initial_s") or 0):
             return []
@@ -454,6 +523,19 @@ class Sea:
             return []
         self.row_used[u["id"]] = now
         self.log("SEA: %s Row Hard %s (%s %.0f m ahead)" % (u["id"], r["ability"], e["id"], self.gap(u, e)))
+        return ["o=%s,ability,%s" % (u["id"], r["ability"])]
+
+    def refill(self, u, now):
+        """ATT-SEA (SEA_REFILL_ON): a shooter with no ammunition left uses its crew's ammo refill ability, at most once per
+        active plus recharge time (the game slows the ship meanwhile)."""
+        r = self.info(u).refill
+        if not r or u.get("ammo") is None or u["ammo"] > 0:
+            return []
+        last = self.refill_used.get(u["id"])
+        if last is not None and now - last < float(r.get("active_s") or 0) + float(r.get("recharge_s") or 0):
+            return []
+        self.refill_used[u["id"]] = now
+        self.log("SEA: %s out of ammunition: %s" % (u["id"], r["ability"]))
         return ["o=%s,ability,%s" % (u["id"], r["ability"])]
 
     # --- naval.6 transports
@@ -504,8 +586,9 @@ class Sea:
         last = self.last.get(uid)
         lo, lt = last if last else (None, None)
         if o[0] == "attack":
-            due = lo is None or lo[0] != "attack" or lo[1] != o[1] or now - lt >= ATTACK_RESEND_S
-            line = X.fmt(uid, ("attack", o[1], "melee"))   # naval.3/4: melee on = the ram run, also for missile ships
+            due = lo is None or lo[0] != "attack" or tuple(lo[1:]) != tuple(o[1:]) or now - lt >= ATTACK_RESEND_S
+            # naval.3/4: melee on = the ram run, also for missile ships; ATT-SEA: a shooter's order carries "fire"
+            line = X.fmt(uid, ("attack", o[1], o[2] if len(o) > 2 else "melee"))
         elif o[0] == "move":
             if lo is None or lo[0] != "move":
                 due = True

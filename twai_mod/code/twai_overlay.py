@@ -204,7 +204,7 @@ class Overlay:
                 c.destroy()
             for g in (d.get("groups") or [])[:10]:
                 row = tk.Frame(self.groups, bg=BG)
-                tk.Label(row, text=g.get("name", "?"), bg=BG, fg=FG, font=self.f_grp).pack(side="left")
+                tk.Label(row, text=group_label(d, g), bg=BG, fg=FG, font=self.f_grp).pack(side="left")
                 tk.Label(row, text=" " + str(g.get("task", "")), bg=BG, fg=GOLD, font=self.f_task).pack(side="left")
                 row.pack(fill="x")
             if d.get("groups"):
@@ -271,6 +271,19 @@ class Overlay:
             self.top_at = now
             keep_on_top(self.root)
         self.root.after(500, self.tick)
+
+
+CLAUDE_WORDS = ("claude", "sonnet", "opus", "haiku", "fable")   # a feed source with one of these: Claude was asked
+
+
+def group_label(d, g):
+    """The group name for the display. Fix 17.12. (owner, Attila test 20261217_220713): directive groups are named
+    "Claude: <uid>" also when the local review gave them (level easy, no Claude call); without Claude in the feed source
+    they show as "Review: <uid>". Display only: the group name inside TWAI stays (the arbiter keys on it)."""
+    name = str(g.get("name", "?"))
+    if name.startswith("Claude:") and not any(k in str(d.get("source") or "").lower() for k in CLAUDE_WORDS):
+        return "Review:" + name[len("Claude:"):]
+    return name
 
 
 def main():

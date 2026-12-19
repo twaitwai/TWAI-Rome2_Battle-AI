@@ -8,6 +8,9 @@ import os
 import tempfile
 
 import twai_genabil as GA
+
+# ATTFIX1: this test's commander data is the Rome II / DeI file (rom_general_ability_enable_*): the Rome II rules
+GA.ENABLE_PREFIX, GA.ENABLE_SCOPE, GA.LEVEL_SUFFIX = "rom_general_ability_enable_", "this_general", False
 GA.GA3_ON = False   # GA3 (07.12.) changed the rally/inspire reflex (H1 morale, important units) and the refusal rule; this test pins the Z23 rules
 import twai_tactics as T
 T.GENERAL_ONLY_ROUTING = False   # Z13z6: part 6 checks the step-up spot with the old strike rule (it passed by its timing)

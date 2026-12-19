@@ -169,6 +169,15 @@ def _ge1_keep(com, u, men_lost, foes):
         return False
 
 
+def _vr(com, st, uid):
+    """VRIDER (switch twai_vrider.VRIDER_DG1_ON): the rider keeps a committed charge this tick (lazy, never raises)."""
+    try:
+        VR = sys.modules.get("twai_vrider") or __import__("twai_vrider")
+        return bool(VR.VRIDER_DG1_ON and VR.holds(com.tac, st, uid))
+    except Exception:  # noqa
+        return False
+
+
 def _V5():
     return sys.modules.get("twai_vil5") or __import__("twai_vil5")   # VIL5, lazy (no load-time import)
 
@@ -204,6 +213,9 @@ def _run(com, st, lines, fmt):
             continue
         if _GH6().held(getattr(com, "tac", None), uid, now):   # GE6: a guard held in melee at the general stays
             _end(com, s, uid, "GE6 guard holds", now)
+            continue
+        if _vr(com, st, uid):   # VRIDER: a committed village charge is no withdraw (a lost man is no emergency)
+            _end(com, s, uid, "VRIDER committed charge", now)
             continue
         o = com.ex.last.get(uid)
         if not o or (o[0] != "move" and not D2.kind(o)):   # DG1b: a halt, zone or defend with a place too

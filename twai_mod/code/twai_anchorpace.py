@@ -7,7 +7,8 @@ anchor (missile slot anchor + 35 m, line 2 anchor - 50 m, the MS1 escort place) 
 
 Rule: no anchor step while the anchor lies more than AP1_LEAD_M ahead (along fwd) of the line reference. Reference:
 CO1's reference unit, the rearmost line 1 foot unit (no cavalry, no missile foot, not routing, not withdrawn) that CO1's
-stuck rule does not leave out (tac._co1["stuck"], fix 21.11.). No reference (no line 1 foot unit): the old rule.
+stuck rule does not leave out (tac._co1["stuck"], fix 21.11.), nor GATHER1b's late part that has not joined the main
+army yet (twai_gather.apart, GT-ATT-1812). No reference (no line 1 foot unit): the old rule.
 A held anchor still turns its facing to the enemy (update_phase does that with step 0). After AP1_MAX_HOLD_S of
 holding the anchor steps once anyway (safety: a reference that never arrives must not stop the advance).
 A Claude plan anchor (set_plan) is never changed: AP1 only shortens the step. Field battles only (twai_linekeep.gate:
@@ -38,6 +39,7 @@ def line_ref(tac, st):
     if not ref:
         return None
     stuck = set((tac.__dict__.get("_co1") or {}).get("stuck") or ())
+    stuck |= LK._mod("twai_gather").apart(tac, st)   # GATHER1b (own switch): a late part far away is no reference
     base = [u for u in ref if u["id"] not in stuck] or ref
     u = min(base, key=lambda a: (LK.dot(LK.p_(a), fwd), a["id"]))
     return LK.dot(LK.p_(u), fwd), u["id"]

@@ -187,8 +187,11 @@ def _update(tac, st, foes):
     return True
 
 
-def _block_attack(tac, st, foes, now, tag="DA1"):
-    """One attack directive for the block member nearest to the enemy foot in front: BA1 moves the whole block."""
+def _block_attack(tac, st, foes, now, tag="DA1", arb=False, depth=None):
+    """One attack directive for the block member nearest to the enemy foot in front: BA1 moves the whole block.
+    arb (GT-ATT-1812b, SO1F): the holder is chosen only among members that twai_arbclaim lets a directive take and whose
+    BA1 safety does not fire (as REAR1's block attack), and its claim is written (class directive). depth: the front
+    window (GT-ATT-1812b: the stand-off's reach for SO1 and CMD6b), None = BA1_FRONT_M."""
     import twai_blockattack as BA
     import twai_pikewall as PW
     if not BA.BA1_ON:
@@ -198,13 +201,21 @@ def _block_attack(tac, st, foes, now, tag="DA1"):
     dirs = getattr(tac, "directives", None)
     if not members or dirs is None or any(m["id"] in dirs for m in members):
         return
-    ahead = BA.front(tac, foes, members)
+    ahead = BA.front(tac, foes, members, depth)
     if not ahead:
         return
     e = ahead[0]
-    u = min(members, key=lambda m: _d(_p(m), _p(e)))
+    ACL = __import__("twai_arbclaim") if arb else None
+    if arb:
+        members = [m for m in members if ACL.may_take(tac, m["id"], "directive", now, log=True)
+                   and BA._safety(tac, st, foes, m, now) is None]
+        if not members:
+            return
+    u = min(members, key=lambda m: (_d(_p(m), _p(e)), m["id"]) if arb else _d(_p(m), _p(e)))
     dirs[u["id"]] = ({"unit": u["id"], "action": "attack", "target": e["id"], "why": tag + " superiority"},
                      now + DA1_DIRECTIVE_S, now)
+    if arb:
+        ACL.write(tac, u["id"], "directive", "%s block attack" % tag, now)
     tac.log("%s: the block attacks as one (BA1): %s on %s" % (tag, u["id"], e["id"]))
 
 

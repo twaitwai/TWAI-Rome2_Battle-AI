@@ -375,9 +375,14 @@ def main():
     import twai_cavsweep as CSG
     cs1pack = (CSG.CS1_PACK_ON, CSG.CS1_PAIR_ON)
     CSG.CS1_PACK_ON = CSG.CS1_PAIR_ON = False
+    # GT-ATT-1812b (SO1F: fire on the line is a stand-off reason at once): this old-rule run then changes (the line 1
+    # advance under fire starts earlier and the general passes 2 m from an enemy once): pinned off there as well
+    import twai_standoff as SOF
+    so1f, SOF.SO1F_ON = SOF.SO1F_ON, False
     try:
         old = run(path, False)["general_min_dist"]
     finally:
+        SOF.SO1F_ON = so1f
         GPG.GE4_OWN_SLOT_ON, WPCG.REPLY1_PIC_ON, GPG.GE4_RUN_FAR_ON, GCV.CMD3G_ALL_ON = ge4own, wpic, ge4run, cmd3all
         CSG.CS1_PACK_ON, CSG.CS1_PAIR_ON = cs1pack
         (GNP.GN1_ON, T.SU1_ON, GX.GE2_ON, WL.FLD7_ON, PKWG.PKW1_SLOTWAIT_ON, OSG.OS1_ON, BTG.BA2B_ON,

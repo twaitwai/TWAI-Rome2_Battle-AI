@@ -112,6 +112,8 @@ def parse(text):
                 out["items"].append((int(k), p, c, name))
     if out["end"] is None:
         return "the file has no end line (the bridge is still writing it)"
+    import twai_attmaps as AM   # CITY-ATT: Attila bridge filler lines out (Rome II: unchanged)
+    out["items"] = AM.drop_repeats(out["items"])
     return out
 
 

@@ -65,7 +65,7 @@ def config(game, here=None, cfg=None):
          "dump": dev_dump if os.path.isdir(dev_dump) else P.data_path(game, "twai_packdump", write=True),
          "workshop": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(game))), "workshop", "content",
                                   "214950"),
-         "ammo": os.path.join(here, "twai_ammo.json"), "used_mods": os.path.join(game, US.USED_MODS)}
+         "ammo": os.path.join(here, "twai_ammo.json"), "used_mods": P.used_mods_path(game)}   # ATT64
     c["schema"] = next((p for p in (P.data_path(game, "schema_rom2.ron"),
                                     os.path.join(os.path.dirname(here), "data", "schema_rom2.ron"),
                                     os.path.join(twai, "twai_dev", "data", "schema_rom2.ron")) if os.path.isfile(p)),
@@ -257,6 +257,15 @@ def has_units(man, name, out):
     return bool(f) and os.path.isfile(os.path.join(out, f))
 
 
+def has_deployables(man, name, out):
+    """ATTFIX1: the set's deployables file is there, or the game does not use one (twai_deployables.PER_SET)."""
+    import twai_deployables as DPL
+    if not DPL.PER_SET:
+        return True
+    f = (((man.get("sets") or {}).get(name) or {}).get("files") or {}).get("deployables")
+    return bool(f) and os.path.isfile(os.path.join(out, f))
+
+
 def auto_name(active):
     if not active:
         return VANILLA_SET   # Z30: no battle mods = Rome 2 as it is
@@ -318,7 +327,7 @@ def _check(game, here, ch, log, diag, cfg, dry):
     if ch is None:
         ch = US.choose(game, here)
     man = _read_json(os.path.join(c["out"], US.MANIFEST)) or {}
-    exact = bool(ch.get("exact")) and has_units(man, ch.get("set"), c["out"])
+    exact = bool(ch.get("exact")) and has_units(man, ch.get("set"), c["out"]) and has_deployables(man, ch.get("set"), c["out"])   # ATTFIX1
     dirty = list((st or {}).get("dirty") or [])
     lost = {n.lower() for n in lost_dumps(c["dump"], list(locs))}   # DB1: empty pack folders in the dump
     if st and st.get("fp") == fp and exact and not dirty and not lost:
@@ -437,7 +446,7 @@ def plan_builds(man, mods, dirty, used_mods, out, tmpl=None, base=None):
         builds.append((auto_name(active), ["--used-mods", used_mods, "--base-packs"] + base,
                        "auto build %s: %s" % (time.strftime("%Y-%m-%d"), ", ".join(active) or "no battle mods, vanilla Rome 2")))
     elif (game_dirty or any(p.lower() in dl for p in sets[exact].get("battle_packs", []))
-          or not has_units(man, exact, out) or ref_new):   # REL2: a set built before the reference set gets its scale maps now
+          or not has_units(man, exact, out) or not has_deployables(man, exact, out) or ref_new):   # REL2: a set built before the reference set gets its scale maps now
         builds.append((exact, ["--used-mods", used_mods, "--base-packs"] + base, sets[exact].get("note", "")))
     builds = list({b[0]: b for b in builds}.values())   # one build per set name (the last plan of a name wins)
     builds.sort(key=lambda b: b[0] != ref)

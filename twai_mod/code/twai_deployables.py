@@ -27,6 +27,14 @@ Build: python twai_deployables.py --dump <twai_packdump> --schema <schema_rom2.r
 import json
 import os
 
+try:   # ATTFIX1: per game (Attila: twai_game); Rome II has no twai_game.py and keeps the values below
+    import twai_game as _GM
+except ImportError:
+    _GM = None
+PER_SET = bool(getattr(_GM, "DEPLOYABLES_PER_SET", False))   # Attila: twai_deployables_<set>.json built by AB1, no old file
+SCOPE = getattr(_GM, "DEPLOYABLES_SCOPE", "this_army")        # effect scope of a bundle row that counts
+SKIP_ZERO = bool(getattr(_GM, "DEPLOYABLES_SKIP_ZERO", False))   # a row with count 0 gives no deployable
+
 DPL2_ON = True
 
 DATA = "twai_deployables.json"
@@ -81,7 +89,9 @@ def build(dump, packs, schema):
     bundles = {}
     for r in _merged(dump, packs, "effect_bundles_to_effects_junctions", schema,
                      lambda r: (r.get("effect_bundle_key"), r.get("effect_key"))):
-        if r.get("effect_key") in eff and str(r.get("effect_scope") or "").startswith("this_army"):
+        if r.get("effect_key") in eff and str(r.get("effect_scope") or "").startswith(SCOPE):
+            if SKIP_ZERO and int(round(r.get("value") or 0)) <= 0:
+                continue   # ATTFIX1: Attila lists every deployable in every stance bundle, most with count 0
             b = bundles.setdefault(r["effect_bundle_key"], {})
             for d in eff[r["effect_key"]]:
                 b[d] = b.get(d, 0) + int(round(r.get("value") or 0))
@@ -99,8 +109,30 @@ def build(dump, packs, schema):
 
 # ---------------------------------------------------------------- lookup
 
+def set_file(game_dir):
+    """ATTFIX1: path of twai_deployables_<set>.json of the active unit set (manifest key "deployables"), or None."""
+    try:
+        import twai_unitset as US
+        return US.choose(game_dir).get("files", {}).get("deployables")
+    except Exception:  # noqa
+        return None
+
+
+def missing_text():
+    return ("no deployables file built for the active unit set (AB1 builds it; the Rome II file is not used)" if PER_SET
+            else "no " + DATA)
+
+
 def load(game_dir):
-    """twai_deployables.json from the data folder (twai_paths.data_path) or next to this file; None without it."""
+    """twai_deployables.json from the data folder (twai_paths.data_path) or next to this file; None without it.
+    ATTFIX1 (Attila, PER_SET): only the file AB1 built for the active unit set; never the old Rome II file."""
+    if PER_SET:
+        p = set_file(game_dir)
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError, TypeError):
+            return None
     cands = []
     try:
         import twai_paths as P
@@ -230,7 +262,7 @@ def setup(tac, game_dir, log=None, lines=None, st=None):
         data = load(game_dir)
         if not lines or not data:
             if log:
-                log("DPL2: deployables unknown (%s)" % ("no twai_prebattle.txt" if not lines else "no " + DATA))
+                log("DPL2: deployables unknown (%s)" % ("no twai_prebattle.txt" if not lines else missing_text()))
             return None
         s["data"], s["kv"] = data, kv_of(lines)
         s["exp"] = expect(data, s["kv"], st=st)

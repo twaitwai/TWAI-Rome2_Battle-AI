@@ -29,6 +29,7 @@ import twai_cavdefence as CD
 import twai_cavroute as CR
 import twai_streetcav as SC
 import twai_streets as STR
+import twai_vrider as VR   # VRIDER: a rider's attack is kept (VR.VRIDER_RG_ON)
 import twai_rearlend as RGL   # RGL1: a quiet blockade holder is lent when no free spear is there
 from twai_unitq import ammo_spent   # owner 12.12.: 0 ammunition is dry (unknown is not)
 
@@ -344,6 +345,10 @@ def cavalry(tac, st, m, e, v, own, foes, taken, out):
     front = {"id": "front", "x": e["x"] + 50.0 * fv[0] / n, "z": e["z"] + 50.0 * fv[1] / n}   # SN3a "pinner": arrive behind
     for u in sorted(own, key=lambda x: x["id"]):
         uid, rd = u["id"], m["ride"].get(u["id"])
+        if uid not in taken and VR.VRIDER_RG_ON and VR.holds(tac, st, uid):   # VRIDER: the attack it wrote goes on, no route move
+            out[uid] = VR.attack_group(tac, uid)
+            taken.add(uid)
+            continue
         if uid in taken or (rd and rd["tid"] != e["id"] and rd["tid"] in m["ep"]):
             continue
         sr = scm["rec"].get(uid)
@@ -374,6 +379,7 @@ def cavalry(tac, st, m, e, v, own, foes, taken, out):
             tac.notes[uid] = "Rear guard: rides by street into the rear of %s" % e["id"]
         elif g is not None and g > CA.CA_SIDE_DEG:
             out[uid] = _g(uid, "attack", name=name, target=e["id"], run=True, on_target_lost="halt", cycle=False)
+            VR.start(tac, st, uid, e["id"], out[uid])   # VRIDER: a started charge, kept until contact plus the melee time
             tac.notes[uid] = "Rear guard: charges %s from its rear (%.0f deg)" % (e["id"], g)
         else:
             out[uid] = dict(SC._move(uid, CA.side_pt(e, pos(u)) if g is not None and g < CA.CA_SIDE_DEG else CA.rear_pt(e)),

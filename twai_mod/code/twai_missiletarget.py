@@ -22,6 +22,8 @@ SK1's fallback pick; MS1 (twai_mcover): cover list, MC_COVER_M, ARB2 claims, the
    (MC_COVER_M - MTP1_COVER_PAD_M from the nearest cover unit, towards the firing place), facing its target, gait of
    the old group. Hysteresis: on above MC_COVER_M, off below MC_COVER_M - MTP1_HYST_M, a cover move holds MTP1_HOLD_S.
    A unit in melee, a unit held by a higher ARB2 claim and a unit without cover units stay as they are.
+   GT-ATT-1812 (GATHER1b switch): a missile unit of a far late part (twai_gather.apart) takes its cover only from the
+   foot of that part (session 20261218_151431: A1.25 and others walked 270 to 310 m to the main army's A1.5).
 Log "MTP1: A1.10 shoots the missile rider E1.7 (60 m, in range)", "MTP1: A1.10 has no own foot within 70 m of its
 firing place (nearest A1.4 140 m): stays near A1.4"; one line per key per MTP1_SAY_S; one "MTP1 error" line per battle.
 State tac._mtp1. Switch MTP1_ON (False: every hook returns its input). Never raises. No import of twai_tactics."""
@@ -238,6 +240,9 @@ def _cover(tac, st, groups, by_unit, u, g, sp, cover_units, foes, reach):
     uid, now = u["id"], st.get("tick") or 0
     m = _mem(tac)
     pool = [a for a in cover_units if a["id"] != uid and entered(tac, a)]   # fix 15.12.: a unit off the map is no cover
+    ap = sys.modules["twai_gather"].apart(tac, st) if "twai_gather" in sys.modules else ()
+    if uid in ap:   # GATHER1b (GT-ATT-1812): a far late part's missiles stay with its own foot, not the main army's
+        pool = [a for a in pool if a["id"] in ap] or pool
     if not pool or any(_d(_p(u), _p(e)) < reach for e in foes if not TRIP.rt(e, "T01-339", "twai_missiletarget._cover")):
         m["cov"].pop(uid, None)
         return False   # no cover units, or in melee: it fights where it stands

@@ -60,6 +60,35 @@ ENABLE = {
     "war_cry": ["com_war_cry_group", "com_war_cry"],
 }
 ENABLE_PREFIX = "rom_general_ability_enable_"
+# ATTFIX1: per game (twai_game.GENABIL_*; Rome II has no twai_game.py and keeps the values above and below). Attila: the
+# enable effect is att_effect_general_ability_enable_<name>_<level>, the battle key att_gen_<family>_<level 01..05>.
+# The module keeps one internal key per ability (com_rally, ...) and sends/reads the wire key (GenAbil.wire).
+try:
+    import twai_game as _GM
+except ImportError:      # Rome II
+    _GM = None
+ENABLE_SCOPE = getattr(_GM, "GENABIL_SCOPE", "this_general")
+LEVEL_SUFFIX = bool(getattr(_GM, "GENABIL_LEVEL_SUFFIX", False))
+KEY_PREFIX = getattr(_GM, "GENABIL_KEY_PREFIX", None)       # wire key prefix; None: no wire keys (Rome II)
+WIRE = dict(getattr(_GM, "GENABIL_WIRE", {}))               # effect name -> (internal key, wire key format)
+if _GM is not None and hasattr(_GM, "GENABIL_ENABLE_PREFIX"):
+    ENABLE_PREFIX = _GM.GENABIL_ENABLE_PREFIX
+for _n, _ks in dict(getattr(_GM, "GENABIL_NAMES", {})).items():
+    NAMES[_n] = list(_ks)
+ABILITY_ENUM = sorted(NAMES)
+WIRE_LEVELS = tuple(getattr(_GM, "GENABIL_LEVELS", ()))
+# wire key -> internal key, every level
+WIRE_REV = {fmt % n: ck for (ck, fmt) in WIRE.values() for n in WIRE_LEVELS}
+
+
+WIRE_FMT = {ck: fmt for (ck, fmt) in WIRE.values()}     # internal key -> wire key format
+
+
+def canon_key(key):
+    """Internal key of a wire key (att_gen_rally_03 -> com_rally); any other key is returned as it is."""
+    return WIRE_REV.get(key, key)
+
+
 ASSUMED = ("com_rally", "com_inspire_unit")     # no campaign data: the two basic ones are tried
 
 # (range m, recharge s, active s, uses; -1 = unlimited) - fallback when twai_abilities.json is missing
@@ -141,9 +170,34 @@ from twai_unitq import xz_pos as pos
 from twai_unitq import LogTailBase as _LogTailBase   # P2b B logtail
 
 
-def commander_abilities(pb_lines, eff):
+def _wire_add(wire, key, wk):
+    """ATTFIX1: add wire key wk to wire[key], the list sorted high level first (the key names end in the level)."""
+    if wire is not None and wk:
+        lst = wire.setdefault(key, [])
+        if wk not in lst:
+            lst.append(wk)
+            lst.sort(reverse=True)
+
+
+def _enabled(effect):
+    """ATTFIX1: (internal keys, wire key or None) an enable effect opens, or ([], None). Rome II: ENABLE_PREFIX + name;
+    Attila: name_<level> (the level picks the wire key att_gen_<family>_<level>)."""
+    name = effect[len(ENABLE_PREFIX):]
+    wire = None
+    if LEVEL_SUFFIX:
+        base, _, lv = name.rpartition("_")
+        if not (base and lv.isdigit()):
+            return [], None
+        name = base
+        if name in WIRE and int(lv) in WIRE_LEVELS:
+            return [WIRE[name][0]], WIRE[name][1] % int(lv)
+    return ENABLE.get(name, []), wire
+
+
+def commander_abilities(pb_lines, eff, wire=None):
     """Keys the AI commander has from skills and traits. pb_lines = lines of twai_prebattle.txt, eff = twai_general_effects.json.
-    Returns (dict key -> source text, known). known False: no usable file (then the basic two are assumed by the caller)."""
+    Returns (dict key -> source text, known). known False: no usable file (then the basic two are assumed by the caller).
+    ATTFIX1: wire (a dict, Attila) is filled with internal key -> wire keys, the highest level first."""
     if not pb_lines:
         return {}, False
     skills_db, traits_db = (eff or {}).get("skills", {}), (eff or {}).get("traits", {})
@@ -171,9 +225,11 @@ def commander_abilities(pb_lines, eff):
                 lvn = 1
             t = traits_db.get("%s_%d" % (k, lvn)) or traits_db.get(k) or {}
             for e in t.get("effects", []):
-                if e.get("effect", "").startswith(ENABLE_PREFIX) and e.get("scope", "this_general").startswith("this_general"):
-                    for key in ENABLE.get(e["effect"][len(ENABLE_PREFIX):], []):
+                if e.get("effect", "").startswith(ENABLE_PREFIX) and e.get("scope", ENABLE_SCOPE).startswith(ENABLE_SCOPE):
+                    keys, wk = _enabled(e["effect"])
+                    for key in keys:
                         out.setdefault(key, "trait %s" % k)
+                        _wire_add(wire, key, wk)
         elif l.startswith(side + ".skill="):
             k = l.split("=", 1)[1].strip()
             s = (skills_db.get(k) or {}).get("levels", {})
@@ -181,8 +237,10 @@ def commander_abilities(pb_lines, eff):
             for lv in ("2", "3"):
                 for e in s.get(lv, []):
                     if e.get("effect", "").startswith(ENABLE_PREFIX):
-                        for key in ENABLE.get(e["effect"][len(ENABLE_PREFIX):], []):
+                        keys, wk = _enabled(e["effect"])
+                        for key in keys:
                             out.setdefault(key, "skill %s (level unknown)" % k)
+                            _wire_add(wire, key, wk)
     return out, True
 
 
@@ -195,13 +253,14 @@ class GenAbil:
             try:
                 with open(abil_path, "r", encoding="utf-8") as f:
                     for k, v in json.load(f).items():
-                        if k.startswith("com_") and isinstance(v, dict):
+                        if (k.startswith("com_") or (KEY_PREFIX and k.startswith(KEY_PREFIX))) and isinstance(v, dict):
                             self.info[k] = (v.get("effect_range", 0) or 0, max(0, v.get("recharge_time", 0) or 0),
                                             max(0, v.get("active_time", 0) or 0), v.get("num_uses", -1))
                             self.names[k] = (v.get("name") or k).split("\n")[0]
             except (OSError, ValueError):
                 pass
         self.avail = {}        # key -> source
+        self.wire = {}         # ATTFIX1 (Attila): internal key -> wire keys still to try, best first; {} in Rome II
         self.known = False     # campaign data read
         self.used = {}         # key -> number of sends
         self.last = {}         # key -> tick of the last send
@@ -229,6 +288,36 @@ class GenAbil:
         self.avail = {k: "assumed (no campaign data)" for k in ASSUMED}
         self.known = False
         self.probe = set(ASSUMED)     # sent once until the bridge log shows that the game accepted the key
+        self.wire = {k: self._levels(k) for k in ASSUMED if k in WIRE_FMT}   # ATTFIX1: Attila: every level is tried in turn
+        self._apply_wire()
+
+    @staticmethod
+    def _levels(key):
+        """ATTFIX1: the wire keys of an internal key, highest level first (no data: the game decides which one it has)."""
+        return [WIRE_FMT[key] % n for n in sorted(WIRE_LEVELS, reverse=True)]
+
+    def to_wire(self, lines):
+        """ATTFIX1 (Attila): the order lines o=<id>,ability,<internal key> of this step with the wire key (att_gen_rally_03)
+        for every internal key that has one; other lines and Rome II (no wire keys) come back as they are."""
+        if not self.wire:
+            return lines
+        out = []
+        for l in lines:
+            head, sep, key = l.rpartition(",ability,")
+            out.append(head + sep + self.wire_key(key) if sep and key in self.wire else l)
+        return out
+
+    def wire_key(self, key):
+        """ATTFIX1: the key the bridge gets: the best wire key still in the list, else the internal key (Rome II)."""
+        w = self.wire.get(key)
+        return w[0] if w else key
+
+    def _apply_wire(self):
+        """ATTFIX1: the data of the game's wire key (range, recharge, active, uses, name) stands for the internal key."""
+        for k, w in self.wire.items():
+            if w and w[0] in self.info:
+                self.info[k] = self.info[w[0]]
+                self.names[k] = self.names.get(w[0], k)
 
     # ------------------------------------------------------------------ crash guard (as twai_<kind>_trying.txt of Z13y)
     def marker(self, kind):
@@ -291,18 +380,23 @@ class GenAbil:
     def set_commander(self, pb_lines, eff):
         if self.disabled:
             return
-        keys, known = commander_abilities(pb_lines, eff)
+        wire = {}
+        keys, known = commander_abilities(pb_lines, eff, wire)
         if not known:
             self.set_assumed()
             self.log("General abilities: no usable campaign data, trying %s" % ", ".join(sorted(self.avail)))
             return
         self.known = True
         self.avail = dict(keys)
+        self.wire = wire
         self.probe = set()
         for k in ASSUMED:          # the data may be incomplete: the basic two are tried once even when it says no
             if k not in self.avail and not any(x in self.avail for x in NAMES["rally" if k == "com_rally" else "inspire"]):
                 self.avail[k] = "probe (the data says no, the game decides)"
                 self.probe.add(k)
+                if k in WIRE_FMT:
+                    self.wire[k] = self._levels(k)
+        self._apply_wire()
         self.log("General abilities: %s" % ("; ".join("%s (%s)" % (k, s) for k, s in sorted(self.avail.items()))
                                             or "none"))
 
@@ -380,9 +474,12 @@ class GenAbil:
 
     def report(self, unit, key, ok, text=""):
         """Result line of the bridge for an ability order (parsed from twai_log.txt by the commander)."""
+        wk, key = key, canon_key(key)   # ATTFIX1: the bridge names the wire key (att_gen_rally_03), the module the internal key
         if not key.startswith("com_"):
             return
         self._clear_try()
+        if not ok and self._wire_next(key, wk, text or ""):
+            return
         if GA3_ON and key != STAND_KEY and self.ga3_report(unit, key, ok, text or ""):
             return
         if ok:
@@ -404,6 +501,26 @@ class GenAbil:
             return
         self.log("General ability: %s refused by the game (%s) - %s" % (
             key, text[:100], "off for good" if b[0] >= 2 else "retry in %d s" % BAD_RETRY_S))
+
+    def _wire_next(self, key, wk, text):
+        """ATTFIX1 (Attila): the game says the general does not support wire key wk (a never accepted key): try the next
+        lower level of the same ability at once, or ignore a late answer of a key already given up. True when handled.
+        The last wire key left goes the normal way (GA3 retry, then GA2 drop)."""
+        lst = self.wire.get(key)
+        if wk == key or not lst or not (GA2_ON and GA2_TEXT in text) or key in self.confirmed:
+            return False
+        if self.ga3.get(key, {}).get("ok", 0) > 0:
+            return False
+        if wk not in lst:
+            return True          # a late answer for a level that was given up
+        if wk != lst[0] or len(lst) < 2:
+            return False
+        lst.pop(0)
+        for d in (self.used, self.last, self.ga3, self.bad):
+            d.pop(key, None)
+        self._apply_wire()
+        self.log("ATTFIX1: %s not supported by this general, trying %s next" % (wk, lst[0]))
+        return True
 
     def ga3_report(self, unit, key, ok, text):
         """GA3: True when handled. An accepted use counts and clears the refusal streak. A refusal of a key the game
@@ -502,7 +619,7 @@ class GenAbil:
             if GA3_ON:
                 self.ga3_cover_set(key, st, tac, gp, now)
             self._mark_try(key, g["id"], now)
-            out.append("o=%s,ability,%s" % (g["id"], key))
+            out.append("o=%s,ability,%s" % (g["id"], key))   # ATTFIX1: internal key; twai_general2 sends to_wire(...)
             self.used[key] = self.used.get(key, 0) + 1
             self.last[key] = now
             self.last_any = now
@@ -845,7 +962,7 @@ def read_prebattle(game_dir, effects_path=None, max_age=1800):
 # Z13z5: the bridge logs "order A1.1,ability,com_rally: ability failed: ..." (without "o="; G13w4: no refusal was ever
 # seen with the old pattern); every key is read, report() keeps com_* and the tactician the others
 FAIL_RE = re.compile(r"order (?:o=)?([A-Z]\d+\.\d+),ability,([\w]+): (.*)$")
-OK_RE = re.compile(r"\] ability ([A-Z]\d+\.\d+) (com_\w+|hard_\w+)\s*$")   # LND1 fix 13.12.: hard_* = a ship's Row Hard (twai_landing.row_seen)
+OK_RE = re.compile(r"\] ability ([A-Z]\d+\.\d+) (com_\w+|hard_\w+|att_gen_\w+)\s*$")   # LND1 fix 13.12.: hard_* = a ship's Row Hard (twai_landing.row_seen)
 
 
 def parse_log_line(line):

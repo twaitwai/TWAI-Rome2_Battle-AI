@@ -117,6 +117,9 @@ OWNERS = [
     ("ESC1 ", "ESC1", "safety", "R"),   # ESC1: no back turned: counter, face or run to own spears (twai_escape)
     ("FC2 ", "FC2", "emergency", "R"),   # FC2: an encircled remnant stands back to back (twai_backtoback)
     ("FC3 ", "FC3", "emergency", "R"),   # FC3: the army forms a ring when encirclement is coming (twai_convexline)
+    # REAR1 (twai_reararrive, GT-ATT-1812 fix): rear arrivals, flank and angle strikes, the hold of a weak front group;
+    # foot as the flank and rear jobs (shape), riders at the rank of the hammer riders' "Hammer" jobs (role)
+    ("REAR1 ", "REAR1", "shape", "F"), ("REAR1 rider ", "REAR1", "role", "S"),
     ("FLD7 ", "FLD7", "shape", "F"),   # FLD7: more mass, overlap beyond his line ends and wrap a wing (twai_widenline)
     # LF2: line 2 / reserve take flank and rear threats, line 1 keeps one front (twai_onefront)
     ("LF2 ", "LF2", "safety", "F"),

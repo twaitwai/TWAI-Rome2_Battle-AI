@@ -35,6 +35,7 @@ Logs: "GEN3: A1.1 strikes the rear of E1.2 (bound by A1.2, his riders E1.1 34 s 
 until he is back: ride in, strike, run back); "GEN3: no rear strike on E1.2 (E1.1 free 14 s away, way back 18 s)".
 Memory tac.gen3. Never raises: on an error PASS (old rules), one error line per battle."""
 import twai_tripwire as TRIP   # P2b tripwires (log only)
+import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
 import math
 import sys
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -386,6 +387,7 @@ def _hit_keep(tac, g, x, j, e, eta, left, now):
 def _end(tac, m, g, now, why):
     j = m["job"]
     m["job"], m["back"], m["rest"] = None, now, now
+    m["left"] = now if j.get("hit") is not None else None   # RCH1: he left a melee now (a strike that never hit: no wait)
     CY, m["out"] = _m("twai_strikecycle"), None
     hp = CY._mem(tac)["a"].get(g["id"])
     ctx = m.get("ctx")
@@ -458,6 +460,11 @@ def _target(tac, st, g, foes, own, now, m):
         else:
             return None
     if m["rest"] is not None and now - m["rest"] < GEN3_REST_S:
+        return PASS
+    if m["rest"] is not None and not RCH.ready(m.get("left"), now):   # RCH1: the pause goes on until the charge bonus is back
+        if m["said"].get(("rch1", m.get("left"))) is None:
+            m["said"][("rch1", m.get("left"))] = now
+            tac.log(RCH.line(g["id"], m.get("left"), now, "(GEN3 pause)"))
         return PASS
     m["out"] = None
     rel = relief(tac, st, g, foes, own)   # fix 01.12.: relief of an outnumbered or encircled own unit first
@@ -545,7 +552,8 @@ def out_move(tac, st, groups):
         o, ctx, now = m.get("out"), m.get("ctx"), st["tick"]
         if not o or not ctx or ctx[0] != now or m.get("job"):
             return None
-        if m.get("back") is None and (m.get("rest") is None or now - m["rest"] >= GEN3_REST_S):
+        if m.get("back") is None and (m.get("rest") is None or (now - m["rest"] >= GEN3_REST_S
+                                                                 and RCH.ready(m.get("left"), now))):   # RCH1
             return None
         for grp in groups:
             if grp.get("units") == [o["gid"]] and grp.get("name") == "General" and grp.get("task") == "move"                     and not grp.get("ge1"):

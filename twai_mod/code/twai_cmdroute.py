@@ -128,6 +128,9 @@ def _sweep(tac, uid, now):
             or m.get("tick") is None or not 0 <= now - m["tick"] <= _mod("twai_gamespeed").window(tac, CMD8_FRESH_S, now):
         return None
     key = (m.get("u") or {}).get(uid)
+    for p in (m.get("parts") or {}).values():   # GT-ATT-1812b: a late part's own pack
+        if not (isinstance(key, tuple) and key) and p.get("mode") is not None:
+            key = (p.get("u") or {}).get(uid)
     return ("cavalry", "CS1 sweep") if isinstance(key, tuple) and key and key[0] in CS1_KEYS else None
 
 

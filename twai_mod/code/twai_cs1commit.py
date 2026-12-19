@@ -52,9 +52,16 @@ def _mem(m):
 def ids(tac, now):
     """The committed rider ids (engaged, joining, cycling) of the last CS1 pass, if not older than CM_STALE_S."""
     try:
-        c = (tac.__dict__.get("_cs1") or {}).get("commit")
-        if c and 0 <= (now or 0) - c["tick"] <= CM_STALE_S:
-            return c["ids"]
+        m = tac.__dict__.get("_cs1") or {}
+        if not m.get("parts"):   # one pack (as before)
+            c = m.get("commit")
+            return c["ids"] if c and 0 <= (now or 0) - c["tick"] <= CM_STALE_S else ()
+        out = ()
+        for cs in [m] + [x for _k, x in sorted((m.get("parts") or {}).items())]:   # GT-ATT-1812b: per army part
+            c = cs.get("commit")
+            if c and 0 <= (now or 0) - c["tick"] <= CM_STALE_S:
+                out = tuple(out) + tuple(c["ids"])
+        return out
     except Exception:  # noqa
         pass
     return ()

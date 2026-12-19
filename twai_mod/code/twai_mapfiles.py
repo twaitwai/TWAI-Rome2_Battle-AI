@@ -98,6 +98,15 @@ def pack_files(pack_path, prefix):
     return sorted(n for n in (info["files"] if info else ()) if n.startswith(pre))
 
 
+def _used_mods_file(game):
+    """ATT64: path of the active mod list (the newer of used_mods.txt and the second-build list, twai_paths.used_mods_path)."""
+    try:
+        import twai_paths
+        return twai_paths.used_mods_path(game)
+    except Exception:  # noqa: BLE001
+        return os.path.join(game, "used_mods.txt")
+
+
 def _root(game_dir):
     """XDIR1: the exchange folder maps to the game folder (twai_paths.game_root)."""
     try:
@@ -526,7 +535,7 @@ def campaign_lf(game_dir, lx, ly, campaign="main_rome_map", radius_px=4):
 def read_used_mods(game_dir):
     """(mods in load order, first = highest priority; add_working_directory folders) of used_mods.txt."""
     try:
-        with open(os.path.join(_root(game_dir), "used_mods.txt"), "r", encoding="utf-8", errors="replace") as f:
+        with open(_used_mods_file(_root(game_dir)), "r", encoding="utf-8", errors="replace") as f:
             txt = f.read()
     except OSError:
         return [], [], ""

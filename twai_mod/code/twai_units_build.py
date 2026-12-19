@@ -32,6 +32,7 @@ ROLE_BY_CLASS = {
     "inf_mel": "melee_inf", "inf_spr": "spear_inf", "inf_pik": "pike_inf", "inf_mis": "missile_inf",
     "cav_shk": "shock_cav", "cav_mel": "melee_cav", "cav_mis": "missile_cav", "com": "general",
     "elph": "elephant", "chariot": "chariot", "art_fld": "artillery", "art_fix": "artillery",
+    "art_siege": "artillery",   # ATTFIX1: Attila onagers and siege catapults (36 vanilla, 67 MK1212 units)
     "spcl": "special", "cav_supply": "supply",
 }
 
@@ -449,6 +450,18 @@ def main(argv=None):
         ammo = D.ammo_table(db, base) if D.REL2_ON else build_ammo(db, base)
         write_json(os.path.join(a.out, "twai_ammo_%s.json" % a.set), ammo)
         files["ammo"] = "twai_ammo_%s.json" % a.set
+    try:   # ATTFIX1: deployables of the stances from the same packs (games that use twai_deployables.PER_SET)
+        import os
+        import twai_deployables as DPL
+        if DPL.PER_SET:
+            import twai_db
+            dep = DPL.build(a.dump, packs, twai_db.load_schema(a.schema))
+            write_json(os.path.join(a.out, "twai_deployables_%s.json" % a.set), dep, compact=False)
+            files["deployables"] = "twai_deployables_%s.json" % a.set
+            print("%d deployables, %d stance bundles, %d stance rows" % (len(dep["deployables"]), len(dep["bundles"]),
+                                                                          len(dep["stances"])))
+    except Exception as e:  # noqa
+        print("WARNING: deployables not built: %s" % e)
     if D.REL2_ON:   # REL2: building categories for twai_stadt from the same packs
         print("%d building categories" % D.write_building_cats(db, a.out, write_json))
     man_path = os.path.join(a.out, "twai_unitsets.json")

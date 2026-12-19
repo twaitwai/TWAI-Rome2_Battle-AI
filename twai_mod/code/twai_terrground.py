@@ -8,6 +8,10 @@ index; other cells: -(root + 1)), @4 u8 flags (rotation, one-hot 0x10 / 0x20 / 0
 turns clockwise), @5 u8 kind (0 = no tile), @6 u16 and @8 u16 the group origin (top left pixel), @12 u32 (byte 1 =
 variant: index into the sorted variant folders of the tile). The tile name "WxH" is its size in tile map pixels
 (256 m each, TILE_SPP samples of 2 m per pixel); rotations 1 and 3 swap it.
+TERR2ATT (17.12.): Attila writes 20 byte records (tile_map.index version 9; @12 and @16 two f32, the LF range under
+the tile) and its names end in the variant folder (terrain\\tiles\\battle\\<set>\\<size>\\<variant>). The record size
+is the one of REC_SIZES whose name table ends exactly at the file end (Rome II: 16, Attila: 20); a 16 byte read of an
+Attila file found 0 tiles, so the heights had no tile detail (Attila rugged tiles carry up to 148 m).
 Placement (proof on 7 battle segments of 4 places, all four rotations: the game height = LF + tile hf to 0.06 to 0.12 m
 rms against the live unit heights; the same rule joins roads and rivers across tile borders): the tile image
 (ground_types.dds, hf maps; row 0 = top of the file) is flipped top to bottom (its row 0 is the south edge), turned
@@ -50,7 +54,10 @@ UNKNOWN = -1
 GROUND_DEFAULT = {0: "forest", 1: "grass", 2: "mud", 3: "sand", 4: "scrub", 6: "deep_water", 7: "rock", 8: "road",
                   9: "wooden_floor", 10: "snow", 12: "sharp_stones", SHALLOW: "shallow_water"}
 ROT = {0x10: 0, 0x20: 1, 0x40: 2, 0x80: 3}
+REC_SIZES = (16, 20)   # TERR2ATT: tile_map.tiles record bytes (Rome II 16, Attila 20); the first is the fallback
+VAR_IN_NAME = {16: False, 20: True}   # TERR2ATT: names end in the variant folder (Attila) instead of byte 1 of @12
 BS = chr(92)
+_LAYOUT = {}           # TERR2ATT: (pack, offset, size) -> record bytes of a tile_map.tiles
 _INDEX = {}            # game_dir -> {tile folder: sorted variant folders}
 _IMG = {}              # (game_dir, name, variant, what) -> array or None
 _ROWS = {}             # cache of tile map windows: (game_dir, folder, y0, y1) -> window
@@ -74,10 +81,40 @@ def _entry(game_dir, inner, prefixes=("terrain",)):
     return None
 
 
-def _rec_dtype():
+def _rec_dtype(size=16):
     np = _np()
-    return np.dtype([("a", "<i4"), ("flags", "u1"), ("kind", "u1"), ("ox", "<u2"), ("oy", "<u2"), ("q", "<u2"),
-                     ("k", "<u4")])
+    f = [("a", "<i4"), ("flags", "u1"), ("kind", "u1"), ("ox", "<u2"), ("oy", "<u2"), ("q", "<u2"), ("k", "<u4")]
+    if size == 20:   # TERR2ATT: Attila, @12 and @16 are f32 (the LF range under the tile)
+        f.append(("k2", "<u4"))
+    return np.dtype(f)
+
+
+def names_end(data):
+    """TERR2ATT: byte offset where the name table at the start of data ends, None when it runs past the data."""
+    if len(data) < 4:
+        return None
+    cnt, o = struct.unpack_from("<I", data, 0)[0], 4
+    for _ in range(cnt):
+        if o + 2 > len(data):
+            return None
+        o += 2 + struct.unpack_from("<H", data, o)[0]
+    return o if o <= len(data) else None
+
+
+def rec_size(f, off, size, w, h):
+    """TERR2ATT: record bytes of a tile_map.tiles (open file f, entry at off): the REC_SIZES entry whose name table ends
+    exactly at the file end, else REC_SIZES[0] (the old reading). The biggest first: its name table is the short tail."""
+    key = (getattr(f, "name", ""), off, size, w, h)
+    if key not in _LAYOUT:
+        _LAYOUT[key] = REC_SIZES[0]
+        for rs in sorted(REC_SIZES, reverse=True):
+            o = 2 * w * h * rs
+            if o + 4 <= size:
+                f.seek(off + o)
+                if names_end(f.read(size - o)) == size - o:
+                    _LAYOUT[key] = rs
+                    break
+    return _LAYOUT[key]
 
 
 def read_names(data):
@@ -99,7 +136,6 @@ def read_window(game_dir, folder, x0, y0, x1, y1):
     if not idx or not til:
         return None, "no tile_map.index or tile_map.tiles of %s in the game packs" % folder
     np = _np()
-    rec = _rec_dtype()
     with open(idx[0], "rb") as f:
         f.seek(idx[1])
         _v, w, h = struct.unpack("<3I", f.read(12))
@@ -112,8 +148,10 @@ def read_window(game_dir, folder, x0, y0, x1, y1):
     if key in _ROWS:
         return _ROWS[key], ""
     with open(til[0], "rb") as f:
-        f.seek(til[1] + 16 * w * y0)
-        rows = np.frombuffer(f.read(16 * w * (y1 - y0 + 1)), rec)
+        rs = rec_size(f, til[1], til[2], w, h)   # TERR2ATT: 16 (Rome II) or 20 (Attila) bytes per record
+        rec = _rec_dtype(rs)
+        f.seek(til[1] + rs * w * y0)
+        rows = np.frombuffer(f.read(rs * w * (y1 - y0 + 1)), rec)
         cols = rows.reshape(y1 - y0 + 1, w)[:, x0:x1 + 1].ravel()
         a = cols["a"].astype(np.int64)
         land = cols["kind"] != 0
@@ -124,12 +162,12 @@ def read_window(game_dir, folder, x0, y0, x1, y1):
             if y0 <= g // w <= y1:
                 roots[g] = rows[g - w * y0]
             else:   # the root of a big group lies outside the rows: one record by seek
-                f.seek(til[1] + 16 * g)
-                roots[g] = np.frombuffer(f.read(16), rec)[0]
-        f.seek(til[1] + 2 * w * h * 16)
-        names = read_names(f.read(til[2] - 2 * w * h * 16))
+                f.seek(til[1] + rs * g)
+                roots[g] = np.frombuffer(f.read(rs), rec)[0]
+        f.seek(til[1] + 2 * w * h * rs)
+        names = read_names(f.read(til[2] - 2 * w * h * rs))
     win = {"w": w, "h": h, "x0": x0, "x1": x1, "y0": y0, "y1": y1, "rows": rows, "roots": roots, "names": names,
-           "folder": folder}
+           "folder": folder, "rec": rs, "var_in_name": VAR_IN_NAME.get(rs, False)}
     if len(_ROWS) > 8:
         _ROWS.clear()
     _ROWS[key] = win
@@ -153,11 +191,15 @@ def group(win, X, Y):
     if not 1 <= n <= len(win["names"]):
         return None
     name = win["names"][n - 1]   # 1-based (TERR2c; TR0b read it 0-based)
+    if win.get("var_in_name"):   # TERR2ATT: Attila names end in the variant folder (str var, see _variant)
+        name, _s, var = name.rpartition(BS)
+    else:
+        var = (int(rr["k"]) >> 8) & 0xFF
     size = _size(name)
     if size is None:
         return None
     return {"name": name, "size": size, "rot": ROT.get(int(rr["flags"]) & 0xF0, 0), "ox": int(rr["ox"]),
-            "oy": int(rr["oy"]), "var": (int(rr["k"]) >> 8) & 0xFF, "root": root}
+            "oy": int(rr["oy"]), "var": var, "root": root}
 
 
 def _size(name):
@@ -211,6 +253,8 @@ def _variant(game_dir, name, var):
     vs = tile_index(game_dir).get(M.norm(name))
     if not vs:
         return None
+    if isinstance(var, str):   # TERR2ATT: the variant folder named in the tile map (Attila)
+        return var.lower() if var.lower() in vs else None
     return vs[var] if var < len(vs) else vs[0]
 
 

@@ -25,6 +25,15 @@ at 40 % it retreats"). Both inside this rule, no second posture switch:
   cannot run (no map rectangle, no shooter known) it attacks instead: waiting in his range is never the answer.
   While away the ratio is checked every ATR1_HOLD_S s; at ATR1_ATTACK_R + ATR1_BACK_PAD it attacks. Away ends with the
   phase form/hold (the fight started) or a posture change.
+UF2 (GT-ATT-1812, switch UF2_ON): the shield branch of Tactician.abilities asks shield_ok: a static shield formation
+(UF2_STATIC: shield screen, defensive testudo) stays off while the job still needs more than FORM_MOVE_M.
+UF2b (GT-ATT-1812b, owner 18.12.: "shield wall while advancing: on, but the army and the line stay coherent like
+phalanx lines", switch UF2B_ON): a mobile shield formation (UF2_MOBILE: shield wall, mobile testudo) also stays on during
+an attack walk under fire (mobile_ok) until his foot is 45 m close or the melee starts (the charge goes without it);
+speed_k gives its speed factor from the ability data (stat_speed mult of its phases, twai_abilities json), and the line
+pacers count it: CO1's main army walk (twai_formation._walk) and PKW2's block walk (twai_marchline.walk_speed). The line
+keeps CO1's lead rule (its rearmost unit is the reference, a unit 10 s ahead waits) and AP1's anchor hold, so it
+advances as one at the pace of its slowest unit. Off: as before.
 """
 import twai_engineposture as PS
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -47,6 +56,64 @@ ATR1_BACK_PAD = 0.1     # chosen: hysteresis: away -> attack only at ATR1_ATTACK
 PHASES = ("form", "hold")   # the switch happens before the line fights; the history runs in every phase
 _FALLBACK_SHIELD = ("form_testudo", "form_shield_wall", "form_testudo_defensive", "form_shield_screen",
                     "form_cavalry_testudo")
+UF2_ON = True           # UF2 (GT-ATT-1812, owner 18.12.: no unit stands when an attack is needed): a STATIC shield
+#                         formation is not switched on for a unit whose job needs more than FORM_MOVE_M; False = as before
+UF2_STATIC = ("form_testudo_defensive", "form_shield_screen")
+UF2B_ON = True          # GT-ATT-1812b (owner 18.12.): a mobile shield formation stays on during an attack walk under fire and
+#                         the line pacers count its slower speed; False = as before (off on any attack task)
+UF2_MOBILE = ("form_shield_wall", "form_testudo")   # owner 18.12.: the mobile ones (MK1212: x0.85, x0.75 speed)
+_SPEED_K = {}           # abilities json path -> {key: speed factor}   # data: "static defensive formation" (MK1212 108 + 23
+#                         units); the mobile ones (shield wall x0.85, testudo x0.75 speed) still go on under fire
+
+
+def shield_ok(tac, u, g, key, st):
+    """UF2 hook in Tactician.abilities (the shield branch): False for a static shield formation while the unit's job
+    still needs more than FORM_MOVE_M of movement (a march or an advance under fire must not stop it). Never raises."""
+    if not UF2_ON or key not in UF2_STATIC:
+        return True
+    try:
+        T = _tmod()
+        return tac.job_need(u, g or {}, st) <= T.FORM_MOVE_M
+    except Exception:  # noqa
+        return True
+
+
+def mobile_ok(tac, u, g, key, st):
+    """UF2b hook in Tactician.abilities (the shield branch, attack tasks): True for a mobile shield formation (the caller
+    keeps it off within 45 m of his foot and in melee: the charge goes without it). Never raises."""
+    return bool(UF2B_ON and key in UF2_MOBILE)
+
+
+def speed_k(tac, u):
+    """UF2b: the speed factor of u's mobile shield formation that is on (tac.ability_on), from the ability data
+    (product of the stat_speed mult rows of its phases); 1.0 when none is on, no data or the switch is off."""
+    if not UF2B_ON:
+        return 1.0
+    try:
+        key = (getattr(tac, "ability_on", None) or {}).get(u["id"])
+        if key not in UF2_MOBILE:
+            return 1.0
+        path = getattr(tac.db, "abil_path", None)
+        if path not in _SPEED_K:
+            import json
+            ks = {}
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                for k in UF2_MOBILE:
+                    v = 1.0
+                    for ph in (data.get(k) or {}).get("phases") or ():
+                        for row in ph.get("stats") or ():
+                            if row and row[0] == "stat_speed" and row[1] == "mult":
+                                v *= float(row[2])
+                    ks[k] = v
+            except (OSError, ValueError, TypeError):
+                ks = {}
+            _SPEED_K[path] = ks
+        v = _SPEED_K[path].get(key, 1.0)
+        return v if 0.1 <= v <= 1.0 else 1.0
+    except Exception:  # noqa: BLE001
+        return 1.0
 
 
 def state(tac):

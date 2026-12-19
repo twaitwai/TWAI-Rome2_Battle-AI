@@ -71,6 +71,14 @@ VIL4E_HELP_ON = True     # fix 09.12. (owner game test 20261209_010139), power f
 #   foot reserve (A1.2 left the Northwest fight for E1.2, which six own units already fought); (1) an entry whose
 #   arriving foe (his arrival, within VIL4E_FIT_S) has over 1 / VIL4E_FIT_K x its holder's power gets free foot beside
 #   the holder before contact (a 27-man town guard held the East street alone). Off: the old reserve rule
+VIL4E_REACH_ON = True    # VIL7 (owner 17.12., game test 20261217_134551): the entry holder is picked by reach (street way against his
+#   arrival at the entry), then by class: A1.2 was sent 240 m to the West street he reached 18 s later than E1.7
+VIL4E_CITY7_ON = True    # VIL7 (owner 17.12. Q1): the square only when a hot block fell or wavers (city.7, SHR1), at the start only
+VIL4E_FEW_K = 0.5        #   with clearly too few holders: live gap holders (walking ones too) under this share of the hot posts
+VIL4E_LINE_PAST_M = 30.0 # VIL7 (Q2): his foot this much nearer the plaza than the middle line has passed it (Z13z9 "past")
+VIL4E_COVER_ON = True    # VIL7 (owner 17.12.): cover of the fall back: the strongest holder in contact stays as rear guard (Z13z9 rule),
+VIL4E_CHASE_M = 60.0     #   a foe this near an own holder that still walks to its entry is a chaser
+VIL4E_COVER_S = 60.0     #   square missiles shoot the foe that chases an own unit on its way to its entry, this long after the latch
 VIL4E_HELP_K = 1.2       # guessed: own power within contact of an inside foe (x his) that counts as enough there
 VIL4E_FIT_S = 40.0       # guessed (H4's reach R2_REACH_S): his arrival this soon makes an entry's holder fit check
 VIL4E_FIT_K = 0.5        # guessed: a holder under this share of the arriving foe's power is too weak (the 27-man town
@@ -146,9 +154,9 @@ def _holder_gaps(tac, st, s, m, free):
     by = st.get("by_id") or {u["id"]: u for u in st.get("units") or []}
     hp = s.get("hplan")
     if hp is None:
-        _r, plan, _rest = V.assign_holders(tac, st, m.gaps, free)
-        return [(u, k) for k, v in plan.items() for u in v]
-    return [(by[x], k) for k, v in hp["plan"].items() for x in v if x in by and V._alive(by[x])]
+        _r, plan, _rest = V.assign_holders(tac, st, m.gaps, free, s)
+        return V._vt6().hot_pairs(tac, s, [(u, k) for k, v in plan.items() for u in v])   # VIL6: hot posts only
+    return V._vt6().hot_pairs(tac, s, [(by[x], k) for k, v in hp["plan"].items() for x in v if x in by and V._alive(by[x])])
 
 
 def gap_holders(tac, st, s, m, free, foes=None, now=None, away=None):
@@ -174,7 +182,7 @@ def _present(tac, s, m, u, gap, foes, now):
     VIL4D_WALK_MPS) plus VIL4E_WAY_S; after that it counts as missing (ALN1 or anything else keeps it away)."""
     V = _V()
     way = _mem(s).setdefault("way", {})
-    g = next((x for x in m.gaps if x["name"] == gap), None)
+    g = next((x for x in m.gaps if x["name"] == gap), None) or ((s.get("vil6") or {}).get("pseudo") or {}).get(gap)   # VIL6b: a street block
     if g is None:
         return True
     dd = V._d(V._pos(u), g["pt"])
@@ -208,7 +216,7 @@ def passed(tac, m, foes):
     """H3: his foot units inside the ring past the gap line and nearer the capture point than their nearest gap."""
     V = _V()
     out = []
-    for e in V.inside_foes(m, foes):
+    for e in V.inside_foes(m, foes, tac):
         if V._is_cav(tac, e) or not m.gaps:
             continue
         g = min(m.gaps, key=lambda x: V._d(V._pos(e), x["pt"]))
@@ -355,12 +363,39 @@ def order(tac, st, s, m, ents, foes, now):
         return ents
 
 
-def _pick(tac, pool, x, rank):
+def _pick(tac, pool, x, rank, s=None):
     """The holder for entry x, removed from pool: the best holder class first (VIL1's rank), among those the one
-    that reaches the entry slot earliest (own json speed); switch off: the first of the pool."""
+    that reaches the entry slot earliest (own json speed); switch off: the first of the pool.
+    VIL7 (VIL4E_REACH_ON, s given): first the holders whose street way to the slot is shorter than his arrival at the entry
+    (order() times), then the class as before; none can be there first: the nearest one."""
     if not VIL4E_ORDER_ON:
         return pool.pop(0)
     V = _V()
+    if VIL4E_REACH_ON and s is not None:
+        try:
+            m, v = s.get("model"), _mem(s)
+            vt = V._vt6()
+            tw = {u["id"]: vt.street_m(m, V._pos(u), x["slot"]) / V._speed(tac, u) for u in pool} if m is not None else {}
+            his = (v.get("times") or {}).get(x["e"])
+            if tw:
+                ok = [u for u in pool if his is None or tw[u["id"]] <= his]
+                if his is not None and not ok:
+                    u = min(pool, key=lambda u: (tw[u["id"]], rank(u)))
+                    pool.remove(u)
+                    tac.log(LBL + "%s is the nearest holder for the %s: there in %d s, he in %d s (none is there first)" % (
+                        u["id"], x["name"], round(tw[u["id"]]), round(his)))
+                    return u
+                if ok and len(ok) < len(pool):
+                    best = V.holder_rank(tac, ok[0])
+                    c = [u for u in ok if V.holder_rank(tac, u) == best]
+                    t0 = min(tw[u["id"]] for u in c)
+                    u = min([u for u in c if tw[u["id"]] <= t0 + VIL4E_PICK_S], key=rank)
+                    pool.remove(u)
+                    tac.log(LBL + "%s holds the %s: there in %d s before him in %d s" % (
+                        u["id"], x["name"], round(tw[u["id"]]), round(his)))
+                    return u
+        except Exception:  # noqa: BLE001
+            pass
     best = V.holder_rank(tac, pool[0])
     c = [u for u in pool if V.holder_rank(tac, u) == best]
     w = {u["id"]: V._d(V._pos(u), x["slot"]) / V._speed(tac, u) for u in c}
@@ -388,13 +423,73 @@ def _plan(tac, st, s, ents, holders, foes=(), posted=()):
         if x["e"] in hold.values() or x["e"] in posted:
             v["open"].discard(x["e"])
         elif pool:
-            hold[_pick(tac, pool, x, rank).get("id")] = x["e"]
+            hold[_pick(tac, pool, x, rank, s).get("id")] = x["e"]
             v["open"].discard(x["e"])
         elif x["e"] not in v["open"] and any(u["id"] not in hold for u in holders):
             v["open"].add(x["e"])
             tac.log(LBL + "the %s stays open: every free holder is in contact (none is taken out of melee)" % x["name"])
     v["hold"] = hold
     return hold
+
+
+def _fallen(tac, st, s, m, post_names):
+    """VIL7 (Q1, city.7 and SHR1): text when a block of the posts fell (every holder gone, recorded by VIL6's fell()) or
+    wavers (a holder routs or is at H1 level SHR1_WAVER or worse), else None."""
+    v6 = s.get("vil6") or {}
+    names = set(post_names)
+    hp, by, h1 = s.get("hplan"), st.get("by_id") or {}, getattr(tac, "h1", None)
+    fell = set(k for k in (v6.get("fell") or {}) if k in names)
+    for k in names:   # every planned holder is dead before the plan was filtered (VIL1 filters it every tick)
+        ids = ((hp or {}).get("plan") or {}).get(k) or ()
+        if ids and not any(by.get(x) is not None and _V()._alive(by[x]) for x in ids):
+            fell.add(k)
+    if fell:
+        return "the block at the %s fell" % ", ".join(sorted(fell))
+    lvl = _shr().SHR1_WAVER
+    for k in sorted(names):
+        for x in ((hp or {}).get("plan") or {}).get(k, ()):
+            u = by.get(x)
+            if u is not None and (u.get("routing") or (h1 is not None and (h1.level(x) or 0) >= lvl)):
+                return "the holder %s of the %s %s" % (x, k, "routs" if u.get("routing") else "wavers")
+    return None
+
+
+def _city7(tac, st, s, m, v, foes, gh, away, br, ng, now):
+    """VIL7 (VIL4E_CITY7_ON, owner 17.12. Q1 and Q2): True = hold the square's street entries now, False = the gaps (blocks,
+    the middle line) stay. As in the city (city.7, SHR1): a hot block that fell or wavers (or the breach) sends the defence
+    back, first to ONE middle line on the trunk where his ways merge (Z13z9 fallback_line, through twai_vilcity.scope; stage
+    "line"), then to the square when the line falls, wavers or is passed; at once to the square when the melee units are
+    fewer and the power ratio is under SHR1_RATIO (SHR1) or no usable line exists. At the start only clearly too few holders
+    (live gap holders, walking ones too, under VIL4E_FEW_K x the hot posts) go straight to the square."""
+    V = _V()
+    vt, v6 = V._vt6(), s.get("vil6") or {}
+    ln = v6.get("line")
+    if ln:   # stage line
+        why = _fallen(tac, st, s, m, [ln["name"]])
+        if why is None:
+            pa = [e for e in foes if not e.get("routing") and not V._is_cav(tac, e) and m.is_inside(*V._pos(e)) is True
+                  and V._d(V._pos(e), m.plaza) + VIL4E_LINE_PAST_M < V._d(ln["pt"], m.plaza)]
+            if pa:
+                why = "his foot %s is past the line" % ", ".join(e["id"] for e in pa)
+        if why is not None:
+            v["why7"] = "the middle line at the %s gives way (%s)" % (ln["name"], why)
+        return why is not None
+    ev = _fallen(tac, st, s, m, v6.get("posts") or ()) or (
+        "breach: his foot %s is inside past the gaps" % ", ".join(e["id"] for e in br[0]) if br is not None else None)
+    few = len(gh) + len(away) < VIL4E_FEW_K * ng
+    if ev is None:
+        if few:
+            v["why7"] = "too few holders for the gaps (clearly too few at the start: %d live gap holders for %d hot posts)" % (len(gh) + len(away), ng)
+        return few
+    own, foe, r = _shr().numbers(tac, st)
+    if own < foe and r < _shr().SHR1_RATIO:
+        v["why7"] = "%s; %d against %d melee units, power ratio %.2f (under %.1f): the square at once (SHR1)" % (
+            ev, own, foe, r, _shr().SHR1_RATIO)
+        return True
+    if vt.line(tac, st, s, m, foes, ev):
+        return False
+    v["why7"] = "%s, no middle line fits" % ev
+    return True
 
 
 def groups(tac, st, s, m, foes, used, now, free):
@@ -417,18 +512,27 @@ def groups(tac, st, s, m, foes, used, now, free):
             gh = gap_holders(tac, st, s, m, free, foes, now, away)   # round 2 H2(b): present holders only
             ok, why = V.hold_check(tac, st, m.gaps, gh)
             br = breach(tac, m, foes, free, gh + [u for u, _k in away]) if VIL4E_PRESENT_ON else None   # H3
-            if len(gh) >= len(m.gaps) and ok and br is None:
+            ng = len(V._vt6().only_hot(tac, m.gaps))   # VIL6: his hot gaps (their street blocks) are the ones to hold
+            if VIL4E_CITY7_ON:
+                if not _city7(tac, st, s, m, v, foes, gh, away, br, ng, now):   # VIL7: city.7 / SHR1 trigger, middle line (Q1, Q2)
+                    return None
+            elif len(gh) >= ng and ok and br is None:
                 return None
-            ents = entries(tac, st, s, m)
+            ents = V._vt6().hot_entries(tac, s, entries(tac, st, s, m))   # VIL6b: the entries of the hot ways
             if not ents or len(ents) >= len(m.gaps):
                 return None
             v["on"] = s["vil4e_latch"] = True   # one-way: never back to the gaps in this battle (no flip-flop)
+            v["cover_t"] = now   # VIL7: the fall back starts now (VIL4E_COVER_ON)
             txt = "; ".join("%s at (%d, %d) %d m from the centre, from %s" % (
                 x["name"], round(x["slot"][0]), round(x["slot"][1]), round(V._d(x["slot"], m.plaza)),
                 ", ".join(x["gaps"])) for x in ents)
             aw = (" (away from their gap too long: %s)" % ", ".join("%s %s %d m" % (u["id"], k, round(V._d(
-                V._pos(u), next(g["pt"] for g in m.gaps if g["name"] == k)))) for u, k in away)) if away else ""
-            if len(gh) >= len(m.gaps) and ok:
+                V._pos(u), (next((g for g in m.gaps if g["name"] == k), None) or ((s.get("vil6") or {}).get("pseudo") or {}).get(
+                    k) or {"pt": m.plaza})["pt"]))) for u, k in away)) if away else ""
+            if v.get("why7"):   # VIL7: the city.7 / SHR1 trigger, the middle line gave way
+                tac.log(LBL + "%s: hold the %d street entr%s of the square instead (settlement.5, no withdraw): %s" % (
+                    v.pop("why7"), len(ents), "y" if len(ents) == 1 else "ies", txt))
+            elif len(gh) >= ng and ok and br is not None:
                 tac.log(LBL + "breach: his foot %s (power %d) is inside the village past the gaps, more than the free "
                         "reserve (power %d), while the gap holders still stand: hold the %d street entr%s of the "
                         "square instead (settlement.5, no withdraw): %s" % (", ".join(e["id"] for e in br[0]), br[1],
@@ -437,15 +541,15 @@ def groups(tac, st, s, m, foes, used, now, free):
             else:
                 tac.log(LBL + "too few holders for the gaps (%d live gap holders%s, VIL1's spare not counted, %d gaps; "
                         "hold check %s: %s): hold the %d street entr%s of the square instead (settlement.5, no "
-                        "withdraw): %s" % (len(gh), aw, len(m.gaps), "yes" if ok else "no", why, len(ents),
+                        "withdraw): %s" % (len(gh), aw, ng, "yes" if ok else "no", why, len(ents),
                                            "y" if len(ents) == 1 else "ies", txt))
             _end_far_posts(tac, st, m, ents)   # round 2 M1
-        return _orders(tac, st, s, m, foes, used, now, free, holders, entries(tac, st, s, m))
+        return _orders(tac, st, s, m, foes, used, now, free, holders, V._vt6().hot_entries(tac, s, entries(tac, st, s, m)))
     except Exception as ex:  # noqa
         if not v["err"]:
             v["err"] = True
             tac.log(LBL + "error %s: %s (VIL1's gap holders lead)" % (type(ex).__name__, ex))
-        v["on"] = False
+        v["on"] = s["vil4e_latch"] = False   # VIL7 fault 2: latch and on stay together (the check runs again)
         return None
 
 
@@ -641,12 +745,51 @@ def _to_slot(tac, s, m, out, used, u, n, hp, now):
              face=list(x["face"]), run=V._d(V._pos(u), spot) > 60.0, **_fp(u["id"], spot))
 
 
+def _cover(tac, st, s, m, v, foes, hold, free, now):
+    """VIL7 (VIL4E_COVER_ON, owner 17.12.): the cover of the fall back, in the first VIL4E_COVER_S after the latch. (1) Rear
+    guard, the walled Z13z9 rule (Tactician.fallback_override): ONE melee unit that holds no entry, the strongest one in
+    contact, else the one nearest to the enemy, holds him (attack, nearest) for SIEGE_FB_REAR_S while the others walk. Never
+    an entry holder (RGL1 and RG1 stay as they are). (2) chasers: his units within VIL4E_CHASE_M of an own holder still
+    walking to its entry; the square missiles shoot them first. {"rear": uid or None, "chase": [foes]} or None."""
+    t0 = v.get("cover_t")
+    if not VIL4E_COVER_ON or t0 is None or now - t0 > VIL4E_COVER_S or not foes:
+        return None
+    V = _V()
+    by = st.get("by_id") or {}
+    rs = _bb("SIEGE_FB_REAR_S", 45.0)
+    rear = v.get("rear")
+    if rear and (rear[0] not in by or not V._alive(by[rear[0]]) or now - rear[1] > rs):
+        v["rear"] = rear = (None, now) if rear[0] and rear[0] in by and V._alive(by[rear[0]]) else None
+    if not rear:
+        mel = [u for u in free if u["id"] not in hold and not V._is_cav(tac, u) and not V._is_general(tac, u)
+               and V._role(tac, u) not in V.MISSILE_FOOT + ("artillery", "elephant", "chariot") and not u.get("routing")]
+        cont = [u for u in mel if _contact(u, foes)]
+        pick = max(cont, key=lambda u: u["men"]) if cont else (
+            min(mel, key=lambda u: min(V._d(V._pos(u), V._pos(e)) for e in foes)) if mel else None)
+        if pick is not None and V._nearest(pick, foes, within=V.VIL1_NEAR_FOE_M) is not None:
+            v["rear"] = rear = (pick["id"], now)
+            tac.log(LBL + "%s is the rear guard (%s), holds the enemy %d s while the others walk to the square entries" % (
+                pick["id"], "strongest in contact" if cont else "nearest to him", rs))
+    walkers = [u for u in free if hold.get(u["id"]) is not None]
+    ents = {x["e"]: x for x in (v.get("entries") or ())}
+    walk = [u for u in walkers if ents.get(hold[u["id"]]) and V._d(V._pos(u), ents[hold[u["id"]]]["slot"]) > VIL4E_AT_GAP_M]
+    chase = [e for e in foes if not e.get("routing") and any(V._d(V._pos(e), V._pos(u)) <= VIL4E_CHASE_M for u in walk)]
+    return {"rear": rear[0] if rear else None, "chase": chase}
+
+
+def _bb(name, default):
+    """A constant of the walled defence (twai_tactics), read lazily (no import cycle)."""
+    t = sys.modules.get("twai_tactics")
+    return getattr(t, name, default) if t is not None else default
+
+
 def _orders(tac, st, s, m, foes, used, now, free, holders, ents):
     V = _V()
     ents0 = ents   # missiles, general and reserve keep the threat order (08.12. fix: only the holders go by arrival)
     ents = order(tac, st, s, m, ents, foes, now)   # 08.12. fix: earliest arrival first
     pe = {k: uid for uid, (kind, k) in sorted(posts(tac, st, m, ents).items()) if kind == "entry"}   # M2: Claude's
     hold = _plan(tac, st, s, ents, holders, foes, pe)
+    cov = _cover(tac, st, s, m, _mem(s), foes, hold, free, now)   # VIL7: rear guard and chasers in the first seconds
     by_e = {x["e"]: x for x in ents}
     plan_txt = "; ".join("%s: %s" % (x["name"], ", ".join(
         "%s (%s)" % (u["id"], V.HOLDER_WORD[V.holder_rank(tac, u)]) for u in holders if hold.get(u["id"]) == x["e"])
@@ -686,6 +829,12 @@ def _orders(tac, st, s, m, foes, used, now, free, holders, ents):
         if u["id"] in used:
             continue
         r = V._role(tac, u)
+        if cov and cov["rear"] == u["id"]:   # VIL7: the rear guard holds the nearest enemy (Z13z9)
+            e = V._nearest(u, foes, within=V.VIL1_NEAR_FOE_M)
+            if e is not None:
+                V._group(tac, s, out, used, u["id"], "Rearguard %s on %s" % (u["id"], e["id"]), now, task="attack",
+                         target=e["id"], on_target_lost="nearest")
+                continue
         if V._is_general(tac, u):
             if _vdf().general(tac, st, s, m, u, foes, held, out, used, now):   # VIL4h: (d) hammer or (c) side step
                 continue
@@ -695,13 +844,11 @@ def _orders(tac, st, s, m, foes, used, now, free, holders, ents):
             continue
         if r in V.MISSILE_FOOT:
             x = held[mi % len(held)]
-            lat = (x["out"][1], -x["out"][0])
-            spot = V._add(V._add(x["slot"], x["out"], -V.VIL1_MISSILE_BACK_M), lat, ((mi // len(held)) - 0.5) * 15.0
-                          if mi >= len(held) else 0.0)
+            spot = V.missile_spot(tac, s, m, x, mi // len(held), foes, u=u, now=now)   # VIL7: the one missile spot function (Q3; VILH1: with the unit)
             mi += 1
             fc = wait_face(tac, s, m, u, spot, foes, ents, x["face"], now)   # fix (2): used only when it stands
             V._shoot_or_stand(tac, s, out, used, u, spot, fc, foes, "missiles square %s" % u["id"], now,
-                              place=_fp(u["id"], spot), keep=VIL4E_KEEP_ON)   # round 2 H1, L0
+                              place=_fp(u["id"], spot), keep=VIL4E_KEEP_ON, prefer=(cov or {}).get("chase") or ())   # round 2 H1, L0; VIL7
             continue
         cav = V._is_cav(tac, u)
         if cav and r not in V.RIDERS:

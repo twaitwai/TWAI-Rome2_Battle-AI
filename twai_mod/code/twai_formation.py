@@ -61,7 +61,7 @@ def _walk(tac, u):
         v = float((tac.db.get(u["type"]) or {}).get("speed_walk") or 0.0)
     except (TypeError, ValueError):
         v = 0.0
-    return v if v > 0 else None
+    return v * LK._mod("twai_underfire").speed_k(tac, u) if v > 0 else None   # UF2b: a mobile shield formation is slower
 
 
 def gain(tac, uid, now, fwd):
@@ -82,6 +82,8 @@ def reference(tac, st, groups, foes, m=None, cache=None):
     gof = LK.group_of(groups)
     ref = [u for u in tac.with_role(st, "line1") if LK.foot(tac, u) and not _missile(tac, u)
            and LK.owner(gof.get(u["id"]))[1] != "exit"]
+    apart = LK._mod("twai_gather").apart(tac, st)   # GT-ATT-1812b (GATHER1b switch): a late part far away is no reference
+    ref = [u for u in ref if u["id"] not in apart] or ref
     if not ref:
         return None, None, False
     engaged = getattr(tac, "phase", None) in ("engage", "pursuit")
@@ -118,13 +120,27 @@ def reference(tac, st, groups, foes, m=None, cache=None):
     return s, (min(vs) if vs else None), bool(fight)
 
 
+def _shield_pace(tac, st, u):
+    """UF2b (GT-ATT-1812b, owner 18.12.: the line stays coherent like a phalanx line): True while another line 1 foot unit
+    walks in a mobile shield formation and u does not: CMD6b's whole line advance then keeps CO1's lead rule for u (the
+    line walks at the pace of its slowest unit; a target within CO2_LANE_M still frees it for the charge)."""
+    UF = LK._mod("twai_underfire")
+    if not getattr(UF, "UF2B_ON", False):
+        return False
+    on = getattr(tac, "ability_on", None) or {}
+    if on.get(u["id"]) in UF.UF2_MOBILE:
+        return False
+    return any(on.get(x["id"]) in UF.UF2_MOBILE for x in tac.with_role(st, "line1") if x["id"] != u["id"]
+               and tac.alive(x) and LK.foot(tac, x))
+
+
 def co2_free(tac, st, u, g, fwd, block, engaged):
     """CO2: why CO1 must not hold this unit ("block member" / "target E1.4 47 m in front"), else None. Never raises."""
     try:
         if not CO2_ON:
             return None
-        if LK._mod("twai_cmdlead").advancing(tac, u["id"]):   # SO1 fix 15.12.: CMD6b advances the whole line 1: no wait
-            return "line 1 advances (CMD6b)"
+        if LK._mod("twai_cmdlead").advancing(tac, u["id"]) and not _shield_pace(tac, st, u):
+            return "line 1 advances (CMD6b)"   # SO1 fix 15.12.: CMD6b advances the whole line 1: no wait
         if u["id"] in block and LK._mod("twai_lineintact").block_exempt(tac, st, u, g):   # LH1: not ahead of the line
             return "block member"
         if not engaged or g.get("task") != "attack":

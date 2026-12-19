@@ -31,6 +31,18 @@ Rule (plain field battle only: twai_localplan.plain_field as TERR1 and TWO1; not
   their jobs: only the anchor moves).
 Hook: Tactician.step after PV1's pivot, before line1_center (2 lines). Never raises. Logs "GATHER1: ...".
 State tac._gather1. Switch GATHER1_ON (False: no state, anchor and roles as before).
+GATHER1b (GT-ATT-1812, game test 20261218_151431: 17 late units 1200 m away, no gather; PHX1 put their hoplites into the
+block, AP1 and ML1 took a late spear as the line reference): `apart` names the late land units (any kind) not yet
+within GATHER1B_JOIN_M of a main army foot unit (latched once joined). twai_pikewall leaves them out of the block,
+twai_anchorpace out of the line reference. Switch GATHER1B_ON (False: as before).
+GT-ATT-1812b: twai_formation (CO1) leaves the GATHER1b units out of its line reference too (the no-block line waited for
+a late spear 126 s behind). GATHER1P (owner 18.12.: "own rider groups until united", switch GATHER1P_ON): `parts` sorts
+the late units into parts by their arrival spot (single link GATHER1_SPLIT_M, over the spots of parts not joined yet); a part
+has joined when GATHER1P_HALF of its foot has joined (GATHER1b latch) or it has no live foot (riders only, or its foot
+routs), latched. Its riders do not join by their own
+distance, so a rider sent across never makes its part joined. While a part has not joined, CS1 (twai_cavsweep) runs one
+rider pack per part (rider_parts) and the hammer wait of its riders lies beside their own part (part_hammers); after
+the join they are the main pack again. Log "GATHER1P: ...".
 """
 import math
 
@@ -48,6 +60,12 @@ GATHER1_TERR_STEP_M = 40.0    # chosen: other spots along the segment when the l
 GATHER1_FACE_M = 300.0        # the face point this far in front of the anchor (as the engine)
 GATHER1_FORMED = 0.75         # joined: this share of the line foot of both parts "on slot" (twai_tactics.LINE_FORMED)
 GATHER1_STATUS_S = 3          # chosen: the executor status counts from this many seconds after the start (new slots)
+GATHER1B_ON = True            # GT-ATT-1812 (game test 20261218_151431): a late part that has not joined the main army is
+#                               no phalanx block member and no line reference (apart); False = as before
+GATHER1B_JOIN_M = 150.0       # guessed (as GATHER1_CLUSTER_M): a late unit this close to a main army foot unit has joined
+GATHER1P_ON = True            # GT-ATT-1812b (owner 18.12.): riders of a late part keep their own pack and hammer wait until
+#                               the part joined; False = as before (one pack, the hammer wait at the main army's wing)
+GATHER1P_HALF = 0.5           # chosen: a part has joined when this share of its foot has joined (GATHER1b latch)
 
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "chariot", "elephant", "general")
 LINE_ROLES = ("line1", "line2", "reserve")
@@ -75,6 +93,194 @@ def state(tac):
 def active(tac):
     """True while a gather runs (other modules may yield)."""
     return bool(GATHER1_ON and (tac.__dict__.get("_gather1") or {}).get("ep"))
+
+
+def apart(tac, st):
+    """GATHER1b (GT-ATT-1812): ids of own land units that arrived after the battle start and have not yet joined the main
+    army (none within GATHER1B_JOIN_M of a main army foot unit; any kind, riders and generals too). A unit that came
+    that close once is joined for good (no flicker). The phalanx block (twai_pikewall), the line reference of AP1 and
+    ML1 (twai_anchorpace) leave these units out, so the main army never waits for a part that is still hundreds of
+    metres away. Empty set: switch off, no GATHER1 state yet (deployment, tests), no main army foot. Cached per tick.
+    Never raises."""
+    if not (GATHER1_ON and GATHER1B_ON):
+        return set()
+    try:
+        s = tac.__dict__.get("_gather1")
+        if not s or not s.get("init") or not s.get("base"):
+            return set()
+        now = st.get("tick") or 0
+        c = s.get("apart")
+        if c is not None and c[0] == now:
+            return c[1]
+        own = [u for u in tac.own(st) if u.get("kind") != "ship"]
+        main = [u for u in own if u["id"] in s["base"] and tac.db.role_of(u) not in CAV_ROLES
+                and not tac.is_general(u)]
+        joined = s.setdefault("joined", set())
+        out = set()
+        if main:
+            for u in own:
+                uid = u["id"]
+                if uid in s["base"] or uid in joined:
+                    continue
+                d, v = min((_d(_p(u), _p(w)), w["id"]) for w in main)
+                if d <= GATHER1B_JOIN_M:
+                    joined.add(uid)
+                    tac.log("GATHER1b: %s joined the main army (%d m from %s)" % (uid, round(d), v))
+                else:
+                    out.add(uid)
+        out = frozenset(out)
+        if out and out != s.get("apart_said"):
+            far = min(min(_d(_p(u), _p(w)) for w in main) for u in own if u["id"] in out)
+            tac.log("GATHER1b: %s not yet with the main army (nearest %d m): no block member, no line reference" % (
+                _ids(out), round(far)))
+        s["apart_said"] = out if out else s.get("apart_said")
+        s["apart"] = (now, out)
+        return out
+    except Exception as e:  # noqa: BLE001
+        try:
+            tac.log("GATHER1b error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa
+            pass
+        return set()
+
+
+def parts(tac, st):
+    """GATHER1P (GT-ATT-1812b): {uid: part key} of own land units: "main" for the start army and every joined part,
+    "late:<first id>" for a late part that has not joined. A late unit belongs to the part whose arrival spots are within
+    GATHER1_SPLIT_M of its own arrival spot (first seen position; only parts not joined yet), else it opens a part. A
+    part has joined when GATHER1P_HALF of its live foot has joined by the GATHER1b latch, or when it has no live foot
+    (riders only, or its foot routs), latched. Empty
+    dict: switch off, no GATHER1 state yet. Cached per tick. Never raises."""
+    if not (GATHER1_ON and GATHER1B_ON and GATHER1P_ON):
+        return {}
+    try:
+        s = tac.__dict__.get("_gather1")
+        if not s or not s.get("init") or not s.get("base"):
+            return {}
+        now = st.get("tick") or 0
+        c = s.get("parts")
+        if c is not None and c[0] == now:
+            return c[1]
+        apart(tac, st)   # the GATHER1b latch of this tick
+        joined = s.get("joined") or set()
+        own = [u for u in tac.own(st) if u.get("kind") != "ship"]
+        arr, part, pj = s.setdefault("arrpos", {}), s.setdefault("part", {}), s.setdefault("pjoin", set())
+        new = [u for u in own if u["id"] not in s["base"] and u["id"] not in arr]
+        for u in new:
+            arr[u["id"]] = _p(u)
+        if new:   # single link over the arrival spots of parts not joined yet (a later wave at a joined part's spot is a
+            #       new part); linked parts merge under their oldest key (keys stay stable)
+            left, cls = sorted(x for x in arr if part.get(x) not in pj), []
+            while left:
+                c = [left.pop(0)]
+                k = 0
+                while k < len(c):
+                    near = [x for x in left if _d(arr[x], arr[c[k]]) <= GATHER1_SPLIT_M]
+                    for x in near:
+                        left.remove(x)
+                    c += near
+                    k += 1
+                cls.append(c)
+            for c in cls:
+                ks = sorted({part[x] for x in c if x in part})
+                k = ks[0] if ks else "late:" + _ids(c).split("-")[0].split(",")[0]
+                for x in c:
+                    part[x] = k
+                for x in ks[1:]:
+                    if x in pj:
+                        pj.add(k)
+        out = {}
+        for k in sorted(set(part.values()) - pj):
+            mem = [u for u in own if part.get(u["id"]) == k]
+            if not mem:
+                continue
+            ft = [u for u in mem if tac.db.role_of(u) not in CAV_ROLES and not tac.is_general(u)
+                  and not u.get("routing")]
+            if not ft:   # no live foot (riders only, or its foot routs): nothing to wait beside, the riders join the main pack
+                pj.add(k)
+                tac.log("GATHER1P: the part %s has no foot (left): its riders are in the main pack" % _ids(
+                    u["id"] for u in mem))
+            elif sum(1 for u in ft if u["id"] in joined) >= GATHER1P_HALF * len(ft):
+                pj.add(k)
+                tac.log("GATHER1P: the part %s joined the main army: its riders are in the main pack" % _ids(
+                    u["id"] for u in mem))
+        for u in own:
+            k = part.get(u["id"])
+            out[u["id"]] = k if k is not None and k not in pj else "main"
+        s["parts"] = (now, out)
+        return out
+    except Exception as e:  # noqa: BLE001
+        try:
+            tac.log("GATHER1P error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa
+            pass
+        return {}
+
+
+def rider_parts(tac, st):
+    """GATHER1P: {part key: set of unit ids} when a late part that has not joined has a live rider (CS1 then runs one
+    pack per part), else None (one pack as before)."""
+    pm = parts(tac, st)
+    if not pm:
+        return None
+    try:
+        import twai_tactics as T
+        late = {pm.get(u["id"]) for u in tac.own(st) if pm.get(u["id"], "main") != "main"
+                and (T.is_cav(tac.db.role_of(u)) or tac.is_general(u))}
+    except Exception:  # noqa: BLE001
+        return None
+    if not late:
+        return None
+    out = {}
+    for uid, k in pm.items():
+        out.setdefault(k, set()).add(uid)
+    return out
+
+
+def part_hammers(tac, st, role, side, units, used):
+    """GATHER1P hook in Tactician.step's hammer loop: (riders of the main army for the role's hammer group, wait groups
+    for the riders of each late part that has not joined). A part's hammer riders wait beside their own part's foot
+    (outside its end, HAMMER_SIDE out, HAMMER_BACK back, as the main hammer wait), never at the main army's wing: no
+    ride across while the parts are apart. Never raises (on an error: units as given, no group)."""
+    pm = parts(tac, st)
+    if not pm or not units:
+        return units, []
+    try:
+        import twai_tactics as T
+        keep, out = [], {}
+        for u in units:
+            k = pm.get(u["id"], "main")
+            (keep if k == "main" else out.setdefault(k, [])).append(u)
+        if not out:
+            return units, []
+        fwd, lat = tac.axes()
+        gs = []
+        s = state(tac)
+        said = s.setdefault("psaid", set())
+        for k, us in sorted(out.items()):
+            mem = [u for u in tac.own(st) if pm.get(u["id"]) == k]
+            ft = [u for u in mem if tac.db.role_of(u) not in CAV_ROLES and not tac.is_general(u)
+                  and not u.get("routing")] or mem
+            c = (sum(u["x"] for u in ft) / len(ft), sum(u["z"] for u in ft) / len(ft))
+            half = max(abs((u["x"] - c[0]) * lat[0] + (u["z"] - c[1]) * lat[1]) for u in ft) + 20.0
+            w = (c[0] + lat[0] * side * (half + T.HAMMER_SIDE) - fwd[0] * T.HAMMER_BACK,
+                 c[1] + lat[1] * side * (half + T.HAMMER_SIDE) - fwd[1] * T.HAMMER_BACK)
+            g = tac.line_group("Hammer %s waits (part %s)" % ("left" if side < 0 else "right", k[5:]), us, w)
+            g["engage_within_m"] = 60
+            gs.append(g)
+            used |= {u["id"] for u in us}
+            key = (k, role, tuple(sorted(u["id"] for u in us)))
+            if key not in said:
+                said.add(key)
+                tac.log("GATHER1P: %s (%s) wait beside their own part %s at (%.0f, %.0f): no ride across before the "
+                        "join" % (_ids(u["id"] for u in us), role, _ids(u["id"] for u in mem), w[0], w[1]))
+        return keep, gs
+    except Exception as e:  # noqa: BLE001
+        try:
+            tac.log("GATHER1P error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa
+            pass
+        return units, []
 
 
 def update(tac, st, foes=None):

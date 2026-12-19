@@ -216,6 +216,23 @@ def map_state(karten):
     return city, field
 
 
+def new_map_packs(game, kd):
+    """CITY-ATT: active mod packs with battle maps that the map dump has not read (twai_attmaps.new_tile_packs; Rome II: [])."""
+    try:
+        if CODE not in sys.path:
+            sys.path.insert(0, CODE)
+        if os.path.dirname(MAPDUMP) not in sys.path:
+            sys.path.insert(0, os.path.dirname(MAPDUMP))
+        import twai_attmaps as AM
+        import twai_mapdump as MD
+        new = AM.new_tile_packs(game, kd, MD.read_index)
+    except Exception:   # noqa: BLE001  (no check possible: keep the dump as it is)
+        return []
+    if new:
+        _info("New battle maps in %s: pulling the map data again." % ", ".join(new))
+    return new
+
+
 def run_mapdump(game, walls_only=False):
     """Pulls city maps, field tiles and the wall models into twai_mod\\data (the game packs are only read)."""
     if not os.path.isfile(MAPDUMP):
@@ -390,6 +407,8 @@ def _run(argv, P):
         kd = karten_dir(game)
         city, field = map_state(kd)
         if not (city and field):
+            run_mapdump(game)
+        elif new_map_packs(game, kd):   # CITY-ATT: a mod with battle maps came after the dump (Rome II: never)
             run_mapdump(game)
         elif not os.path.isfile(os.path.join(os.path.dirname(kd), WALL_ZIP)):   # REL2: wall models alone
             run_mapdump(game, walls_only=True)

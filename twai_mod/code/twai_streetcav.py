@@ -19,9 +19,11 @@ import sys
 import twai_cavdefence as CD   # SN5a: fall back reset, SN4b approach and lurk (switch CD.CD_ON)
 import twai_cavroute as CR
 import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee (switch MCV.MCAV1_ON)
+import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
 import twai_route as RT
 import twai_streetcav2 as SC2   # SN3c: no cap, stop rules, new targets, endgame general (switch SC2.SN3C_ON)
 import twai_streets as STR
+import twai_vrider as VR   # VRIDER: the melee time of a spear target is the SP2 5 s (VR.VRIDER_SPEAR_ON)
 
 SC_CONTACT_M = STR.SN_CONTACT_M   # own foot this close to an enemy pins it (30 m)
 SC_MAX_EXTRA_M = 450.0       # a ride may be this much longer than the straight line to the target
@@ -44,6 +46,7 @@ SC_RETRY_S = 30              # after an aborted or ended ride no new ride for th
 SC_REPLAN_S = 5              # an idle rider looks for a route this often
 SC_LURK_KEEP_ON = True       # fix 07.12. (battle A): a lurking rider with no route keeps its lurk hold (no 1-tick flip)
 SN3A_VIL_ON = True           # SN3a fix 09.12.: street cavalry in the village defence too (hook twai_vilcity.finish)
+SC_VIL_MISSILE_PASS_ON = True  # SN3a fix 17.12. (owner): in a village own missile units on a street or ramp are no plug for own riders (only melee holders)
 SC_TRY_N = 4                 # targets tried per rider and plan
 RIDER_ROLES = ("shock_cav", "melee_cav", "missile_cav")   # roles of the unit json (no general, chariot, elephant)
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "general", "chariot")
@@ -133,6 +136,24 @@ def _src(c, p):
     return k, {e["a"]: dist(p, c.nodes[e["a"]]["c"]), e["b"]: dist(p, c.nodes[e["b"]]["c"])}
 
 
+def _village(tac):
+    m = sys.modules.get("twai_vilcity")
+    return bool(m and m.inside(tac))
+
+
+def own_plugs(tac, own, c, skip_missiles=False):
+    """{edge id: "own foot"}: the narrow streets and passages (under SC_OWN_BLOCK_W) where own foot stands. skip_missiles
+    (SC_VIL_MISSILE_PASS_ON, village only): missile foot is no plug, only the melee holders (they step aside, owner 17.12.)."""
+    mf = ("missile_inf", "javelin_inf")
+    mine = {}
+    for a in (x for x in own if foot(tac, x) and not (skip_missiles and tac.db.role_of(x) in mf)):
+        for e in STR.edges(c):
+            w = e.get("width") or 0.0
+            if (e.get("kind") != "street" or w < SC_OWN_BLOCK_W) and STR.edge_dist(e, pos(a)) <= max(8.0, w / 2.0):
+                mine[e["id"]] = "own foot"
+    return mine
+
+
 def closed(tac, st, t):
     """(edge ids not ridden {id: why}, extra metres {id: m}): free enemy spears and enemy cavalry close their street (or
     the street mouths next to them in an open area), own foot closes a narrow street, pinned enemies cost extra."""
@@ -160,12 +181,7 @@ def closed(tac, st, t):
             k = STR.locate(c, pos(f))
             if k is not None and k[0] == "e":
                 extra[k[1]] = SC_FOE_COST_M
-    mine = {}
-    for a in (x for x in own if foot(tac, x)):
-        for e in es:
-            w = e.get("width") or 0.0
-            if (e.get("kind") != "street" or w < SC_OWN_BLOCK_W) and STR.edge_dist(e, pos(a)) <= max(8.0, w / 2.0):
-                mine[e["id"]] = "own foot"
+    mine = own_plugs(tac, own, c, SC_VIL_MISSILE_PASS_ON and _village(tac))   # SN3a fix 17.12.: missile foot passes in a village
     return bad, mine, extra
 
 
@@ -184,7 +200,7 @@ def plan_route(tac, st, u, t, pinner=None):
     bad, mine, extra = closed(tac, st, t)
     spd = STR.Spread.speed(tac, u)
     direct, tp = dist(pos(u), pos(t)), pos(t)
-    cands, why = [], "no street to %s" % t["id"]
+    cands, why, beh = [], "no street to %s" % t["id"], []
     for cost, es, last in sorted(_ways(c, src, t, set(bad) | set(mine), extra), key=lambda w: w[0]):
         first = c.nodes[es[0]["frm"]]["c"] if es and src.get(es[0]["frm"], 0.0) > RT.RT_KNOT_MIN_M else None
         K = RT.knots(c, es, first, last_node=last) if es else []
@@ -197,6 +213,7 @@ def plan_route(tac, st, u, t, pinner=None):
             n1, n2 = math.hypot(*v1), math.hypot(*v2)
             if n1 > 1.0 and n2 > 1.0 and (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2) > SC_BEHIND_COS:
                 why = "no street behind %s" % t["id"]
+                beh.append(why)
                 continue
         L = dist(pos(u), K[0]) + sum(dist(K[i], K[i + 1]) for i in range(len(K) - 1)) + dist(a, tp)
         if L - direct > SC_MAX_EXTRA_M or L / max(1.0, spd) > SC_MAX_RIDE_S:
@@ -207,11 +224,15 @@ def plan_route(tac, st, u, t, pinner=None):
                       "edges": [ename(e) for e in es], "L": L, "direct": direct, "ride_s": L / max(1.0, spd),
                       "arrive": a, "cost": cost})
     best, why = CR.pick(tac, st, t, cands, why)     # SN4: lowest score (switch off: the shortest)
-    if best is None and bad and not cands:    # name what closes the shortest way
-        free = sorted(_ways(c, src, t, set(mine), extra), key=lambda w: w[0])
+    if best is None and not cands and (bad or mine or beh):    # name what closes the shortest way (SN3a fix 17.12.: own plugs and the behind rule too)
+        free = sorted(_ways(c, src, t, set(mine), extra), key=lambda w: w[0])   # the shortest way round the own plugs: what the enemy closes
         hit = [bad[e["id"]] + " on " + ename(e) for e in (free[0][1] if free else []) if e["id"] in bad]
+        free0 = sorted(_ways(c, src, t, set(), extra), key=lambda w: w[0])   # the shortest way at all: which own plugs sit on it
+        hit += [mine[e["id"]] + " on " + ename(e) for e in (free0[0][1] if free0 else []) if e["id"] in mine]
+        if beh:
+            hit.append("behind rule on %d way(s)" % len(beh))
         if hit:
-            why = ", ".join(hit)
+            why = ", ".join(hit) + ("; " + why if why.startswith("too long") else "")
     return best, why
 
 
@@ -384,7 +405,14 @@ def _rider(tac, st, m, u, r, own, foes_in):
         return got[-1] if got else _attack(uid, t["id"])
     d = dist(pos(u), pos(t))
     if r["ph"] == "out":
-        if dist(pos(u), r["out"]) <= RT.Walker.arrive_m(STR.Spread.speed(tac, u)) or now - r["out_t"] > SC_OUT_MAX_S:
+        done = dist(pos(u), r["out"]) <= RT.Walker.arrive_m(STR.Spread.speed(tac, u)) or now - r["out_t"] > SC_OUT_MAX_S
+        if done and not RCH.ready(r["out_t"], now):   # RCH1: at the out point, the charge bonus is not back: it waits
+            if r.get("rch_said") != r["out_t"]:
+                r["rch_said"] = r["out_t"]
+                tac.log(RCH.line(uid, r["out_t"], now, "(street out point)"))
+            tac.notes[uid] = "Street cav: waits at %s for the charge bonus" % place(c, r["out"])
+            return _move(uid, r["out"])
+        if done:
             r["ph"], r["hit"] = "fight", None
             tac.log("Street cav: %s charges %s again from %s (cycle %d)" % (uid, t["id"], place(c, pos(u)), r["cyc"]))
         else:
@@ -393,7 +421,7 @@ def _rider(tac, st, m, u, r, own, foes_in):
     if d <= SC_HIT_M:
         if r["hit"] is None:
             r["hit"] = now
-        elif now - r["hit"] >= SC_MELEE_S and not MCV.stays(tac, u):   # MCAV1: melee cavalry stays in the melee
+        elif now - r["hit"] >= VR.sc_melee_s(tac, st, t, SC_MELEE_S) and not MCV.stays(tac, u):   # MCAV1: melee cavalry stays in the melee
             if SC2.capped(tac, u, r):        # SN3c: no cap (switch off: SC_CYCLES_MAX)
                 _end(tac, m, uid, now, "%d charges on %s done, rides back by street" % (r["cyc"], t["id"]), home=True)
                 return _rider(tac, st, m, u, m["rec"][uid], own, foes_in) if uid in m["rec"] else None

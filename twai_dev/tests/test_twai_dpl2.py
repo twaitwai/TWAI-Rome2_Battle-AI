@@ -11,6 +11,8 @@ fails = []
 ROOT = os.path.dirname(os.path.dirname(_twaipath.MOD_CODE))
 DUMP = os.path.join(ROOT, "twai_dev", "data", "twai_packdump")
 SCHEMA = os.path.join(ROOT, "twai_mod", "data", "schema_rom2.ron")
+# ATTFIX1: the Rome II / DeI data file is the fixture of this test: the Rome II rules (Attila never loads it, PER_SET)
+D.PER_SET, D.SCOPE, D.SKIP_ZERO = False, "this_army", False
 DATA = D.load(None) or {}
 GARRISON6 = {"deployable_barricade": 2, "deployable_brimstone": 1, "deployable_caltrop": 1,
              "deployable_sharp_stones": 1, "deployable_spiketrap": 2, "deployable_stakes": 1}

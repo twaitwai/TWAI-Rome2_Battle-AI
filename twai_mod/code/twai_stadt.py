@@ -36,6 +36,7 @@ import math
 import os
 import re
 import struct
+import twai_attmaps as AM   # CITY-ATT: Attila city maps (mod packs, escalation file, tower category)
 import sys
 from twai_unitq import point_in_poly   # P2b T12 M1
 
@@ -319,7 +320,8 @@ class City:
     """A city map, e.g. City(karten, 'settlement_greek_ports/greek_port_a', 'small')."""
 
     def __init__(self, karten, tile, size):
-        self.dirs = [os.path.join(karten, p, "terrain", "tiles", "battle", *tile.split("/"), size) for p in PACKS]
+        self.dirs = [os.path.join(karten, p, "terrain", "tiles", "battle", *tile.split("/"), size)
+                     for p in AM.packs(karten, PACKS)]   # CITY-ATT: mod packs of the dump first (Rome II: PACKS)
         self.tile, self.size = tile, size
 
     def file(self, name):
@@ -331,13 +333,15 @@ class City:
 
     def load(self, categories=None):
         self.buildings = buildings(self.file("building_list"))
+        esc_b, esc_cap = AM.escalation(self)   # CITY-ATT: the game lists the escalation buildings first (Rome II: none)
+        self.buildings = esc_b + self.buildings
         if categories:
             for b in self.buildings:
-                b["cat"] = categories.get(b["key"], "?")
+                b["cat"] = AM.cat(b["key"], categories.get(b["key"], "?"), categories)   # CITY-ATT: Attila towers, palisade
         self.blocks = outlines(self.file("non_terrain_outlines.xml"))
         self.cliffs = outlines(self.file("terrain_outlines.xml"))
         self.go = outlines(self.file("go_outlines.xml"))
-        self.capture = capture_points(self.file("capture_location_list.xml"))
+        self.capture = capture_points(self.file("capture_location_list.xml")) or esc_cap   # CITY-ATT
         self.deploy = deployment(self.file("deployment_areas.xml"))
         self.hints = {}
         for f in ("ai_hint_polyline_marker.markers", "ai_hint_polyline_list_marker.markers"):
@@ -349,14 +353,16 @@ class City:
 
 def all_cities(karten):
     seen = set()
-    for p in PACKS:
+    for p in AM.packs(karten, PACKS):   # CITY-ATT: mod packs of the dump too (Rome II: PACKS)
         root = os.path.join(karten, p, "terrain", "tiles", "battle")
         if not os.path.isdir(root):
             continue
         for s in sorted(os.listdir(root)):
-            if not s.startswith("settlement_"):
+            if not AM.city_set(s):   # CITY-ATT: settlement_*, in Attila also assembly_kit (mod maps)
                 continue
             for t in sorted(os.listdir(os.path.join(root, s))):
+                if not os.path.isdir(os.path.join(root, s, t)):   # CITY-ATT: mod sets may hold loose files
+                    continue
                 for z in sorted(os.listdir(os.path.join(root, s, t))):
                     if os.path.exists(os.path.join(root, s, t, z, "building_list")):
                         seen.add((s + "/" + t, z))
@@ -412,7 +418,7 @@ def walk_grid(city, open_gates=(), cell=2.0, cliffs=True):
         water = np.zeros((n, n), dtype=bool)
     im = Image.new("L", (n, n), 0)
     d = ImageDraw.Draw(im)
-    for p in city.blocks + (city.cliffs if cliffs else []) + city.go:
+    for p in city.blocks + (city.cliffs if cliffs else []) + AM.go_obstacles(city.go):   # CITY-ATT: not in Attila
         if len(p) > 2:
             d.polygon([(x / cell, y / cell) for x, y in p], fill=1)
     og = [tuple(p) for p in open_gates]

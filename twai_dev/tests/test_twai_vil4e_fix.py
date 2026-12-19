@@ -18,6 +18,9 @@ import twai_cityshrink as SH  # noqa: E402
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402
 import twai_vilsquare as VS  # noqa: E402
+import twai_vilthreat as VT  # noqa: E402
+VT.VIL6_ON = False   # VIL6 (17.12.): VIL1 counts all gaps and deals one holder per gap here; the VIL6 deal has test_twai_vil6 and test_twai_vil6b
+VS.VIL4E_CITY7_ON = False   # VIL7 pin (owner 17.12. Q1): this test measures the old trigger (holders fewer than gaps or hold check no); the city.7 / SHR1 trigger has test_twai_vil7_square
 VS.VIL4E_POST_END_ON = False   # round 2 M1 pinned off: M2b measures the round 1 rule (a far Claude gap post keeps
 #                                its gap in square mode); round 2 ends such a post (test_twai_vil4e_fix2 M1)
 import twai_vil5 as V5  # noqa: E402

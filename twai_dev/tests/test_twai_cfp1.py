@@ -120,7 +120,9 @@ else:
     same = sum(bool(a.is_inside(*p)) == bool(b.is_inside(*S.xf_game(xf, *p))) for p in pts) / len(pts)
     check("turned city: gates, walls and square lie right", err < 0.5 and len(a.gates) == len(b.gates)
           and math.dist(S.xf_game(xf, *a.plaza), b.plaza) < 1.0 and same > 0.95, (err, same))
-    nr = [m for m in CANDS if not m.city.file("loading_screen_radar.jpg")]
+    # CITY-ATT: base game maps only; a mod map may have an open wall (MK1212 frankfurt large: two wall blocks, no ring)
+    nr = [m for m in CANDS if not m.city.file("loading_screen_radar.jpg")
+          and any(os.sep + p + os.sep in (m.city.file("building_list") or "") for p in S.PACKS)]
     walls = [m for m in nr if any(b.get("cat") == "gate" for b in m.city.buildings)]
     check("walled maps without a radar picture load too (%d)" % len(walls), all(
         C.build(m).walled and C.build(m).inside is not None for m in walls), [(m.tile, m.size) for m in walls])

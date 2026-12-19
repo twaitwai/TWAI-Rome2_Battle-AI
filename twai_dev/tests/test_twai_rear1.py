@@ -142,7 +142,11 @@ check("B2 an arrival behind our own line is 'front': today's role and orders (pl
       and any("REAR1: A1.20 arrived on our side of him: today's path" in x for x in logsf),
       (tf.roles.get("A1.20"), tf0.roles.get("A1.20"), glog(logsf)))
 SIDE = lambda k: [unit("A1.20", HAS, -100, 700)]   # noqa: E731  past his centre but far beside his line
-ts, logss, planss, _ = run(SIDE)
+RA.REAR1A_ON = False   # GT-ATT-1812: B4 pins the box rule; the owner's angle rule 18.12. (117 deg from his facing
+try:                   # = behind him) is tested in test_twai_gtatt1812.py
+    ts, logss, planss, _ = run(SIDE)
+finally:
+    RA.REAR1A_ON = True
 check("B4 an arrival past his centre but far beside his spread is not behind his lines",
       (ts.__dict__.get("_rear1") or {}).get("kind", {}).get("A1.20") == "front" and not rgrp(planss[1], "A1.20"),
       glog(logss))

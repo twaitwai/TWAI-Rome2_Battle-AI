@@ -194,6 +194,7 @@ def block_line(tac, st):
     for u in us:
         try:
             v = float((tac.db.get(u["type"]) or {}).get("speed_walk") or 0.0)
+            v *= LK._mod("twai_underfire").speed_k(tac, u)   # UF2b (GT-ATT-1812b): a mobile shield formation is slower
         except (TypeError, ValueError):
             v = 0.0
         if v > 0:
@@ -247,8 +248,12 @@ def _sort(tac, st, groups, foes, m):
     gof = LK.group_of(groups)
     gen = _general(tac, st)
     members, exempt = [], {}
+    apart = LK._mod("twai_gather").apart(tac, st)   # GATHER1b (own switch): a late part not yet with the main army
     for u in wall_pikes(tac, st, groups):
         uid, g = u["id"], gof.get(u["id"])
+        if uid in apart:
+            exempt[uid] = "GATHER1b"   # it walks to its line slot, the block never waits for it
+            continue
         own, cls = LK.owner(g) if g is not None else ("none", "role")
         name = str((g or {}).get("name") or "")
         if LK._mod("twai_village").plan_owned(g):   # VIL4f (own switch): the village or fort plan owns this unit

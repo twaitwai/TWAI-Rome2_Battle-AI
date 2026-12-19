@@ -319,6 +319,8 @@ def _zone(tac, st, m, now):
             continue
         if ((u["x"] - t["x"]) ** 2 + (u["z"] - t["z"]) ** 2) ** 0.5 > ARB5R_KEEP_M:
             continue
+        if _mod("twai_vrider").released(tac, uid, f["tid"], now):   # VRIDER: the melee time is over, the designed pull out
+            continue
         m["zone"][uid] = (f["src"], f["tid"])
         mine = ((_mod("twai_propose").registry(tac).get(uid) or {}).get("job") or {}).get(f["src"])
         if mine is None or mine.get("t") != now:   # the writer's own offer of this tick stands

@@ -122,6 +122,8 @@ CS1_PACK_ON = True           # CS1 fix 15.12. e (owner, game test 20261215_22142
 #                              (twai_cspack); False = today's sweep (each rider alone, the army ratio decides)
 CS1_PAIR_ON = True           # CS1 fix 15.12. e: at the first charge every rider its own opponent, one line, at most one crossing, a spare
 #                              rider rides round (twai_cspair); False = nearest first as before
+CS1_PARTS_ON = True       # GT-ATT-1812b (owner 18.12.: "own rider groups until united"): one pack per army part while a late
+#                           part has not joined (twai_gather.rider_parts); False = one pack of all riders as before
 PREFIX = "CS1 "
 CLAUDE = ("Claude:", "Plan:")
 GEN_KEEP = ("General", "Guard general", "Escape")
@@ -451,7 +453,12 @@ def apply(tac, st, groups, foes=None):
                 _off(tac, m, now, "no field battle step")
             m["tick"] = now
             return
-        _apply(tac, st, groups, m, now, foes)
+        pm = _mod("twai_gather").rider_parts(tac, st) if CS1_PARTS_ON else None
+        if pm:
+            _parts_apply(tac, st, groups, m, now, foes, pm)   # GT-ATT-1812b: one rider pack per army part
+        else:
+            m.pop("parts", None)
+            _apply(tac, st, groups, m, now, foes)
         if CS1_SPREAD_ON:
             _foot_wide(tac, st, groups, m, now)   # CS1 fix 15.12.: several riders on a foot or missile pack: wide, all sides
         CPP.cs1_wrote(tac, groups, now)   # CPP1: the units CS1 drives this tick (ARB7b proof)
@@ -460,8 +467,79 @@ def apply(tac, st, groups, foes=None):
         LK.err(tac, "CS1", e)
 
 
-def _apply(tac, st, groups, m, now, foes=None):
+def mems(tac):
+    """GT-ATT-1812b: the CS1 memories of this battle: the main pack (tac._cs1) and one per late part not yet joined."""
+    m = tac.__dict__.get("_cs1")
+    if not isinstance(m, dict):
+        return []
+    return [m] + [x for _k, x in sorted((m.get("parts") or {}).items())]
+
+
+def _parts_apply(tac, st, groups, m, now, foes, pm):
+    """GT-ATT-1812b (owner 18.12.): one CS1 pass per army part (twai_gather.rider_parts: "main" and each late part that
+    has not joined), each with its own memory (tac._cs1 for the main army, tac._cs1["parts"][key] for a late part), its
+    own units only (its foot is its cover and home) and only the enemy riders nearer to its centre than to any other
+    part's centre: no rider is sent across to the other part's riders. The state stays whole (per tick caches of other
+    modules stay right): the part is a view on CS1's context (_view). A late part with no enemy rider on its side runs
+    no pack (its riders wait beside their part: twai_gather.part_hammers). A REAR1 rear or flank strike keeps its riders
+    (REAR1 writes their groups first). A joined part's memory is dropped: its riders are in the main pack again."""
+    own = {u["id"]: u for u in tac.own(st)}
+    cen = {}
+    for k, ids in pm.items():
+        us = [own[x] for x in ids if x in own]
+        if us:
+            cen[k] = (sum(u["x"] for u in us) / len(us), sum(u["z"] for u in us) / len(us))
+    near = {}
+    for e in st.get("units") or ():
+        if e.get("side") != "A" and CH.rider(tac, e) and cen:
+            near[e["id"]] = min(cen, key=lambda k: (_d(_p(e), cen[k]), k))
+    parts = m.setdefault("parts", {})
+    for k in [k for k in parts if k not in pm]:
+        del parts[k]
+    said = m.setdefault("psaid", None)
+    txt = "; ".join("%s: %s" % ("main" if k == "main" else "part " + k[5:], ", ".join(sorted(
+        x for x in pm[k] if x in own and CH.rider(tac, own[x])))) for k in sorted(pm, key=lambda k: (k != "main", k)))
+    if txt != said:
+        m["psaid"] = txt
+        tac.log("CS1: one rider pack per army part until it joined (GT-ATT-1812b): " + txt)
+    for k in sorted(pm, key=lambda k: (k != "main", k)):
+        ids = pm[k]
+        if k == "main":   # the main pack: every enemy rider but those on a late part's side (ghosts too)
+            other = {e for e, v in near.items() if v != "main"}
+            ok = (lambda eid, o=other: eid not in o)
+        else:   # a late part's pack: only the enemy riders on its side
+            mine = {e for e, v in near.items() if v == k}
+            ok = (lambda eid, o=mine: eid in o)
+        fo = None if foes is None else [e for e in foes if not CH.rider(tac, e) or ok(e["id"])]
+        if k == "main":
+            mm = m
+        elif not any(v == k for v in near.values()):
+            parts.pop(k, None)   # no enemy rider on this part's side: no pack, its riders keep their part's hammer wait
+            continue
+        else:
+            mm = parts.get(k)
+            if mm is None or (mm.get("tick") is not None and now < mm["tick"]):
+                mm = parts[k] = {"mode": None, "t0": -1e9, "under": None, "seen": {}, "u": {}, "tick": None, "gen": None}
+        _apply(tac, st, groups, mm, now, fo, (set(ids), ok))
+        if k != "main":
+            mm["tick"] = now
+
+
+def _view(ctx, view):
+    """GT-ATT-1812b: CS1's context for one army part: its own units only, the enemy riders ok(id) admits."""
+    mine, ok = view
+    ctx.own = [u for u in ctx.own if u["id"] in mine]
+    ctx.own_nc = [u for u in ctx.own_nc if u["id"] in mine]
+    ctx.riders = [u for u in ctx.riders if u["id"] in mine]
+    ctx.eles = [u for u in ctx.eles if u["id"] in mine]
+    ctx.free = [e for e in ctx.free if ok(e["id"])]
+    ctx.part_ok = ok
+
+
+def _apply(tac, st, groups, m, now, foes=None, view=None):
     ctx = CH.Ctx(tac, st)
+    if view is not None:
+        _view(ctx, view)
     if CS2.CS2_ON:
         CS2.track(ctx, groups)   # CS2: who charges or touches soft foot (before the contact skips below)
     if SR.SR1_ON:
@@ -471,11 +549,14 @@ def _apply(tac, st, groups, m, now, foes=None):
            and (u.get("men") or 0) > 0 and not u.get("routing") and CH.rider(tac, u) and CH._share_ok(tac, u)]
     ens += _mod("twai_fullarmy").hidden_riders(tac, st, (0.0, 0.0), lambda e: CH.rider(tac, e) and CH._share_ok(
         tac, e), ens)   # ARMY1: his never seen riders are left too (ids only, no position)
+    if view is not None:
+        ens = [e for e in ens if view[1](e["id"])]   # GT-ATT-1812b: the enemy riders of this army part
     for e in ctx.free:
         m["seen"][e["id"]] = (float(e["x"]), float(e["z"]), now)
     unseen = [e for e in ens if e.get("visible") is False]
     left_ids = {e["id"] for e in ctx.free} | {e["id"] for e in unseen}
-    bound = [e for e in ctx.fight if CH.rider(tac, e) and CH._share_ok(tac, e) and ctx.bound(e)] if CS1C_ON else []
+    bound = [e for e in ctx.fight if CH.rider(tac, e) and CH._share_ok(tac, e) and ctx.bound(e)
+             and (view is None or view[1](e["id"]))] if CS1C_ON else []
     left_ids |= {e["id"] for e in bound}   # CS1c (b): riders bound with own foot are targets, the sweep goes on
     left = _b_left(tac, st, m, ens, left_ids, now) if CS1B_ON else bool(left_ids)
     if CS1B_ON:

@@ -29,6 +29,7 @@
 Switch FORT2_ON (default True): off, FORT1 runs as before. Never raises into the tick (the FORT1 hooks catch). No import
 of twai_tactics. Numbers marked guessed are TWAI guesses; owner values come from the existing constants named above."""
 import glob
+import twai_attmaps as AM   # CITY-ATT: Attila encampment palisade
 import math
 import os
 import sys
@@ -226,6 +227,7 @@ def fit(m, walls):
     S = VIL._S()
     th, conv = fit_angle(walls) if walls else (0.0, "A")
     fr = m.fr2 = Frame(th, conv)
+    walls, curved = AM.fort_axis_walls(walls, fr, _phi, _adiff)   # CITY-ATT: Attila corner curves (Rome II: all, none)
     m.main, m.screens, m.step = lines(walls, fr)
     ok, why = square_ok(m.main, m.step)
     m.square_why = why
@@ -250,7 +252,7 @@ def fit(m, walls):
     if not m.inside_tol(m.plaza, 0.0):
         m.plaza = m.centre
     m.sides = _sides(m, fr)
-    m.gaps = _gaps(m, fr)
+    m.gaps = AM.fort_open_gaps(_gaps(m, fr), curved, S.to_game)   # CITY-ATT: curved corners close their gaps
     m.ring = corners
     m.ring_r = max([g["dist"] for g in m.gaps] or [_d(m.plaza, corners[2])])
     m.tower_areas = _tower_areas(m)

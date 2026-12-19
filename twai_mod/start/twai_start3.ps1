@@ -130,17 +130,49 @@ foreach ($ld in $logDirs) {
 
 $mitAnzeige = Read-Host "Show the display (invisible in fullscreen)? [y/N]"
 
-Start-Process "steam://rungameid/214950"
+$gameProc = "Rome2"
+# ATT64: a second build of the game (twai_att64.py; Attila: "attila64 build" in <game>\attila64). Asked once and kept in
+# config.json; asked again with the start option --ask. The game has no second-build exe (Rome II): nothing is asked.
+$att64 = Join-Path $code "twai_att64.py"
+$use64 = $false; $procNames = @($gameProc); $ask64 = ($args -contains "--ask") -or ($args -contains "-ask")
+if (Test-Path $att64) {
+    $nm = @(& $py @pyPre $att64 names --game "$game" | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    if ($nm.Count -gt 0) { $procNames = $nm }
+    $ca = @("choice", "--game", "$game"); if ($ask64) { $ca += "--ask" }
+    $ch = "$((& $py @pyPre $att64 @ca) | Select-Object -Last 1)".Trim()
+    if ($ch -eq "ask") {
+        $a64 = Read-Host "Second game build found (attila64). Start it? [Y/n]"
+        $ch = if ($a64 -in "n", "N", "no", "nein") { "no" } else { "yes" }
+        & $py @pyPre $att64 remember --value $ch | Out-Null
+    }
+    $use64 = ($ch -eq "yes")
+}
+
+$t0 = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()   # ATT64: launch time for the fresh-log test of twai_xdir pick
+$spec = @()
+if ($use64) { $spec = @(& $py @pyPre $att64 launch --game "$game" | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) }
+if ($spec.Count -ge 2) {
+    Write-Host "Starting the attila64 build: $($spec[0])" -ForegroundColor Cyan
+    Start-Process -FilePath $spec[0] -WorkingDirectory $spec[1]   # as its desktop shortcut does (no Steam URL)
+} else {
+    Start-Process "steam://rungameid/214950"
+}
 Write-Host "Waiting for Rome 2 ..."
 
 $p = $null
-for ($i = 0; $i -lt 300 -and -not $p; $i++) { Start-Sleep 2; $p = Get-Process Rome2 -ErrorAction SilentlyContinue }
+for ($i = 0; $i -lt 300 -and -not $p; $i++) { Start-Sleep 2; $p = Get-Process -Name $procNames -ErrorAction SilentlyContinue }
 $gen = $null; $ter = $null; $ovl = $null
 $xd = $game
 if ($p) {
-    # XDIR1: twai_xdir pick gives the folder for --dir (the exchange folder when Rome2.exe is not the game folder's)
+    # XDIR1: twai_xdir pick gives the folder for --dir. ATT64: the folder where the Lua really writes this session (fresh
+    # twai_log.txt after the launch), waited for up to 60 s when the game program is not the game folder's exe.
     $exe = "$(($p | Select-Object -First 1).Path)"
-    if ($xdir -and (Test-Path $xdirPy)) { $xd = "$((& $py @pyPre $xdirPy pick --game "$game" --exe "$exe") | Select-Object -Last 1)".Trim() }
+    $procFound = "$(($p | Select-Object -First 1).ProcessName)"
+    if ((Test-Path $xdirPy) -and ($xdir -or $use64)) {
+        $wait = 0
+        if ($exe -and ((Split-Path $exe -Parent).TrimEnd("\") -ne "$game".TrimEnd("\"))) { $wait = 60; Write-Host "Waiting for the first TWAI log of the game (up to 60 s) ..." }
+        $xd = "$((& $py @pyPre $xdirPy pick --game "$game" --exe "$exe" --since $t0 --wait $wait) | Select-Object -Last 1)".Trim()
+    }
     if (-not $xd) { $xd = $game }
     if ($xd -ne $game) { $env:TWAI_GAME = $game; Write-Host "TWAI exchange folder: $xd" -ForegroundColor Cyan }
     $gen = Start-Process $py -ArgumentList ($pyPre + @("`"$code\twai_general2.py`"", "--dir", "`"$xd`"", "--level", $level, "--backend", $backend)) -WindowStyle Minimized -PassThru
@@ -166,7 +198,7 @@ if ($p) {
     $weg = 0
     while ($weg -lt $gone) {
         Start-Sleep 1
-        if (Get-Process Rome2 -ErrorAction SilentlyContinue) { $weg = 0 } else {
+        if (Get-Process -Name $procFound -ErrorAction SilentlyContinue) { $weg = 0 } else {   # ATT64: the process that was found
             $weg += 1
             # END1: countdown after the game is gone (a restart within $gone s keeps TWAI running)
             if ($weg -lt $gone) { Write-Host "Rome 2 ended. TWAI closes in $($gone - $weg) s ..." }

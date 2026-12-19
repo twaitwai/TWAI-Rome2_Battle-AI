@@ -109,6 +109,18 @@ def twin_turned(cands, items, n):
     return m.turned(xf), "turned by %.0f deg, offset (%.0f, %.0f) m, keys agree %.0f %%" % (xf + (100 * sh,))
 
 
+def set_turned(cands, items, n, why):
+    """CITY-ATT: (turned cand, text) of twai_attmaps.set_turned, or (None, why + its reason). Rome II: (None, why)."""
+    import twai_attmaps as AM
+    r = AM.set_turned(cands, items, n, F)
+    if r[0] is None:
+        return None, why if r[1] == "off" else "%s; %sset way: %s" % (why, AM.LBL, r[1])
+    m, fit, sh, twins = r
+    xf = F.to_battle(fit)
+    return m.turned(xf), "%sturned by %.0f deg, offset (%.0f, %.0f) m, set way %.0f %%, rest %.1f m, %d maps alike" % (
+        (AM.LBL,) + xf + (100 * sh, fit[3], twins))
+
+
 def find(cands, gd):
     """(cand, log text) for the fingerprint in gd; cand None without a match."""
     m, line = F.match(cands, gd, wait_s=0)
@@ -120,6 +132,8 @@ def find(cands, gd):
     m, txt = twin(cands, fp["items"], fp.get("count"))
     if m is None and getattr(F, "VIL1_MAPROT_ON", False):
         m, txt = twin_turned(cands, fp["items"], fp.get("count"))
+        if m is None:   # CITY-ATT: a turned map whose live order drifts (Attila, MK1212): set way, order ignored
+            m, txt = set_turned(cands, fp["items"], fp.get("count"), txt)
     return (m, "%s %s (%s)" % (m.tile.split("/")[-1], m.size, txt)) if m else (None, "no match (%s)" % txt)
 
 

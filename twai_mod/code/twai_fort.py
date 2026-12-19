@@ -45,11 +45,13 @@ import sys
 import twai_strength as STR1M   # STR1 fix 09.12.
 import twai_village as VIL
 import twai_genabil as GA   # GA3s: the general's step-up for rally and inspire
+import twai_attmaps as AM   # CITY-ATT: Attila encampment tiles
 import twai_fort2 as F2   # FORT2: any palisade square, towers, breaches, go out by mass, sorties by ratio
 
 FORT1_ON = True
 FORT1_TILES = ("encampments/encampment_roman_8x8", "encampments/encampment_greek_8x8",
                "encampments/encampment_eastern_8x8", "encampments/encampment_barbarian_8x8")
+FORT1_TILES = AM.fort_tiles(FORT1_TILES)   # CITY-ATT: Attila encampment tiles (Rome II: the list above)
 FORT1_PACKS = ("tiles_rome2.pack", "tiles.pack")   # the encampment tiles are in these packs of the map dump
 FORT1_NOT_TYPES = ("land_ambush", "land_sally")
 FORT1_WALL_TOL_M = 6.0      # guessed: a unit this close to the palisade square counts as inside

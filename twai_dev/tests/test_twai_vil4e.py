@@ -12,6 +12,10 @@ import twai_paths as P
 import twai_tactics as T
 import twai_village as V
 import twai_vilsquare as VS
+import twai_vilthreat as VT
+VT.VIL6_ON = False   # VIL6 (17.12.): VIL1 counts all gaps and deals one holder per gap here; the VIL6 deal has test_twai_vil6 and test_twai_vil6b
+VS.VIL4E_CITY7_ON = False   # VIL7 pin (owner 17.12. Q1): this test measures the old trigger (holders fewer than gaps or hold check no); the city.7 / SHR1 trigger has test_twai_vil7_square
+VS.VIL4E_COVER_ON = False   # VIL7 pin (VILGAP2 cover): the first tick of the square has a rear guard group (the reserve unit nearest to him) before the VIL1 reserve group; the rear guard has test_twai_vil7_square
 VS.VIL4E_FREE_ON = False   # round 2 H1 pinned off: this test measures the old reserve point (the capture point itself)
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)

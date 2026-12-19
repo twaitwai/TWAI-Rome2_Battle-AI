@@ -192,7 +192,7 @@ def main():
         report["packs"].append(dump_one(where, path, out))
     # Load order of the mods (mod manager), if present
     for cand in (os.path.join(os.environ.get("APPDATA", ""), "The Creative Assembly", "Rome2", "scripts", "user.script.txt"),
-                 os.path.join(args.game, "used_mods.txt")):
+                 P.used_mods_path(args.game)):   # ATT64: newer of the two lists
         try:
             with open(cand, "r", encoding="utf-16" if cand.endswith("user.script.txt") else "utf-8", errors="replace") as f:
                 report.setdefault("mod_lists", {})[cand] = f.read()

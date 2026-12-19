@@ -105,6 +105,8 @@ def _redeal(tac, st, s, label):
     """Drop and rebuild the holder plan of state s: holders in melee stay at their gap, the others are dealt anew."""
     V = _V()
     hp, m = s.get("hplan"), s.get("model")
+    if s.get("vil4e_latch"):   # VIL7 fault 3 (game test 20261217_134551, L938): the square entries hold, VIL4e leads
+        return _no("VIL4e holds the square entries")
     if hp is None:
         return _no("no holder plan yet, it is made from the units as they stand")
     if m is None or not getattr(m, "gaps", None):
@@ -121,7 +123,7 @@ def _redeal(tac, st, s, label):
             if u is not None and V._nearest(u, his, within=cm) is not None:
                 engaged[uid] = k
     pool = [u for u in own if u["id"] in engaged or _may(tac, u["id"], now, src)]
-    ranked, plan, _rest = V.assign_holders(tac, st, m.gaps, pool)
+    ranked, plan, _rest = V.assign_holders(tac, st, m.gaps, pool, s)
     new = {}
     for g in ranked:
         k = g["name"]
@@ -133,6 +135,7 @@ def _redeal(tac, st, s, label):
             new.setdefault(gk, []).append(uid)
     old = {k: list(v) for k, v in hp["plan"].items()}
     names = [g["name"] for g in ranked]
+    names += [k for k in new if k not in names]   # VIL6: a holder in melee keeps a post the new deal dropped
     moved = sorted(x for k, v in new.items() for x in v if x not in old.get(k, []))
     if not moved and names == hp["ranked"]:
         return _no("the holders stand as the plan wants them")

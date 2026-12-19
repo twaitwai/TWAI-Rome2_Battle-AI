@@ -86,7 +86,7 @@ def ram_weights(table_all):
         w = {c: float(r[c][c]) / base for c in ("light_ship", "medium_ship", "heavy_ship")}
         if base > 0 and all(v > 0 for v in w.values()):
             return w
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):   # ATT-SEA: MK1212 ramming table all 0 (crash)
         pass
     return dict(RAM_W_FALLBACK)
 

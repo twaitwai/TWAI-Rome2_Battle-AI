@@ -46,6 +46,7 @@ import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee, no "tim
 import twai_cavexit as CX   # CX1: a losing rider gets out, one exit point per exit (CX.CX1_ON)
 import twai_riderexit as RX   # RX1: after a hammer the way in, else a free way (RX.RX1_ON)
 import twai_ridertable as RT   # F5T1: the rider melee policy table (RT.F5T1_ON)
+import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
 
 F5_CONTACT_S = 15        # owner: cavalry pulls out of a melee after this long in contact ...
 F5_BREAK = 60            # ... or at once when its own H1 break score is at or above this
@@ -289,6 +290,9 @@ def _cav(tac, st, groups, gof, foes, own, mem, now, skip):
             if done and o["why"] == "break" and took < F5_REST_MAX_S:
                 sc = _h1(tac, "score", uid)
                 done = sc is None or sc < F5_BREAK
+            if done and not near and not RCH.ready(o["t0"], now):   # RCH1: out, but the charge bonus is not back: it waits
+                done = False
+                _say(tac, mem, (uid, "rch1", o["t0"]), RCH.line(uid, o["t0"], now, "(F5 out point)"))
             if not done:
                 if not _arb_put(tac, groups, gof, uid, _out_group(uid, o), mem, now):   # ARB2: held
                     continue

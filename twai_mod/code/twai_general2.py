@@ -69,6 +69,7 @@ import twai_meleerepeat as MR  # RP1: attack orders in melee repeated, target th
 import twai_arbiter as ARB     # ARB0b: sent-order churn meter after the order gates (switch ARB.ARB0B_ON)
 import twai_pursuit2 as PU2E   # PU2 fix 15.12.: chase_ok every tick, riders that run after routers on their own get an order again
 import twai_ladder as LAD      # LAD1: the gate chain ALN1 to RP1 as one gate-major ladder (switch LAD.LAD1_ON)
+import twai_recharge as RCH   # RCH1: the executor's held-charge lines (Attila: a rider waits for the charge recharge)
 import twai_z15row as ZR       # ZR1: the executor's Z15b row to the ladder, B5/B7/B8 logged (switch ZR.ZR1_ON); ZR2
 import twai_propose as PRO     # ARB5: proposal registry and shadow job resolver, log only (PRO.ARB5_MODE)
 import twai_localplan as LP    # LV1: local start plan at level easy (switch LP.LP1_ON)
@@ -507,7 +508,7 @@ class Commander:
         try:
             for unit, key, ok, text in self.gtail.poll():
                 LND.row_seen(self.tac, unit, key, ok)   # LND1 fix 13.12.: the game's answer to a landing ship's Row Hard
-                if key.startswith("com_"):
+                if key.startswith("com_") or GA.canon_key(key) != key:   # ATTFIX1: Attila wire keys att_gen_*
                     self.tac.gabil.report(unit, key, ok, text)
                 elif not ok:
                     self.tac.ability_refused(unit, key, text)   # Z13z5: formations the game refuses for a unit
@@ -561,6 +562,8 @@ class Commander:
         tw.append(time.perf_counter())   # ARB0c: plan (hold, set_plan, PJ2)
         orders = self.ex.step(st)
         tw.append(time.perf_counter())   # ARB0c: ex.step
+        for _rl in RCH.drain(self.ex):   # RCH1: a rider held at its out point by the executor's cycle
+            self.log(_rl)
         PRO.exec_mark(self.tac, self.ex, st, orders)   # ARB5: executor rows B5/B7/B8/Z15b and orders (before ZR1)
         if ZR.ZR1_ON or ZR.ZR2_ON:   # ZR1: Z15b to the ladder (tac._rx), B5/B7/B8 logged; ZR2: its "ZR2:" lines (field)
             ZR.flush(self.tac, self.ex, st)
@@ -607,6 +610,7 @@ class Commander:
         if self.ex.drift_msgs:
             self.log("E503R: resend %d drifting units (%s)" % (len(self.ex.drift_msgs), "; ".join(self.ex.drift_msgs[:4])))
             LND.drift_seen(self.tac, st, self.ex.drift_msgs)   # LND1 fix 08.12. (5): pull guard for a ship with the planner
+        abil = self.tac.gabil.to_wire(abil)   # ATTFIX1: Attila: general abilities go out with the game's key (att_gen_*)
         out = lines + self.disengage(st, lines) + abil
         wire = (len(lines), len(out) - len(lines) - len(abil), len(abil))   # ARB0c: wire meter L2 to L4
         ho = getattr(self.tac, "hands_off", None)

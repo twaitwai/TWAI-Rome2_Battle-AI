@@ -175,11 +175,13 @@ def _gaps(tac, line):
 
 
 def _all(tac):
-    """SO1 fix 15.12.: the whole line 1 advance applies (switch on, the first clash of the main lines has happened)."""
+    """SO1 fix 15.12.: the whole line 1 advance applies (switch on, the first clash of the main lines has happened).
+    GT-ATT-1812b (SO1F): also while the line stands under his missile fire (twai_standoff.fire): no wait for a clash."""
     if not CMD6B_ALL_ON:
         return False
     try:
-        return bool(_mod("twai_standoff").met(tac))
+        SO = _mod("twai_standoff")
+        return bool(SO.met(tac) or SO.fire(tac))
     except Exception:  # noqa: BLE001
         return False
 
@@ -472,7 +474,8 @@ def _block(tac, st, foes, m, snap, now):
     if any(DA._d(DA._p(u), DA._p(e)) < SO.SO1_CONTACT_M for u in mem for e in his):
         return
     m["blk"] = now
-    DA._block_attack(tac, st, foes, now, "CMD6b")
+    DA._block_attack(tac, st, foes, now, "CMD6b", arb=SO.SO1F_ON,   # GT-ATT-1812b: the holder through twai_arbclaim,
+                     depth=_mod("twai_blockattack").reach() if SO.SO1F_ON else None)   # the stand-off's reach
 
 
 def settle(tac, st, groups, foes):

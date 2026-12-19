@@ -81,6 +81,7 @@ def on():
 def walk_speed(tac, u):
     try:
         v = float((tac.db.get(u["type"]) or {}).get("speed_walk") or 0.0)
+        v *= __import__("twai_underfire").speed_k(tac, u)   # UF2b (GT-ATT-1812b): a mobile shield formation is slower
     except Exception:  # noqa: BLE001
         v = 0.0
     return v if v > 0 else PKW2_SPEED_DEF

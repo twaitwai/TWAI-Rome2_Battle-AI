@@ -21,6 +21,7 @@ import twai_tactics as T
 import twai_vilcity as VC
 import twai_village as V
 import twai_vilsquare as VS
+import twai_vilthreat as VT
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -156,6 +157,7 @@ try:
 
     # gap holder mode: VIL4e off (pinned), one hoplite per gap
     VS.VIL4E_ON = False   # CTY1 fix 09.12.: the gap holder mode of VIL1 (VIL4e pinned off for this part only)
+    VT.VIL6_ON = False   # VIL6 (17.12.): this part tests the old one-holder-per-gap deal (VIL6: test_twai_vil6)
     lg2 = []
     t2 = tactician(lg2, vil4e=False)
     GP = {"A1.%d" % (20 + i): V._add(x["pt"], x["out"], -V.VIL1_HOLD_IN_M) for i, x in enumerate(VM.gaps)}

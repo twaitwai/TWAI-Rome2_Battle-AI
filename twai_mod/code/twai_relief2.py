@@ -168,7 +168,8 @@ def _free(tac, st, foes, mem, used, roles, kinds, now):
             and _role(tac, v) in kinds and not tac.is_general(v) and not _engaged(tac, v, foes)
             and not _resting(tac, mem, v["id"], now) and _fat(tac, v["id"]) <= R2_FRESH_MAX
             and v["men"] >= GA.WAVER_SHARE * (tac.init_men.get(v["id"], v["men"]) or 1)   # not worn down itself
-            and not CMDH.refuse(tac, st, v, "H4")]   # CMD5a: the loan book
+            and not CMDH.refuse(tac, st, v, "H4")   # CMD5a: the loan book
+            and not VDF._V().holder_taken(tac, v["id"])]   # VIL6 guard (VIL4F_BF1_ON): no VIL1 gap holder is a reliever
 
 
 def _reserve_ok(tac, st, foes, mem, used, now):

@@ -33,6 +33,9 @@ CD_SAFE_M = 60.0           # a lurk knot has no enemy this near
 CD_MISSILE_SPEAR_M = 40.0  # missiles or skirmishers are a target only without an enemy spear this near
 CD_SPOT_S = 5              # the chosen lurk knot of a blocked rider is kept this long (no jitter)
 CD_LOG_S = 10              # the same block is logged at most this often
+CD_VIL_LURK_ON = True      # SN3a fix 17.12. (owner): in a village no lurk knot behind own melee holders (the plateau), the rider waits on a flank street
+CD_PLUG_KEEP_ON = True     # VRIDER fix 17.12.: the plugged knots of the last fight stay for CD_PLUG_KEEP_S (no slot flip plateau <-> knot)
+CD_PLUG_KEEP_S = 30        # guessed: seconds the last non-empty plugged set is kept while own holders still plug a street
 CD_EXEMPT = ("Street cav",)   # group name prefixes with their own approach check (SN3a; SN5b adds its sortie)
 MISSILE_ROLES = ("missile_inf", "javelin_inf")
 LBL = "Street cav: "
@@ -80,11 +83,84 @@ def _knot_name(c, p, kn):
     return ("knot %d" % kn) if kn is not None else ("(%.0f, %.0f)" % tuple(p) if p else "where it stands")
 
 
-def safe_knot(tac, st, u, en):
+def plugged_nodes(tac, st, c, en):
+    """Village (SN3a fix 17.12.): knots from which a ride to the fights is possible only through the own melee holders: a way
+    under the ride cap exists with the streets of the holders open and none with them closed. {} without holders or fights
+    (a fight is an enemy inside, pinned by own foot). Cached per tick."""
+    me, SC = _mem(tac), _sc()
+    key = (st["tick"], id(c))
+    if me.get("plug", (None,))[0] == key:
+        return me["plug"][1]
+    own, out = tac.own(st), set()
+    plugs = set(SC.own_plugs(tac, own, c, True))
+    fights = sorted((e for e in en if c.is_inside(e["x"], e["z"]) is True and SC.pinners(tac, own, e)), key=lambda e: e["id"])[:8]
+    if plugs and fights:
+        eby = {x["id"]: x for x in STR.edges(c)}
+        for i, n in sorted(c.nodes.items()):
+            ok_free = ok_plug = False
+            for e in fights:
+                k = STR.locate(c, pos(e))
+                if k is None:
+                    continue
+                goal = [k[1]] if k[0] == "n" else [eby[k[1]]["a"], eby[k[1]]["b"]]
+                straight = dist(n["c"], pos(e))
+                for N in goal:
+                    f = STR.path(c, {i: 0.0}, N, (), None)
+                    p = STR.path(c, {i: 0.0}, N, plugs, None)
+                    ok_free = ok_free or (f is not None and f[0] - straight <= SC.SC_MAX_EXTRA_M)
+                    ok_plug = ok_plug or (p is not None and p[0] - straight <= SC.SC_MAX_EXTRA_M)
+            if ok_free and not ok_plug:
+                out.add(i)
+    if CD_PLUG_KEEP_ON:   # VRIDER: a fight that is gone for a moment must not send the rider back to the plateau
+        if out:
+            me["plugkeep"] = (st["tick"], set(out))
+        elif plugs and me.get("plugkeep") and st["tick"] - me["plugkeep"][0] <= CD_PLUG_KEEP_S:
+            out = set(me["plugkeep"][1])
+    me["plug"] = (key, out)
+    return out
+
+
+def rider_slot(tac, st, c, u, p):
+    """VIL1 rider slot (SN3a fix 17.12.): the waiting point p of a village rider without a target, or, when p lies behind the own
+    melee holders (every way down to the fights is plugged: the plateau), the nearest safe knot that is not. Switch
+    CD_VIL_LURK_ON. Never raises; the general is no rider (his last reserve spot stays)."""
+    if not CD_VIL_LURK_ON or p is None:
+        return p
+    try:
+        en = enemies(st)
+        pl = plugged_nodes(tac, st, c, en)
+        k = STR.locate(c, p) if pl else None
+        if k is None:
+            return p
+        eby = {x["id"]: x for x in STR.edges(c)}
+        bad = k[1] in pl if k[0] == "n" else (eby[k[1]]["a"] in pl and eby[k[1]]["b"] in pl)
+        if not bad:
+            return p
+        q, kn = safe_knot(tac, st, u, en, c, True)
+        if q is None:
+            return p
+        me = _mem(tac)["said"]
+        if me.get(("slot", u["id"])) != kn:
+            me[("slot", u["id"])] = kn
+            tac.log(LBL + "%s waits at %s, not on the plateau behind the own holders (every way down is plugged)" % (
+                u["id"], _knot_name(c, q, kn)))
+        return q
+    except Exception:  # noqa
+        return p
+
+
+def safe_knot(tac, st, u, en, c=None, vil=None):
     """Nearest knot behind own lines with no enemy within CD_SAFE_M: (point, knot id) or (None, None).
     Behind own lines: not farther from the square than the fall back line; when the square is the front, on the far side
-    of the square from the enemy."""
-    c, here, fr = tac.city, pos(u), front(tac)
+    of the square from the enemy. Village (SN3a fix 17.12., CD_VIL_LURK_ON): not a knot behind the own melee holders
+    (plugged_nodes); none left: the old choice. c, vil: the model and the village flag for a call outside a scope."""
+    c, here, fr = c or tac.city, pos(u), front(tac)
+    skip = plugged_nodes(tac, st, c, en) if (_vil(tac) if vil is None else vil) and CD_VIL_LURK_ON else set()
+    k = _safe_knot(c, here, fr, en, skip)
+    return k if k[0] is not None or not skip else _safe_knot(c, here, fr, en, set())
+
+
+def _safe_knot(c, here, fr, en, skip):
     plaza = tuple(c.plaza)
     away = None
     if fr is not None and fr[2] and en:
@@ -94,7 +170,7 @@ def safe_knot(tac, st, u, en):
     best = None
     for i, n in sorted(c.nodes.items()):
         p = (float(n["c"][0]), float(n["c"][1]))
-        if c.is_inside(p[0], p[1]) is not True or any(dist(p, pos(e)) <= CD_SAFE_M for e in en):
+        if i in skip or c.is_inside(p[0], p[1]) is not True or any(dist(p, pos(e)) <= CD_SAFE_M for e in en):
             continue
         if fr is not None and away is not None and (p[0] - plaza[0]) * away[0] + (p[1] - plaza[1]) * away[1] <= 0:
             continue
@@ -283,6 +359,32 @@ def _block(tac, st, u, e, why, en):
         tac.log(LBL + "%s frontal attack on %s blocked (%s), lurks at %s" % (uid, e["id"], why, where))
     tac.notes[uid] = "Street cav: no frontal charge on %s (%s), lurks at %s" % (e["id"], why, where)
     return _hold(uid, sp[0])
+
+
+def gate_why(tac, st, u, e):
+    """Why gate C would block the attack of rider u on enemy e (the decision of _gate for one unit; village or siege defence
+    only), or None (allowed, or the gate does not apply: field battles). CMD5 fix 17.12.: twai_cmdhelp.gatec asks it, so no
+    writer lends or keeps a rider on a target the gate turns into a lurk every tick (game test 20261217_134551, A1.13)."""
+    if not CD_ON or u is None or e is None:
+        return None
+
+    def run():
+        SC, own, en = _sc(), tac.own(st), enemies(st)
+        if e.get("side") != "E" or not is_rider(tac, u) or (_vil(tac) and (SC.is_foe_cav(tac, e) or tac.is_general(e))):
+            return None
+        if any(dist(pos(u), pos(f)) <= SC.SC_HIT_M for f in en):
+            return None
+        return blocked(tac, st, u, e, own, en)
+    try:
+        if _vil(tac) or tac.siege_def():
+            return run()
+        VC = sys.modules.get("twai_vilcity")
+        if CD_VIL_ON and VC is not None and VC.model(tac) is not None:
+            with VC.scope(tac, True, st):
+                return run()
+    except Exception:  # noqa
+        return None
+    return None
 
 
 def gate(tac, st, foes, groups, used):

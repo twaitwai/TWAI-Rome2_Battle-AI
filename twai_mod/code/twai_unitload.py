@@ -191,7 +191,7 @@ def prepare(game, here=None, log=print, diag=None, cfg=None, wait=None):
 def mods_sig(game):
     """Z30b: (mtime_ns, size) of used_mods.txt in the game folder, None without the file."""
     try:
-        st = os.stat(os.path.join(P.game_root(game), US.USED_MODS))   # XDIR1
+        st = os.stat(P.used_mods_path(P.game_root(game)))   # XDIR1, ATT64
         return (st.st_mtime_ns, st.st_size)
     except (OSError, TypeError, ValueError):
         return None

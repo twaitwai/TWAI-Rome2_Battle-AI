@@ -99,8 +99,11 @@ def meet_m(tac, e):
 def holds(tac, uid, now):
     """True when rider uid belongs to the pack of the last PK_STALE_S (the sweep is its only writer). Never raises."""
     try:
-        s = (tac.__dict__.get("_cs1") or {}).get("pk")
-        return bool(s) and uid in s["ids"] and 0 <= (now or 0) - s["t"] <= PK_STALE_S
+        for cs in _mems(tac):   # GT-ATT-1812b: the main pack and the pack of each late part
+            s = cs.get("pk")
+            if bool(s) and uid in s["ids"] and 0 <= (now or 0) - s["t"] <= PK_STALE_S:
+                return True
+        return False
     except Exception:  # noqa: BLE001
         return False
 
@@ -108,10 +111,22 @@ def holds(tac, uid, now):
 def held_ids(tac):
     """Ids of the pack of the last PK_STALE_S (by tac.tick): DD2 and GH2 leave them (twai_detailstrike.busy_riders). Never raises."""
     try:
-        s = (tac.__dict__.get("_cs1") or {}).get("pk")
-        return set(s["ids"]) if s and 0 <= (getattr(tac, "tick", 0) or 0) - s["t"] <= PK_STALE_S else set()
+        out = set()
+        for cs in _mems(tac):   # GT-ATT-1812b: the main pack and the pack of each late part
+            s = cs.get("pk")
+            if s and 0 <= (getattr(tac, "tick", 0) or 0) - s["t"] <= PK_STALE_S:
+                out |= set(s["ids"])
+        return out
     except Exception:  # noqa: BLE001
         return set()
+
+
+def _mems(tac):
+    """GT-ATT-1812b: the CS1 memories (twai_cavsweep.mems: the main pack, one per late part not yet joined)."""
+    m = tac.__dict__.get("_cs1")
+    if not isinstance(m, dict):
+        return []
+    return [m] + [x for _k, x in sorted((m.get("parts") or {}).items())]
 
 
 def live(m, now):

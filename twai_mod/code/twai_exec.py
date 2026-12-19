@@ -66,6 +66,7 @@ import twai_meleecav as MCV   # MCAV1: no executor cycle for own melee cavalry (
 import twai_slotwidth as WSW   # WS1: slots by the DP1 order width, tight wall slots resent (switch WSW.WS1_ON)
 import twai_oneside as OS   # OS1: a flank run-up goes to the side free of own units (switch OS.OS1_ON)
 import twai_shieldside as MSH   # MSH1: shooters run up to an open shield arc, foot to half range (MSH.MSH1_ON)
+import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before a new charge (RCH.RCH1_ON)
 import twai_z15row as ZR   # ZR1: Z15b as a ladder row, B5/B7/B8 logged (ZR.ZR1_ON); ZR2: the ladder decides Z15b
 
 # ---------------------------------------------------------------- Settings
@@ -1024,7 +1025,12 @@ class Executor:
                 ZR.rec(self, st, u["id"], "Z15b", "stay", catcher["id"], NO_EVADE_M + 20)
         if m.get("cyc") == "out":
             out = m["out"]
-            if dist(here, out) < WAYPOINT_REACHED or now - m["out_since"] > CYCLE_OUT_MAX:
+            reached = dist(here, out) < WAYPOINT_REACHED or now - m["out_since"] > CYCLE_OUT_MAX
+            if reached and not RCH.ready(m["out_since"], now):   # RCH1: waits at the out point for the charge bonus
+                RCH.queue(self, u["id"], m["out_since"], now, "at its out point")
+                self.status[u["id"]] = "waits at the out point for the charge bonus (%d s)" % RCH.wait_left(m["out_since"], now)
+                return ("move", out[0], out[1], "run", bearing_towards(out, tp))
+            if reached:
                 m["cyc"], m["contact"], m["runup"] = None, None, here
             else:
                 self.status[u["id"]] = "pulls back to %s for a new run-up" % t["id"]

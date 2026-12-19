@@ -147,9 +147,12 @@ def cover(tac):
                 lst = out.setdefault(g, [])
                 lst += [h for h in hs if h not in lst]
         return out
+    pseudo = (s.get("vil6") or {}).get("pseudo") or {}   # VIL6b: the holders of a street block cover the gaps it replaces
     for gap, us in ((s.get("hplan") or {}).get("plan") or {}).items():
-        if us:
-            out[gap] = list(us)
+        for k in (pseudo.get(gap) or {}).get("covers") or [gap]:
+            if us:
+                out.setdefault(k, [])
+                out[k] += [x for x in us if x not in out[k]]
     return out
 
 
@@ -219,4 +222,4 @@ def finish(tac, st, foes, groups, used, streetcav_on=True):
         with scope(tac, True, st):
             groups = counter(tac, st, groups)   # CTY1b (off by default): the lent VIL1 reserve attacks the target
             CTY.update(tac, st, foes, groups)
-    return groups
+    return _mod("twai_vrider").keep(tac, st, foes, groups, used)   # VRIDER (last): a committed rider keeps its charge

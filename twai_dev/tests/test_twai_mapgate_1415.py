@@ -274,10 +274,12 @@ ALLOW_VMODEL = {"twai_mapgate": "the gate", "twai_village": "VIL1 itself", "twai
                 "twai_vilbrief": "VIL1 family: Claude's village text", "twai_phaloff": "VIL1 family: phalanx off in the streets",
                 "twai_vil5": "VIL1 family: street route", "twai_route": "street knots of the ground fight"}
 ALLOW_VIL1 = {"twai_village": "VIL1 itself", "twai_route": "street net of the ground fight", "twai_vilattr": "VIL1 family",
-              "twai_vilpush": "VIL1 family"}
+              "twai_vilpush": "VIL1 family",
+              "twai_vilthreat": "VIL6 family: the holder plan of the VIL1 state", "twai_vilway": "VIL6b family: the VIL1 state for the street blocks"}
 ALLOW_HINT = {"twai_village": "builds the village hint lines", "twai_stadt": "builds the city hint lines",
               "twai_landing": "beach_lines of the model its callers got from the gate",
-              "twai_tactics": "walled city (tac.city) beach and wall lines, no village", "twai_siege": "walled city lines, no village"}
+              "twai_tactics": "walled city (tac.city) beach and wall lines, no village", "twai_siege": "walled city lines, no village",
+              "twai_vilhigh": "VILH1: a private shim of the village wall_lines for free_wall_spot, the model hint_lines stay empty"}
 ALLOW_BEACH = {"twai_landing": "the pick", "twai_landatt": "LND1a places", "twai_lastm": "last metre", "twai_portdef": "beach gaps"}
 ALLOW_VREPLAN = {"twai_vilreplan": "VIL1 family: the late map pick helper", "twai_phaloff": "VIL1 family: phalanx off in the streets",
                  "twai_vilbrief": "VIL1 family: Claude's village text",
@@ -285,6 +287,7 @@ ALLOW_VREPLAN = {"twai_vilreplan": "VIL1 family: the late map pick helper", "twa
 # VIL1 family: the city modules that run the village defence through twai_vilcity.scope (they lend the model as tac.city for one
 # call). None of them reaches a landing module: checked 15.12. by grep (no import of twai_landing, twai_landatt, twai_lastm)
 ALLOW_VCITY = {"twai_vilcity": "the lender", "twai_blockhold": "SB1 village", "twai_citycmd": "CTY1 village",
+               "twai_vilthreat": "VIL7 middle line: Z13z9 fallback_line on the village, no landing module",
                "twai_citycounter": "CTY1b village", "twai_cmdroute": "VIL3 route", "twai_cavdefence": "village cavalry defence",
                "twai_tactics": "hook VCY.finish after LND.groups: the scopes run SN3a, RG1, SN5a and CTY1, no landing module"}
 CONSUMERS = ("twai_landing", "twai_landatt", "twai_lastm", "twai_seaport", "twai_portdef")

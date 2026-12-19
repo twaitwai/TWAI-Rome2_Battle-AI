@@ -290,6 +290,9 @@ class Support:
         for hid, j in list(self.jobs.items()):
             j["seen"] = now if touch.get(hid) else j["seen"]
             why = self._end_why(tac, st, fid, used, j, hid, now)
+            v0, e0 = st["by_id"].get(hid), st["by_id"].get(j["foe"])
+            if not why and v0 is not None and e0 is not None and _cav(tac, v0) and CMDH.gatec(tac, st, v0, e0):
+                why = "SN5a gate C blocks the attack"   # CMD5 fix 17.12.: no job the gate turns into a lurk every tick
             if why:
                 self.jobs.pop(hid, None)
                 tac.log("SU1: %s ends its job on %s for %s (%s)" % (hid, j["foe"], j["spot"], why))
@@ -324,6 +327,8 @@ class Support:
                 mates = [m for m in own if m["id"] != v["id"] and _d(m, e) <= SU1_MATE_M]
                 if _csp().SP2_FIELD_ON and not _csp().spear_ok(tac, st, v, e, [m["id"] for m in mates], "SU1")[0]:
                     continue   # SP2 fix 15.12.: no rider relief on free spears or on spears that threw a rider out
+                if _cav(tac, v) and CMDH.gatec(tac, st, v, e):
+                    continue   # CMD5 fix 17.12.: SN5a gate C blocks this attack (village, siege): another helper
                 if (eta is None or eta > win   # GP2: flank by unit count against the one enemy (1.0 off)
                         or sum(GP.ratio(tac, x, e) for x in [v] + mates) * GP.flank_u(tac, [v] + mates, [e]) < SU1_GANG_MIN):
                     continue

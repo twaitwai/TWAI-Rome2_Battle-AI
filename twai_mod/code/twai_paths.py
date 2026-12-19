@@ -117,6 +117,39 @@ def game_root(d):
     return d
 
 
+USED_MODS_NAME = "used_mods.txt"
+
+
+def _used_mods64():
+    """ATT64: relative path (under the game folder) of the mod list of the second game build, "" when the game has none
+    (twai_game.USED_MODS64; Rome II has no twai_game.py)."""
+    try:
+        import twai_game as G
+    except ImportError:
+        return ""
+    if not getattr(G, "ATT64_ON", True):   # ATT64 switch off: the 32-bit list only
+        return ""
+    return getattr(G, "USED_MODS64", "") or ""
+
+
+def used_mods_path(game):
+    """ATT64: the active mod list of the game folder: the newer of <game>\\used_mods.txt (32-bit launcher) and
+    <game>\\USED_MODS64 (second build), the plain used_mods.txt path when neither exists or there is no second-build list."""
+    p32 = os.path.join(game, USED_MODS_NAME)
+    rel = _used_mods64()
+    if not rel:
+        return p32
+    p64 = os.path.join(game, rel)
+    try:
+        t32 = os.path.getmtime(p32) if os.path.isfile(p32) else None
+        t64 = os.path.getmtime(p64) if os.path.isfile(p64) else None
+    except OSError:
+        return p32
+    if t64 is not None and (t32 is None or t64 > t32):
+        return p64
+    return p32
+
+
 def data_dir(game_dir):
     env = os.environ.get("TWAI_DATA")
     if env:

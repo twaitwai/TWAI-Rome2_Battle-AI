@@ -34,6 +34,7 @@ import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shoote
 import twai_reliefhold as RH   # H4c: Claude's attack on the relief's enemy is no take of an H4 loan (RH.H4C_ON)
 
 CMD5A_ON = True
+CMD5_GATEC_ON = True        # fix 17.12. (game test 20261217_134551): no loan of a rider against a target SN5a gate C blocks
 CMD5_FIT_MIN = 0.8          # SU1_GANG_MIN (owner 7a: one unit score)
 CMD5_CAP_FOOT_S = 60        # guessed: loan protection of a foot helper
 CMD5_CAP_CAV_S = 45         # H4 R2_CAV_JOB_S
@@ -253,6 +254,23 @@ def lent(tac, uid, writer):
     except Exception as e:  # noqa: BLE001
         _err(tac, m, e)
         return False
+
+
+def gatec(tac, st, u, e):
+    """Fix 17.12.: why SN5a's gate C (twai_cavdefence.gate_why) blocks rider u against enemy e, or None. SU1's helper pool
+    and best_offer skip such a rider, SU1 ends a job it runs on one: one owner for the rider (A1.13 was lent at 13:49:34
+    and the gate turned the attack into a lurk every tick, ARB0b 4 to 5 orders in 10 s, CMD4 shut out for 45 s)."""
+    if not CMD5_GATEC_ON:
+        return None
+    try:
+        why = (_mod("twai_cavdefence") or sys.modules["twai_cavdefence"]).gate_why(tac, st, u, e)
+        m = tac.__dict__.get("_cmd5")
+        if why and m:
+            _say(tac, m, ("gatec", u["id"], e["id"]), CMD5_LOG_GAP_S, _now(tac, st),
+                 "%s is no helper against %s (SN5a gate C: %s)" % (u["id"], e["id"], why))
+        return why
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def refuse(tac, st, u, writer):
@@ -482,6 +500,8 @@ def best_offer(tac, st, board, m, r, now):
     for o in ((board or {}).get("msgs") or {}).get("offers") or ():
         u, eta = by.get(o["unit"]), (o.get("eta_s") or {}).get(r["unit"])
         if not _alive(u) or eta is None or eta >= CMD5_IDLE_ETA_S or lendable(tac, st, u, board, m, now):
+            continue
+        if _rider(tac, u) and gatec(tac, st, u, e):   # fix 17.12.: gate C would turn its attack into a lurk
             continue
         fit = _fit(tac, st, u, e)
         if fit < CMD5_FIT_MIN:

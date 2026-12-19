@@ -882,6 +882,24 @@ def seg_point_dist(p, a, b):
 
 # ---------------------------------------------------------------- Unit data
 
+def attfix1_roles(data):
+    """ATTFIX1: map a raw class role (an old build, class not yet in twai_units_build.ROLE_BY_CLASS) to its role. Only a role
+    that is a class key and no role value is touched, so a Rome II set (all roles already mapped) stays as it is. Returns
+    the number of entries changed."""
+    try:
+        from twai_units_build import ROLE_BY_CLASS as rbc
+    except Exception:
+        return 0
+    roles = set(rbc.values())
+    n = 0
+    for d in (data or {}).values():
+        r = d.get("role") if isinstance(d, dict) else None
+        if r in rbc and r not in roles:
+            d["role"] = rbc[r]
+            n += 1
+    return n
+
+
 class UnitDB:
     def __init__(self, path=None, data=None, maps=None, set_name=None, set_note=None, abil_path=None):
         """Z18d: maps = scale maps of the mod set (twai_unitsets.json): adds armour_ref and melee_ref (reference-set
@@ -895,6 +913,7 @@ class UnitDB:
             except (OSError, ValueError):
                 self.data = {}
         self.set_name, self.set_note = set_name, set_note
+        attfix1_roles(self.data)   # ATTFIX1: a unit json built before the class map knew art_siege keeps the raw class as role
         if maps:
             import twai_unitset
             twai_unitset.add_ref_values(self.data, maps)
@@ -2935,6 +2954,9 @@ class Tactician:
             units = [u for u in self.with_role(st, role) if u["id"] not in used]
             if ELP.ELP1_ON:   # ELP1: before contact the elephant leader holds its elephants (no wait point, no hunt)
                 units = ELP.take(self, st, units, used, groups, foes)
+            if GTR.GATHER1P_ON:   # GATHER1P: riders of a late part not yet joined wait beside their own part
+                units, pg = GTR.part_hammers(self, st, role, s, units, used)
+                groups += pg
             if not units:
                 continue
             if side_pref == "left" and s == 1:
@@ -4276,7 +4298,9 @@ class Tactician:
                 want = None
             elif WG.WG1_ON and wedg and role in WG.ROLES and WG.owns(self, st, u, g, on, wedg[0], foes):
                 want = WG.want_of(self, uid)   # WG1: on before the charge, kept through the cycle, off when idle
-            elif shld and u.get("under_fire") and not inf_close and not attacking and not in_melee:
+            elif shld and u.get("under_fire") and not inf_close and not in_melee \
+                    and (not attacking or UF.mobile_ok(self, u, g, shld[0], st)) \
+                    and UF.shield_ok(self, u, g, shld[0], st):   # UF2: no static shield formation on a march (UF2b: mobile on)
                 want = shld[0]
             elif wedg and attacking and role in ("shock_cav", "melee_cav", "general") and not WG.WG1_ON:
                 t = st["by_id"].get(g.get("target") or "")

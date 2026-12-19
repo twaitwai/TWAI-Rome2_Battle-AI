@@ -31,6 +31,11 @@ import twai_genfind as GF  # noqa: E402
 import twai_tactics as T  # noqa: E402
 import twai_village as V  # noqa: E402
 import twai_vilsquare as VS  # noqa: E402
+import twai_vilthreat as VT  # noqa: E402
+VT.VIL6_ON = False   # VIL6 (17.12.): VIL1 counts all gaps and deals one holder per gap here; the VIL6 deal has test_twai_vil6 and test_twai_vil6b
+VS.VIL4E_CITY7_ON = False   # VIL7 pin (owner 17.12. Q1): this test measures the old trigger (holders fewer than gaps or hold check no); the city.7 / SHR1 trigger has test_twai_vil7_square
+V.VIL7_BEHIND_ON = False   # VIL7 pin (owner 17.12. Q3): general and missiles stand one block behind the fight; this test measures breach timing and free spots with the old general / missile spots
+__import__("twai_battlefield").RECHECK_S = 1.0e9   # VIL7 round 1 pin: the SO1 sally re-check runs every 2 s of WALL time; this houseless sim takes about 2 s for 260 ticks, so a second check landed at a random tick and turned the scene into a field battle (also at 5b771ee6 with a faster re-check). One check, at tick 1, as in the passing runs
 __import__("twai_rearguard").RG1_VIL_ON = False   # RG1 fix 09.12.: these proxy flows measure VIL4e (free points, the
 #   switch off bug); RG1 in the village takes reserves and holders as rear guards and changes the flow (test_twai_vilcity)
 

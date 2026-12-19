@@ -158,6 +158,9 @@ VIL1_READY_M = 30.0         # guessed: a unit this close to its staging point is
 VIL1_STAGE_WAIT_S = 60.0    # guessed: at most this long until every gap group stands ready, then all go at once
 VIL1_THROUGH_M = 15.0       # guessed: a unit this close to the gap point has passed it
 VIL1_NEAR_FOE_M = 150.0     # guessed: inside, attack the nearest enemy this close, else walk to the centre
+VIL7_RESERVE_ON = True      # owner 17.12. Q4 (city: SIEGE_RESERVE_REACT_M 150): the reserve reacts only to enemies within VIL1_NEAR_FOE_M
+VIL7_BEHIND_ON = True       # owner 17.12. Q3 (city Z13z11f): missiles and the general one block behind the fight (missile_spot, general_spot)
+VIL7_DEPTH_M = 15.0         # owner 17.12.: holders of a narrow street block stand one behind the other, this far apart
 VIL1_LURK_M = 60.0          # guessed: riders lurk this far outside a gap
 VIL1_REAR_M = 80.0          # guessed: the attacking general waits this far behind the main staging point
 VIL1_QUIET_M = 80.0         # guessed: quality, his men within this of a gap count against it
@@ -205,6 +208,7 @@ VIL4B_KEEP_K = 1.0          # hysteresis: the target of the last tick is kept wh
 VIL4D_ON = True             # VIL4d: mass (at least his garrison's men) on 2 to 3 gaps from several sides, decided at the go
 VIL4F_ON = True             # VIL4f (critic 07.12., H1): field pike wall, BO1 and the H2 veto leave VIL1/FORT1 units alone
 VIL4F_LF1_ON = True         # VIL4f fix 15.12. (VIL sides step 1): LF1 (twai_linefront) leaves village and fort plan units alone
+VIL4F_BF1_ON = True         # VIL6 guard fix 17.12. (game test 20261217_115610): BF1's flankers and H4's relievers leave a live VIL1 gap holder alone
 VIL4D_GAPS_MAX = 3          # owner decision 07.12. (orchestrator): mass splits over 2 to 3 gaps
 VIL4D_PER_GAP = 2           # owner decision 07.12. (orchestrator): at least this many melee units per gap
 VIL4D_SIDE_DEG = 60.0       # guessed: side gaps lie at least this far apart in bearing from his centre
@@ -269,6 +273,16 @@ def _vh():
     return sys.modules.get("twai_vilheight") or __import__("twai_vilheight")
 
 
+def _cd():
+    """SN5a (twai_cavdefence): the village rider slot behind no own plug (CD_VIL_LURK_ON off: the slot as before)."""
+    return sys.modules.get("twai_cavdefence") or __import__("twai_cavdefence")
+
+
+def _vhi():
+    """VILH1 (twai_vilhigh): missile units on the plaza wall or the high ground in reach of the street (VILH1_ON off: no effect)."""
+    return sys.modules.get("twai_vilhigh") or __import__("twai_vilhigh")
+
+
 def _vfp():
     """VIL1 fix 15.12. (twai_mapfp): the map from the game's buildings (VIL1_MAPFP_ON off: no effect)."""
     return sys.modules.get("twai_mapfp") or __import__("twai_mapfp")
@@ -295,6 +309,29 @@ def lf1_skips(g):
     """VIL4f fix 15.12. (VIL sides step 1): True when LF1 (twai_linefront.candidates, "back level with the phalanx block")
     must leave group g alone: the village or fort plan owns it (plan_owned). Switch VIL4F_LF1_ON (and VIL4F_ON). Never raises."""
     return bool(VIL4F_LF1_ON and plan_owned(g))
+
+
+def holder_taken(tac, uid, g=None):
+    """VIL6 guard fix 17.12. (switch VIL4F_BF1_ON and VIL4F_ON): True while unit uid is a live VIL1 gap holder (s["hplan"] or a
+    VIL4e entry holder) in a village defence, or its group g belongs to the plan (plan_owned): BF1 (twai_bindfirst._pool) and
+    the H4 relief pool (twai_relief2._free) must leave it alone. Never raises."""
+    try:
+        if not (VIL4F_ON and VIL4F_BF1_ON):
+            return False
+        if plan_owned(g):
+            return True
+        s = tac.__dict__.get("_vil1")
+        if not s or _src(s) != SRC or (getattr(tac, "battle", None) or {}).get("ai") != "defender" or not village(tac):
+            return False
+        ids = {x for v in ((s.get("hplan") or {}).get("plan") or {}).values() for x in v}
+        return uid in ids or uid in (((s.get("vil4e") or {}).get("hold")) or {})
+    except Exception:  # noqa
+        return False
+
+
+def _vt6():
+    """VIL6 (twai_vilthreat): the village gap holders by his direction; VIL6b (twai_vilway) the street blocks."""
+    return sys.modules.get("twai_vilthreat") or __import__("twai_vilthreat")
 
 
 def _vdf():
@@ -423,6 +460,20 @@ def _his(st, tac=None):
 
 # ---------------------------------------------------------------- village model (old D1)
 
+def _wall_lines(c):
+    """VILH1: the game's wall walkway (hint type 28, the siege_wall_edge lines of a plateau village) as polylines in game
+    coordinates, [] without that line. Kept in VillageModel.wall_lines, NOT in hint_lines: no walled-city module and not
+    twai_landing may see a wall in a village (hint_lines stays empty)."""
+    S, out = _S(), []
+    try:
+        for _f, (_nm, polys, types) in (getattr(c, "hints", None) or {}).items():
+            for i in types.get(28, ()):
+                out += [[S.to_game(x, y) for x, y in pl] for pl in polys[i] if len(pl) >= 2]
+    except Exception:  # noqa
+        return []
+    return out
+
+
 class VillageModel(_S().CityModel):
     """CityModel for a minor_* map: street graph, gaps, ring, houses. No radar grid (the minor maps have no radar
     picture); is_inside answers by the gap ring. city: a loaded twai_stadt.City or a bare one (tests)."""
@@ -457,6 +508,7 @@ class VillageModel(_S().CityModel):
         S = _S()
         c = self.city
         self.hint_lines, self.routes = {}, {}
+        self.wall_lines = _wall_lines(c)   # VILH1: type 28 lines for twai_vilhigh only (see _wall_lines)
         try:
             self._street_graph()
         except Exception:  # noqa
@@ -1118,7 +1170,9 @@ def power_ratio(tac, st):
 
 
 def hold_check(tac, st, gaps, holders):
-    """common.10 hold check: every gap gets a holder at least "even" against his strongest foot. (yes, text)."""
+    """common.10 hold check: every gap gets a holder at least "even" against his strongest foot. (yes, text).
+    VIL6: VIL1's own gap list counts only its hot posts."""
+    gaps = _vt6().only_hot(tac, gaps)
     his = _full().all_his(st, _his(st)) if VIL1_FULL_ON else _his(st)   # his strongest foot, hidden or not
     foot = [e for e in his if not _is_cav(tac, e) and _role(tac, e) not in MISSILE_FOOT]
     if not foot or not gaps:
@@ -1237,18 +1291,24 @@ def _nearest(u, foes, near=None, within=1e9):
 from twai_unitq import unit_range as _range
 
 
-def _shoot_or_stand(tac, s, out, used, u, spot, face, foes, name, now, place=None, keep=False):
+def _shoot_or_stand(tac, s, out, used, u, spot, face, foes, name, now, place=None, keep=False, prefer=()):
     """A missile unit shoots the nearest enemy in range of its spot, else walks to its spot. Fix 07.12. (critic L1,
     the executor's keep_range retreat carried it past the old 25 m leash and the next tick walked it back: 10 changes
     in 10 s): hysteresis, a shooting unit walks back only beyond VIL1_LEASH_OUT_M of its spot, a walking unit starts
     to shoot only within VIL1_LEASH_IN_M (switch VIL1_LEASH_ON; off: the old 25 m both ways).
     Round 2 (VIL4e square missiles only): place = the move's shape (H1, a free single point; default line); keep (L0)
     keeps last tick's target while it stands within VIL4B_KEEP_K x range of the unit or of its spot."""
+    wo = _vhi().order(s, u, spot, tac)   # VILH1: a unit on its wall spot (zone, then keep: it shoots at will), on its way the zone order
+    if wo is not None:
+        _group(tac, s, out, used, u["id"], name + " wall", now, **wo)
+        return
+    keep = keep or _vhi().keeps(s, u["id"])   # VILH1: wall archers keep the target (the rim is 45 to 70 m from the street)
     rng = _range(tac, u)
     km = s.setdefault("sqkeep", {})
     e = next((x for x in foes if x["id"] == km.get(u["id"]) and min(_d(_pos(x), _pos(u)), _d(_pos(x), spot))
               <= rng * VIL4B_KEEP_K), None) if keep else None
-    e = e or _nearest(u, foes, near=spot, within=rng * 0.95)
+    pe = _nearest(u, [x for x in prefer if _d(_pos(x), spot) <= rng * 0.95], near=spot) if prefer else None   # VIL7: chasers first
+    e = pe or e or _nearest(u, foes, near=spot, within=rng * 0.95)
     sh = s.setdefault("leash", set())
     lim = (VIL1_LEASH_OUT_M if u["id"] in sh else VIL1_LEASH_IN_M) if VIL1_LEASH_ON else 25.0
     if e is None or _d(_pos(u), spot) >= lim:
@@ -1331,8 +1391,9 @@ def _field_out(tac, st, s, m, his):
             round(a[0]), round(a[1]), round(fp[0]), round(fp[1])))
 
 
-def assign_holders(tac, st, gaps, units):
-    """settlement.10 holder order: {gap name: [uid, ...]} and the spare/rest lists. gaps ranked by threat first."""
+def assign_holders(tac, st, gaps, units, s=None):
+    """settlement.10 holder order: {gap name: [uid, ...]} and the spare/rest lists. gaps ranked by threat first.
+    s (VIL6): VIL1's state, else the old deal."""
     his = _his(st)
     ranked = sorted(gaps, key=lambda g: -_threat(tac, his, g))
     hold = sorted([u for u in units if holder_rank(tac, u) is not None],
@@ -1342,6 +1403,9 @@ def assign_holders(tac, st, gaps, units):
     spare = []
     if not other_foot and len(hold) > 1:
         spare = [hold.pop()]          # common.10: a spare unit for help now and then
+    r6 = _vt6().deal(tac, st, gaps, units, hold, spare, s)   # VIL6 (VIL1 only, switch VIL6_ON): hot gaps, walk fit, watchers
+    if r6 is not None:
+        return r6
     plan = {g["name"]: [] for g in ranked}
     for g in ranked:
         if hold:
@@ -1358,9 +1422,12 @@ def gap_fight(u, g, foes):
     return next((e for e in foes if _d(_pos(e), _pos(u)) < cm * 1.4 and _d(_pos(e), g["pt"]) <= VIL1_FIGHT_M), None)
 
 
-def inside_foes(m, foes):
-    """VIL1's enemies inside: inside the village ring and farther than VIL1_FIGHT_M from every gap point."""
-    return [e for e in foes if m.is_inside(*_pos(e)) and min(_d(_pos(e), g["pt"]) for g in m.gaps) > VIL1_FIGHT_M]
+def inside_foes(m, foes, tac=None):
+    """VIL1's enemies inside: inside the village ring and farther than VIL1_FIGHT_M from every gap point. VIL6b (tac given):
+    not those between a gap and its street block."""
+    vw = sys.modules.get("twai_vilway") or __import__("twai_vilway")   # VIL6b: not those between a gap and its street block
+    return [e for e in foes if m.is_inside(*_pos(e)) and min(_d(_pos(e), g["pt"]) for g in m.gaps) > VIL1_FIGHT_M
+            and not (tac is not None and vw.before_pick(tac, m, e))]
 
 
 def _holder_plan(tac, st, s, m, free, foes=()):
@@ -1370,16 +1437,18 @@ def _holder_plan(tac, st, s, m, free, foes=()):
     rank = lambda u: (holder_rank(tac, u), -_power(tac, u), u["id"])
     hp = s.get("hplan")
     if hp is None:
-        ranked, plan, _rest = assign_holders(tac, st, m.gaps, free)
+        ranked, plan, _rest = assign_holders(tac, st, m.gaps, free, s)
         hp = s["hplan"] = {"ranked": [g["name"] for g in ranked], "lost": set(),
                            "plan": {k: [u["id"] for u in v] for k, v in plan.items()}}
     else:
+        _vt6().recheck(tac, st, s, m, hp, free, foes)   # VIL6: a quiet gap that turns hot gets a holder
         live = {u["id"] for u in st["units"] if u.get("side") == "A" and _alive(u)}
         for k in hp["ranked"]:
             had = hp["plan"][k]
             hp["plan"][k] = [x for x in had if x in live]
             if had and not hp["plan"][k]:
                 hp["lost"].add(k)
+                _vt6().fell(tac, s, k, st.get("tick") or 0)   # VIL7: a hot block fell (the VIL4e city.7 trigger)
         planned = {x for v in hp["plan"].values() for x in v}
         spare = sorted([u for u in free if u["id"] not in planned and holder_rank(tac, u) is not None
                         and _nearest(u, foes, within=_contact() * 1.4) is None], key=rank)   # M1: not out of melee
@@ -1396,6 +1465,7 @@ def _holder_plan(tac, st, s, m, free, foes=()):
                     _src(s), k, u["id"], HOLDER_WORD[holder_rank(tac, u)]))
     by_id = {u["id"]: u for u in free}
     gl = {g["name"]: g for g in m.gaps}
+    gl.update((s.get("vil6") or {}).get("pseudo") or {})   # VIL6b: the street blocks are posts too
     planned = {x for v in hp["plan"].values() for x in v}
     ranked = [gl[k] for k in hp["ranked"] if k in gl]
     plan = {g["name"]: [by_id[x] for x in hp["plan"][g["name"]] if x in by_id] for g in ranked}
@@ -1415,12 +1485,13 @@ def _defend(tac, st, s, m, foes, used, now):
         return sq
     ranked, plan, rest = _holder_plan(tac, st, s, m, free, foes)
     if "hold" not in s["said"]:
-        ok, why = hold_check(tac, st, m.gaps, [u for v in plan.values() for u in v])
+        ok, why = hold_check(tac, st, m.gaps, _vt6().hot_units(tac, s, plan))   # VIL6: the holders of the hot posts
         _say(tac, s, "hold", "VIL1: village defence, power %.2f < %.1f (common.10): stay and block the gaps; hold "
              "check %s (%s)" % (s.get("ratio", 0), VIL1_FIELD_RATIO, "yes" if ok else "no", why))
         _say(tac, s, "plan", "VIL1: gap holders " + "; ".join(
             "%s %d m: %s" % (g["name"], round(g["width"]), ", ".join(
-                "%s (%s)" % (u["id"], HOLDER_WORD[holder_rank(tac, u)]) for u in plan[g["name"]]) or "open")
+                "%s (%s)" % (u["id"], HOLDER_WORD[holder_rank(tac, u)] if holder_rank(tac, u) is not None else "missiles")
+                for u in plan[g["name"]]) or "open")
             for g in ranked))
     cm = _contact()
     top = ranked[0] if ranked else None
@@ -1428,12 +1499,9 @@ def _defend(tac, st, s, m, foes, used, now):
     fighting = {}
     for name, us in plan.items():
         g = by[name]
-        lat = (g["out"][1], -g["out"][0])
-        spot0 = _add(g["pt"], g["out"], -VIL1_HOLD_IN_M)
         face = _add(g["pt"], g["out"], 60.0)
         for k, u in enumerate(us):
-            off = 0.0 if len(us) == 1 else (-1 if k == 0 else 1) * min(g["width"] / 4.0, 20.0)
-            spot = _add(spot0, lat, off)
+            spot = holder_spot(g, k, len(us))   # VIL7: one behind the other in a narrow street block
             e = gap_fight(u, g, foes)
             if e is not None:
                 fighting.setdefault(name, []).append(e)
@@ -1446,46 +1514,51 @@ def _defend(tac, st, s, m, foes, used, now):
         return out
     centre = m.plaza
     rpt = _add(centre, (top["pt"][0] - centre[0], top["pt"][1] - centre[1]), VIL1_RESERVE_SHARE)
-    inside = inside_foes(m, foes)
+    inside = inside_foes(m, foes, tac)
     helped = set()
-    left = []
+    left, gens = [], []
+    bb_ref = by[max(fighting, key=lambda n: len(fighting[n]))] if fighting and VIL7_BEHIND_ON else top   # VIL7 Q3: the fight
     for u in rest + [u for u in free if u["id"] not in used and holder_rank(tac, u) is None]:
         if u["id"] in used:
             continue
         r = _role(tac, u)
         if _is_general(tac, u):
-            _group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(centre),
-                   face=list(top["pt"]), shape="line", run=_d(_pos(u), centre) > 80.0)
+            gens.append(u)
         elif r in MISSILE_FOOT:
             left.append(("m", u))
         elif r in RIDERS and _is_cav(tac, u):
             left.append(("c", u))
         elif not _is_cav(tac, u) and r not in ("artillery", "elephant", "chariot"):
             left.append(("f", u))
+    for u in gens:   # VIL7 Q3: the general one block behind the fight (behind the missiles), else the centre
+        gp = general_spot(tac, st, s, m, u, bb_ref, sum(1 for k_, _u in left if k_ == "m"), foes) or centre
+        _group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(gp),
+               face=list(top["pt"]), shape="line", run=_d(_pos(u), gp) > 80.0)
     mi = 0
     for kind, u in left:
         if kind == "m":
-            g = ranked[min(mi % 2, len(ranked) - 1)]
-            lat = (g["out"][1], -g["out"][0])
-            spot = _add(_add(g["pt"], g["out"], -(VIL1_HOLD_IN_M + VIL1_MISSILE_BACK_M)), lat, (mi // 2) * 15.0)
+            g = bb_ref if VIL7_BEHIND_ON else ranked[min(mi % 2, len(ranked) - 1)]
+            spot = missile_spot(tac, s, m, g, mi, foes, u=u, now=now)   # VIL7: one function (VILH1: with the unit)
             mi += 1
             _shoot_or_stand(tac, s, out, used, u, spot, _add(g["pt"], g["out"], 60.0), foes,
                             "missiles %s %s" % (g["name"], u["id"]), now)
             continue
-        e = _nearest(u, inside)
+        ins_u = react(u, inside)   # VIL7 Q4: only what is within VIL1_NEAR_FOE_M of the reserve unit
+        e = _nearest(u, ins_u)
         if e is None and kind == "f":
             for name, es in fighting.items():
                 hm = sum(STR1M.ratio_power(tac, x) for x in plan[name])
+                es_r = react(u, es)
                 em = sum(STR1M.ratio_power(tac, x) for x in es)
-                if name not in helped and em > hm:
+                if name not in helped and em > hm and es_r:
                     helped.add(name)
-                    e = min(es, key=lambda x: _d(_pos(x), _pos(u)))
+                    e = min(es_r, key=lambda x: _d(_pos(x), _pos(u)))
                     break
         if e is not None and kind == "c" and not _vc().rider_go(tac, st, u, e, foes):   # VIL3: force check, else waits
             e = None
         how, v5 = ("rear" if kind == "c" else None), sys.modules.get("twai_vil5") or __import__("twai_vil5")
         if v5.keep_on():   # VIL5 fix 08.12.: OS1 judges the target here once, the pick is kept (no attack/hold flips)
-            e, how = v5.reserve_pick(tac, st, s, u, e, inside, foes, how, lambda x, u=u, k=kind: k != "c" or
+            e, how = v5.reserve_pick(tac, st, s, u, e, ins_u, foes, how, lambda x, u=u, k=kind: k != "c" or
                                      _vc().rider_go(tac, st, u, x, foes), now)
         if e is not None:
             extra = dict({"attack_from": how} if how else {}, **({"vil5_kept": True} if v5.keep_on() else {}))
@@ -1493,8 +1566,9 @@ def _defend(tac, st, s, m, foes, used, now):
                                                                  e["id"]), now, task="attack", target=e["id"],
                    on_target_lost="halt", **extra)
         else:
+            rp = _cd().rider_slot(tac, st, m, u, rpt) if kind == "c" else rpt   # SN3a fix 17.12.: a rider waits off the plateau behind own plugs
             _group(tac, s, out, used, u["id"], "%s %s" % ("riders" if kind == "c" else "reserve", u["id"]), now,
-                   task="move", to=list(rpt), face=list(top["pt"]), shape="line", run=_d(_pos(u), rpt) > 80.0)
+                   task="move", to=list(rp), face=list(top["pt"]), shape="line", run=_d(_pos(u), rp) > 80.0)
     return out
 
 
@@ -1644,6 +1718,101 @@ def _clear(m, a, b, step=10.0):
     """VIL4g fix: the straight line a-b stays outside the village ring (checked every step metres)."""
     n = max(1, int(_d(a, b) / step))
     return not any(m.is_inside(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n))
+
+
+def react(u, foes):
+    """VIL7 (VIL7_RESERVE_ON, owner Q4): the enemies a reserve unit may react to: within VIL1_NEAR_FOE_M of it (the city's
+    SIEGE_RESERVE_REACT_M). Switch off: all of them."""
+    return [e for e in foes if _d(_pos(e), _pos(u)) <= VIL1_NEAR_FOE_M] if VIL7_RESERVE_ON else foes
+
+
+def holder_spot(g, k, n):
+    """The spot of holder k of n at post g (a gap or a VIL6b street block / the VIL7 middle line). VIL7 (owner 17.12.): on a
+    pseudo post narrower than 2 x VIL1_ONE_UNIT_M the holders stand one behind the other along the street axis
+    (VIL7_DEPTH_M steps, the first at the post), else side by side as before (VIL6B_ON off: always side by side)."""
+    spot0 = _add(g["pt"], g["out"], -VIL1_HOLD_IN_M)
+    if n > 1 and g.get("pseudo") and g["width"] < 2 * VIL1_ONE_UNIT_M and _vt6()._VW().VIL6B_ON:
+        return _add(spot0, g["out"], -VIL7_DEPTH_M * k)
+    off = 0.0 if n == 1 else (-1 if k == 0 else 1) * min(g["width"] / 4.0, 20.0)
+    return _add(spot0, (g["out"][1], -g["out"][0]), off)
+
+
+def _bb(name, default):
+    """A constant of the walled defence's "behind the next blockade" rule (twai_tactics SIEGE_BB_*), read lazily."""
+    t = sys.modules.get("twai_tactics")
+    return getattr(t, name, default) if t is not None else default
+
+
+def behind_point(tac, m, pt, d, foes, clear_m):
+    """VIL7 (Q3): the point d metres behind pt on the street way to the plaza (twai_streets.path; straight when pt is off the
+    net), at least clear_m from every enemy of foes (farther on when one is too near), the plaza at the end. The village
+    version of Tactician.behind_block (Z13z11f), which needs the siege map grid a village model has not."""
+    import twai_streets as STR
+    try:
+        import twai_streetcav as SC
+        import twai_chokepick as CP
+        n0 = _vsq()._shr()._sq_node(tac, m)
+        k, src = SC._src(m, pt)
+        r = STR.path(m, src, n0) if (n0 is not None and src) else None
+        pts = [tuple(pt)] + (CP._poly(m, r[1]) if r else []) + [tuple(m.plaza)]
+    except Exception:  # noqa: BLE001
+        pts = [tuple(pt), tuple(m.plaza)]
+    i0 = min(range(len(pts) - 1), key=lambda i: STR._seg_d(pt, pts[i], pts[i + 1])) if len(pts) > 2 else 0
+    pts = [tuple(pt)] + pts[i0 + 1:]
+    tot, c = [0.0], pts[0]
+    for q in pts[1:]:
+        tot.append(tot[-1] + _d(c, q))
+        c = q
+
+    def along(x):
+        for i in range(1, len(pts)):
+            if tot[i] >= x:
+                f = (x - tot[i - 1]) / ((tot[i] - tot[i - 1]) or 1.0)
+                return (pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f)
+        return pts[-1]
+    x = d
+    while x < tot[-1]:
+        p = along(x)
+        if all(_d(p, _pos(e)) >= clear_m for e in foes):
+            return p
+        x += 5.0
+    return tuple(m.plaza)
+
+
+def missile_spot(tac, s, m, g, slot, foes, face=None, u=None, now=None):
+    """THE missile unit's spot at post g (a gap, block, line or square entry dict with "pt" or "slot"), slot = 0, 1, 2 ... for
+    the units at that post. VIL7 (VIL7_BEHIND_ON, owner Q3): one block behind the fight, the city rule: VIL1_HOLD_IN_M +
+    SIEGE_BB_MISSILE_M behind the post along the street to the plaza, the next unit SIEGE_BB_STEP_M further back, at least
+    SIEGE_FOE_MIN_M from every enemy. Off: behind the holders along the gap axis, spread sideways, as before.
+    EXTENSION POINT (VILH1, twai_vilhigh): a wall or high-ground spot in reach of the street for archers and other missiles
+    goes in front of the street spot below (u and now given: the callers use only this function)."""
+    pt = g.get("pt") or g["slot"]
+    if not VIL7_BEHIND_ON:
+        lat = (g["out"][1], -g["out"][0])
+        if "slot" in g and "pt" not in g:   # a VIL4e square entry: the old square spot (behind the holder, sideways from the second row)
+            return _add(_add(pt, g["out"], -VIL1_MISSILE_BACK_M), lat, (slot - 0.5) * 15.0 if slot >= 1 else 0.0)
+        return _add(_add(pt, g["out"], -(VIL1_HOLD_IN_M + VIL1_MISSILE_BACK_M)), lat, (slot // 2) * 15.0)
+    if u is not None:   # VILH1: a wall or high-ground spot in reach of the street (None: the street spot below)
+        hs = _vhi().spot(tac, s, m, g, foes, u, now)
+        if hs is not None:
+            return hs
+    d = (VIL1_HOLD_IN_M if "slot" not in g else 0.0) + _bb("SIEGE_BB_MISSILE_M", 20.0) + _bb("SIEGE_BB_STEP_M", 15.0) * slot
+    return behind_point(tac, m, pt, d, foes, _bb("SIEGE_FOE_MIN_M", 25.0))
+
+
+def general_spot(tac, st, s, m, g, ref, nmiss, foes):
+    """VIL7 (VIL7_BEHIND_ON, owner Q3): the general's spot one block behind the fight: SIEGE_BB_GEN_M (at least behind the
+    last missile unit) behind post ref along the street to the plaza, at least SIEGE_BB_GEN_CLEAR_M from every enemy; None
+    when the general is busy (a strike, VIL4h's hammer: GA.step_busy) or the rule is off (the old spot, the plaza)."""
+    if not VIL7_BEHIND_ON or ref is None:
+        return None
+    try:
+        if (sys.modules.get("twai_genabil") or __import__("twai_genabil")).step_busy(tac):
+            return None
+        d = max(_bb("SIEGE_BB_GEN_M", 45.0), _bb("SIEGE_BB_MISSILE_M", 20.0) + _bb("SIEGE_BB_STEP_M", 15.0) * nmiss + 10.0)
+        return behind_point(tac, m, ref.get("pt") or ref["slot"], d, foes, _bb("SIEGE_BB_GEN_CLEAR_M", 50.0))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _walk_way(m, p, g, sm):

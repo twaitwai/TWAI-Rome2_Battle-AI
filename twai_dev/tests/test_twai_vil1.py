@@ -17,6 +17,9 @@ import twai_localplan as LP
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+import twai_vilthreat as VT
+
+VT.VIL6_ON = False   # VIL6 (17.12.) replaces the deal of this file for VIL1 (one holder per gap, pikes and hoplites second): test_twai_vil6
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -167,8 +170,10 @@ check("the most threatened gap (north, his main army) gets a pike and the second
 spot = g[hd["West gap"][0]]
 check("holders stand just inside their gap and face out",
       V._d(spot["to"], (-150 + V.VIL1_HOLD_IN_M, 0)) < 2.0 and spot["face"][0] < -150, spot)
-check("general at the centre, missiles behind a threatened gap, spare and riders wait as reserve (common.10)",
-      g["A1.1"]["name"] == "VIL1 general A1.1" and V._d(g["A1.1"]["to"], (0, 0)) < 1
+# VIL7 pin (owner 17.12. Q3, city Z13z11f): the general no longer stands at the centre but one block behind the fight, SIEGE_BB_GEN_M
+# (45 m) behind the main gap on the way to the plaza (here (0, 105) for the North gap at (0, 150)); the missiles stand as before
+check("general one block behind the main gap (VIL7), missiles behind a threatened gap, spare and riders wait as reserve (common.10)",
+      g["A1.1"]["name"] == "VIL1 general A1.1" and V._d(g["A1.1"]["to"], (0, 105)) < 5
       and g["A1.8"]["name"].startswith("VIL1 missiles ") and g["A1.7"]["name"] == "VIL1 reserve A1.7"
       and g["A1.9"]["name"] == "VIL1 riders A1.9", {u: g[u]["name"] for u in ("A1.1", "A1.7", "A1.8", "A1.9")})
 check("arbiter: every VIL1 unit holds a claim of class task (src VIL1)",
