@@ -378,9 +378,25 @@ def _vwalk(tac, st, s, m, foes, used, out, now, want, free):
     return got
 
 
+def _spr():
+    """SPR1 (twai_spearblock): a spear holder holds its post in the village defence, no charge."""
+    return sys.modules.get("twai_spearblock") or __import__("twai_spearblock")
+
+
 def _vsq():
     """VIL4e (twai_vilsquare): too few holders for the gaps: hold the square's street entries (VIL4E_ON off: None)."""
     return sys.modules.get("twai_vilsquare") or __import__("twai_vilsquare")
+
+
+def _v8():
+    """VIL8 (twai_vilseal): seal the wide gaps (a narrower spot inside or more holders side by side; VIL8_ON off: as dealt)."""
+    return sys.modules.get("twai_vilseal") or __import__("twai_vilseal")
+
+
+def post_of(s, m, name):
+    """The post dict of a holder plan name: a VIL8 post (moved inside or widened), else a VIL6b street block, else the gap."""
+    return _v8().posts(s).get(name) or ((s or {}).get("vil6") or {}).get("pseudo", {}).get(name) or next(
+        (g for g in m.gaps if g["name"] == name), None)
 
 
 from twai_unitq import contact_m as _contact   # P2b T07 M1
@@ -1427,7 +1443,7 @@ def inside_foes(m, foes, tac=None):
     not those between a gap and its street block."""
     vw = sys.modules.get("twai_vilway") or __import__("twai_vilway")   # VIL6b: not those between a gap and its street block
     return [e for e in foes if m.is_inside(*_pos(e)) and min(_d(_pos(e), g["pt"]) for g in m.gaps) > VIL1_FIGHT_M
-            and not (tac is not None and vw.before_pick(tac, m, e))]
+            and not (tac is not None and (vw.before_pick(tac, m, e) or _v8().before(tac, m, e)))]   # VIL8: or its inner spot
 
 
 def _holder_plan(tac, st, s, m, free, foes=()):
@@ -1438,10 +1454,12 @@ def _holder_plan(tac, st, s, m, free, foes=()):
     hp = s.get("hplan")
     if hp is None:
         ranked, plan, _rest = assign_holders(tac, st, m.gaps, free, s)
+        ranked, plan, _rest = _v8().seal(tac, st, s, m, ranked, plan, _rest)   # VIL8: a narrower spot inside or more holders
         hp = s["hplan"] = {"ranked": [g["name"] for g in ranked], "lost": set(),
                            "plan": {k: [u["id"] for u in v] for k, v in plan.items()}}
     else:
         _vt6().recheck(tac, st, s, m, hp, free, foes)   # VIL6: a quiet gap that turns hot gets a holder
+        _v8().recheck(tac, st, s, m, hp, free, foes)   # VIL8: ... and is sealed like the first deal
         live = {u["id"] for u in st["units"] if u.get("side") == "A" and _alive(u)}
         for k in hp["ranked"]:
             had = hp["plan"][k]
@@ -1466,6 +1484,7 @@ def _holder_plan(tac, st, s, m, free, foes=()):
     by_id = {u["id"]: u for u in free}
     gl = {g["name"]: g for g in m.gaps}
     gl.update((s.get("vil6") or {}).get("pseudo") or {})   # VIL6b: the street blocks are posts too
+    gl.update(_v8().posts(s))   # VIL8: a moved (inner spot) or widened post under the gap's name
     planned = {x for v in hp["plan"].values() for x in v}
     ranked = [gl[k] for k in hp["ranked"] if k in gl]
     plan = {g["name"]: [by_id[x] for x in hp["plan"][g["name"]] if x in by_id] for g in ranked}
@@ -1505,6 +1524,10 @@ def _defend(tac, st, s, m, foes, used, now):
             e = gap_fight(u, g, foes)
             if e is not None:
                 fighting.setdefault(name, []).append(e)
+                hb = _spr().hold(tac, st, u, e, spot, "gap") if _src(s) == SRC else None   # SPR1: VIL1 only (not FORT1)
+                if hb is not None:   # SPR1: a spear gap holder holds its spot facing e, no charge
+                    _group(tac, s, out, used, u["id"], "hold %s %s" % (name, u["id"]), now, **hb)
+                    continue
                 _group(tac, s, out, used, u["id"], "hold %s %s fight" % (name, u["id"]), now, task="attack",
                        target=e["id"], on_target_lost="halt")
             else:
@@ -1729,7 +1752,10 @@ def react(u, foes):
 def holder_spot(g, k, n):
     """The spot of holder k of n at post g (a gap or a VIL6b street block / the VIL7 middle line). VIL7 (owner 17.12.): on a
     pseudo post narrower than 2 x VIL1_ONE_UNIT_M the holders stand one behind the other along the street axis
-    (VIL7_DEPTH_M steps, the first at the post), else side by side as before (VIL6B_ON off: always side by side)."""
+    (VIL7_DEPTH_M steps, the first at the post), else side by side as before (VIL6B_ON off: always side by side).
+    VIL8: a moved or widened post spreads its holders evenly across its seal width (twai_vilseal.spot)."""
+    if g.get("vil8"):
+        return _v8().spot(g, k, n)
     spot0 = _add(g["pt"], g["out"], -VIL1_HOLD_IN_M)
     if n > 1 and g.get("pseudo") and g["width"] < 2 * VIL1_ONE_UNIT_M and _vt6()._VW().VIL6B_ON:
         return _add(spot0, g["out"], -VIL7_DEPTH_M * k)

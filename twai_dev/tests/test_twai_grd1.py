@@ -4,6 +4,7 @@ the West gate block A1.4 (spot (-85, 90)), the passage holder A1.5 (spot (-40, 8
 A: switch and hook. B: on, off, no spam, hysteresis, cap, who gets it. C: full step guard (groups identical, ability
 lines identical apart from the guard lines). Start: python twai_dev\\tests\\test_twai_grd1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_spearblock").SPR1_ON = False   # SPR1 pin 19.12.: measures the GRD1 guard toggles on the block's old attack; spear blockers hold since SPR1 (test_twai_spr1)
 import ast
 import inspect
 import json

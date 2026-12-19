@@ -28,6 +28,7 @@ names "SG1 mouth A1.x", the SG1 claim row). Switch SHR1_ON. Log prefix "SHR1:". 
 SG1 on any error). No import of twai_tactics."""
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
+import twai_spearblock as SPR   # SPR1: a spear mouth holder holds its slot, no charge
 
 SHR1_ON = True            # switch SHR1 (owner 17.11.: new switches default ON; only better: see test_twai_shr1)
 SHR1_RATIO = 0.8          # owner value: power ratio own / enemy under this
@@ -233,6 +234,7 @@ def groups(tac, st, foes, groups, used):
                 if near:
                     f = min(near, key=lambda v: (_d(_p(v), _p(u)), v["id"]))
                     g = {"name": name, "units": [], "task": "attack", "target": f["id"], "on_target_lost": "halt"}
+                    g = SPR.fix(tac, st, u, g, slot, "street mouth")   # SPR1: a spear holds the mouth
                     why = "SHR1: holds the mouth to n%d, attacks %s" % (x["n"], f["id"])
                 elif _d(_p(u), slot) <= SHR1_AT_M:
                     g = {"name": name, "units": [], "task": "halt", "face": [x["face"][0], x["face"][1]]}

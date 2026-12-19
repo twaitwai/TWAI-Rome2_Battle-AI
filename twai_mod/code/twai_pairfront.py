@@ -520,8 +520,9 @@ def _late(tac, st, groups, foes, m):
     for x in L["units"]:   # each unit straight ahead of its fixed place (others in the group: their slot)
         p = m["place"].get(x) or old.get(x) or LK.p_(by[x])
         lo = _lat(p, a, lat)
-        pos.append({"unit": x, "x": a[0] + lat[0] * lo + fwd[0] * (depth - t0),
-                    "z": a[1] + lat[1] * lo + fwd[1] * (depth - t0)})
+        dx = LK.dot(LK.p_(by[x]), fwd) if LK._mod("twai_shieldwait").held(tac, st, by[x]) else depth   # UF2c: it waits
+        pos.append({"unit": x, "x": a[0] + lat[0] * lo + fwd[0] * (dx - t0),
+                    "z": a[1] + lat[1] * lo + fwd[1] * (dx - t0)})
     cx, cz = sum(q["x"] for q in pos) / len(pos), sum(q["z"] for q in pos) / len(pos)
     L.update(to=[cx, cz], face=[cx + fwd[0] * 2000.0, cz + fwd[1] * 2000.0], shape="free", positions=pos, run=False)
     for k in ("order", "gap") if m["contact"] else ("engage_within_m", "order", "gap"):

@@ -316,7 +316,9 @@ def _pair(tac, st, uid, foes):
     g = {"name": "Pair %s" % uid, "units": [], "task": "attack", "target": cur[0], "on_target_lost": "nearest",
          "run": True}
     _tag_same(g)
-    return g if verdict(tac, st, st["by_id"][uid], g) is None else None
+    if verdict(tac, st, st["by_id"][uid], g) is not None:
+        return None
+    return _mod("twai_shieldwait").fix(tac, st, st["by_id"][uid], g)   # UF2c: a waiting shield unit takes the charge
 
 
 def _home(tac, st, groups, uid, fwd, lat, foes=()):

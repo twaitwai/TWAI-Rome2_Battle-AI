@@ -217,7 +217,8 @@ def _apply(tac, st, groups, foes, pr1, m):
     for uid, job in sorted(done.items()):
         m["job"][uid] = job
         e = k.ff[job["t"]]
-        _ACL().take(tac, groups, uid, _group(uid, e, job["side"]), "PR2", "PR2 %s %s" % (job["kind"], e["id"]), k.now)
+        g = LK._mod("twai_shieldwait").fix_id(tac, st, uid, _group(uid, e, job["side"]))   # UF2c: a waiting shield unit
+        _ACL().take(tac, groups, uid, g, "PR2", "PR2 %s %s" % (job["kind"], e["id"]), k.now)
         _say(tac, k, m, uid, job, e)
 
 

@@ -7,6 +7,7 @@ stubs where a ratio must sit between two thresholds). C: the proxy table S1 to S
 both off (printed; the owner decides on CTY1B_ON). D: full step guard: with CTY1b off, CTY1c on or off changes nothing.
 Start: python twai_dev\\tests\\test_twai_cty1c.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_spearblock").SPR1_ON = False   # SPR1 pin 19.12.: measures the CTY1b/CTY1c proxy table alone (S1 and S5 move with SPR1 on); spear blockers hold since SPR1 (test_twai_spr1)
 import ast
 import inspect
 import json

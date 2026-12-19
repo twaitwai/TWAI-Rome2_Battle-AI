@@ -440,13 +440,13 @@ def line(tac, st, s, m, foes, why):
                 return False
             fi = [e for e in foes if not e.get("routing") and m.is_inside(*V._pos(e)) is True]
             if not fi:
-                posts = [_post_of(m, v, k) for k in v["posts"]]
+                posts = [_post_of(m, v, k, s) for k in v["posts"]]
                 fi = [e for e in foes if not e.get("routing") and any(p and V._d(V._pos(e), p["pt"]) <= 3 * V.VIL1_FIGHT_M
                                                                     for p in posts)]
             k = tac.fallback_line(fi) if fi else None
         if k is None:
             return False
-        hot = [p for p in (_post_of(m, v, n) for n in v["posts"]) if p]
+        hot = [p for p in (_post_of(m, v, n, s) for n in v["posts"]) if p]
         dl = V._d(tuple(k["pt"]), m.plaza)
         if not hot or dl + VIL7_LINE_MIN_M > min(V._d(tuple(p["pt"]), m.plaza) for p in hot):
             return False
@@ -476,9 +476,10 @@ def line(tac, st, s, m, foes, why):
 
 # ---------------------------------------------------------------- re-check: quiet post turns hot, hot post is released
 
-def _post_of(m, v, name):
-    """The post dict of a name: a street block (pseudo) or a model gap."""
-    return v["pseudo"].get(name) or next((g for g in m.gaps if g["name"] == name), None)
+def _post_of(m, v, name, s=None):
+    """The post dict of a name: a VIL8 post (s given: moved inside or widened), a street block (pseudo) or a model gap."""
+    p8 = _V()._v8().posts(s).get(name) if s is not None else None
+    return p8 or v["pseudo"].get(name) or next((g for g in m.gaps if g["name"] == name), None)
 
 
 def _covers(v, name):
@@ -539,7 +540,7 @@ def recheck(tac, st, s, m, hp, free, foes):
         t0 = min(x["t"] for x in info.values())
         names = [k for k in hp["ranked"] if k in hp["plan"]]
         for k in names:   # who stands at its post since when (the settle time)
-            post = _post_of(m, v, k)
+            post = _post_of(m, v, k, s)
             for x in hp["plan"][k]:
                 u = by.get(x)
                 if u is None or post is None:
@@ -591,7 +592,7 @@ def recheck(tac, st, s, m, hp, free, foes):
         turning = [k for _t, k in sorted(turning)]
         planned = {x for ids in hp["plan"].values() for x in ids}
         for k in turning:
-            post = _post_of(m, v, k)
+            post = _post_of(m, v, k, s)
             gs = [g for g in _covers(v, k) if g in info]
             a = min((info[g]["t"], info[g]["who"]) for g in gs)
             cands = []   # (cost, walk s, unit, donor post or None): the reserve first, then a quiet post's settled watcher
@@ -603,7 +604,7 @@ def recheck(tac, st, s, m, hp, free, foes):
             for q in quiet:
                 if q == k or q in turning:
                     continue
-                dp = _post_of(m, v, q)
+                dp = _post_of(m, v, q, s)
                 for x in hp["plan"].get(q, ()):
                     u = by.get(x)
                     if u is None or dp is None or not settled(x, q) or V._nearest(u, foes, within=cm) is not None:

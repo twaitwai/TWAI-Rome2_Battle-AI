@@ -182,7 +182,7 @@ def _present(tac, s, m, u, gap, foes, now):
     VIL4D_WALK_MPS) plus VIL4E_WAY_S; after that it counts as missing (ALN1 or anything else keeps it away)."""
     V = _V()
     way = _mem(s).setdefault("way", {})
-    g = next((x for x in m.gaps if x["name"] == gap), None) or ((s.get("vil6") or {}).get("pseudo") or {}).get(gap)   # VIL6b: a street block
+    g = V.post_of(s, m, gap)   # VIL6b: a street block; VIL8: the moved post
     if g is None:
         return True
     dd = V._d(V._pos(u), g["pt"])
@@ -527,8 +527,7 @@ def groups(tac, st, s, m, foes, used, now, free):
                 x["name"], round(x["slot"][0]), round(x["slot"][1]), round(V._d(x["slot"], m.plaza)),
                 ", ".join(x["gaps"])) for x in ents)
             aw = (" (away from their gap too long: %s)" % ", ".join("%s %s %d m" % (u["id"], k, round(V._d(
-                V._pos(u), (next((g for g in m.gaps if g["name"] == k), None) or ((s.get("vil6") or {}).get("pseudo") or {}).get(
-                    k) or {"pt": m.plaza})["pt"]))) for u, k in away)) if away else ""
+                V._pos(u), (V.post_of(s, m, k) or {"pt": m.plaza})["pt"]))) for u, k in away)) if away else ""   # VIL8
             if v.get("why7"):   # VIL7: the city.7 / SHR1 trigger, the middle line gave way
                 tac.log(LBL + "%s: hold the %d street entr%s of the square instead (settlement.5, no withdraw): %s" % (
                     v.pop("why7"), len(ents), "y" if len(ents) == 1 else "ies", txt))
@@ -768,6 +767,7 @@ def _cover(tac, st, s, m, v, foes, hold, free, now):
             min(mel, key=lambda u: min(V._d(V._pos(u), V._pos(e)) for e in foes)) if mel else None)
         if pick is not None and V._nearest(pick, foes, within=V.VIL1_NEAR_FOE_M) is not None:
             v["rear"] = rear = (pick["id"], now)
+            v["rear_pt"] = V._pos(pick)   # SPR1 fix 19.12.: a spear rear guard holds here (its blocking post), no charge
             tac.log(LBL + "%s is the rear guard (%s), holds the enemy %d s while the others walk to the square entries" % (
                 pick["id"], "strongest in contact" if cont else "nearest to him", rs))
     walkers = [u for u in free if hold.get(u["id"]) is not None]
@@ -808,6 +808,9 @@ def _orders(tac, st, s, m, foes, used, now, free, holders, ents):
                   and V._d(V._pos(e), x["slot"]) <= V.VIL1_FIGHT_M), None)
         e = e or V._nearest(u, foes, within=cm * VIL4E_CONTACT_K)   # M1: in contact on its way: it fights there
         br = _vdf()._mod("twai_vil5").brace(tac, u, e, x, now) if e is not None else None   # VIL5: spears receive
+        if br is None and e is not None:   # SPR1: a spear entry holder holds its slot (also a standing or passing enemy)
+            br = (sys.modules.get("twai_spearblock") or __import__("twai_spearblock")).hold(tac, st, u, e, x["slot"],
+                                                                                         "square entry")
         if br is not None:
             fighting.setdefault(x["e"], (u, []))[1].append(e)
             V._group(tac, s, out, used, u["id"], "hold square %s %s brace" % (x["name"], u["id"]), now, **br)
@@ -832,6 +835,10 @@ def _orders(tac, st, s, m, foes, used, now, free, holders, ents):
         if cov and cov["rear"] == u["id"]:   # VIL7: the rear guard holds the nearest enemy (Z13z9)
             e = V._nearest(u, foes, within=V.VIL1_NEAR_FOE_M)
             if e is not None:
+                hb = V._spr().hold(tac, st, u, e, _mem(s).get("rear_pt"), "rear guard") if V._src(s) == V.SRC else None
+                if hb is not None:   # SPR1 fix 19.12. (owner: spears that block stay standing): hold its post facing e
+                    V._group(tac, s, out, used, u["id"], "Rearguard %s on %s" % (u["id"], e["id"]), now, **hb)
+                    continue
                 V._group(tac, s, out, used, u["id"], "Rearguard %s on %s" % (u["id"], e["id"]), now, task="attack",
                          target=e["id"], on_target_lost="nearest")
                 continue

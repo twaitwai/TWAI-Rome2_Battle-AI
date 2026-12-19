@@ -363,6 +363,7 @@ def _gap(c, e, fight):
 
 def _take(c, u, i, g):
     """Takes unit u out of group i (empty groups are dropped at the end) and adds its new group g."""
+    g = sys.modules["twai_shieldwait"].fix(c.tac, c.st, u, g) if "twai_shieldwait" in sys.modules else g   # UF2c
     old = c.groups[i]
     c.groups[i] = dict(old, units=[x for x in old["units"] if x != u["id"]])
     if old.get("positions"):

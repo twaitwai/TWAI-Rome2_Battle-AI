@@ -613,6 +613,7 @@ def _wrap(k, pos, edge, end_unit, his, ext, jobs, info):
                 job["hit"] = now
             grp = {"name": WRAP % uid, "units": [], "task": "attack", "target": e["id"], "run": True,
                    "on_target_lost": "halt", "attack_from": "rear" if job["side"] == "rear" else "flank"}
+        grp = _mod("twai_shieldwait").fix(tac, k.st, u, grp)   # UF2c: a waiting shield unit takes the charge
         AC.take(tac, k.groups, uid, grp, SRC, "wraps %s from its %s" % (e["id"], job["side"]), now,
                 until=now + FLD7_CLAIM_S)
         if isinstance(fa1, dict):

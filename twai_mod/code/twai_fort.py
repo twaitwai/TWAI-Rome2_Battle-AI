@@ -831,6 +831,7 @@ def groups(tac, st, foes, used):
         check(tac, st)
     if fort(tac) is None:
         return []
+    st["fort1"] = True   # PA1T (owner 19.12.): a fort tick, own units out of melee are walked through (twai_patharound)
     s["mine_now"] = set()
     out = []
     used0 = set(used)

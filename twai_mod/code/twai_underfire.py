@@ -176,7 +176,7 @@ def attack(tac, st):
             continue
         if tac.is_general(u) or _is_art(tac, u):
             continue
-        if has_shield(tac, u):
+        if has_shield(tac, u) and not __import__("twai_shieldwait").unshielded(tac, u):   # UF2c: far, kept off
             if uid not in s["said"]:
                 s["said"].add(uid)
                 tac.log("UF1: %s under fire, has testudo: stays in testudo" % uid)

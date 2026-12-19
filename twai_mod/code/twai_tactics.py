@@ -87,6 +87,8 @@ import twai_plantask as PT  # PT1: Claude's plan tasks carried out and protected
 import twai_plancheck as PTC  # PT2/PT3: plan task check, ask, briefing, schema (switch PT.PT1_ON)
 import twai_detail as DD  # DD1: two enemy groups far apart: one delay unit, a holding line, merge (DD.DETAIL_ON)
 import twai_blockhold as SB  # SB1: a street blockade holds against a clear superiority instead of rescuing (SB.SB1_ON)
+import twai_spearblock as SPR  # SPR1: a spear blocker in a settlement holds its post, no charge (SPR.SPR1_ON)
+import twai_shieldwait as UFC  # UF2c: shield formations by distance, a waiting shield unit takes the charge (UFC.UF2C_ON)
 import twai_chokepick as CP  # SB2: street blockade at the merge of the enemy's ways, not on one of them (CP.SB2_ON)
 import twai_skirmevade as SV  # SV1: missile cavalry with ammunition always skirmishes and evades in time (SV.SV1_ON)
 import twai_skirmfoot as SKF  # SK2: missile foot skirmishes like missile cavalry while covered (SKF.SK2_ON)
@@ -2208,8 +2210,8 @@ class Tactician:
                     continue
                 t = assign.get(u["id"])
                 if t:
-                    groups.append({"name": "Pair %s" % u["id"], "units": [u["id"]], "task": "attack", "target": t,
-                                   "on_target_lost": "nearest", "run": True})
+                    groups.append(UFC.fix(self, st, u, {"name": "Pair %s" % u["id"], "units": [u["id"]], "task": "attack",
+                                                        "target": t, "on_target_lost": "nearest", "run": True}))   # UF2c
                     self.notes[u["id"]] = "fights %s" % t
                     used.add(u["id"])
             rest = [u for u in line1 if u["id"] not in used]
@@ -4298,7 +4300,9 @@ class Tactician:
                 want = None
             elif WG.WG1_ON and wedg and role in WG.ROLES and WG.owns(self, st, u, g, on, wedg[0], foes):
                 want = WG.want_of(self, uid)   # WG1: on before the charge, kept through the cycle, off when idle
-            elif shld and u.get("under_fire") and not inf_close and not in_melee \
+            elif shld and UFC.UF2C_ON and (k2c := UFC.want(self, u, g, on, shld, st, attacking, in_melee)):
+                want = k2c   # UF2c: off beyond 120 m, on in the last 120 m of an attack walk, a waiting unit keeps it on
+            elif shld and not UFC.UF2C_ON and u.get("under_fire") and not inf_close and not in_melee \
                     and (not attacking or UF.mobile_ok(self, u, g, shld[0], st)) \
                     and UF.shield_ok(self, u, g, shld[0], st):   # UF2: no static shield formation on a march (UF2b: mobile on)
                 want = shld[0]
@@ -4328,6 +4332,8 @@ class Tactician:
             if REFORM_MELEE_ON and "steady_retreat" in keys and in_melee and now - self.reform_t.get(uid, -99) > 30 and not on and not near_wall:
                 out.append("o=%s,ability,steady_retreat" % uid)
                 self.reform_t[uid] = now
+        if UFC.UF2C_ON:   # UF2c: the waiting shield units held from a counter-charge (tac._uf2c, st["uf2c_wait"])
+            UFC.mark(self, st, foes)
         out += self.gabil.lines(st, self, foes)    # Z23: rally, inspire, war cry, ... of the general
         return out
 
@@ -5778,7 +5784,8 @@ class Tactician:
             p = (lp[0] + lat[0] * off, lp[1] + lat[1] * off)
             mine[u["id"]] = {"name": "Fall back %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p),
                              "shape": "free", "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "run": True,
-                             "face": [p[0] + d[0] * 100, p[1] + d[1] * 100], "engage_within_m": 25}
+                             "face": [p[0] + d[0] * 100, p[1] + d[1] * 100],
+                             "engage_within_m": SPR.engage(self, st, u, 25)}   # SPR1: a spear holds the line
             self.notes[u["id"]] = "falls back to %s, holds it" % ("the passage at (%.0f, %.0f)" % lp if line else "the square")
         for k, u in enumerate(sorted(miss, key=lambda u: u["id"])):
             rng = self.unit_range(u) or 120.0
@@ -6280,8 +6287,8 @@ class Tactician:
             near = [e for e in inside_foes if dist(pos(e), spot) < SIEGE_BLOCK_ENGAGE_M]
             if near:
                 e = min(near, key=lambda f: dist(pos(f), pos(u)))
-                groups.append({"name": "Block %s" % uid, "units": [uid], "task": "attack", "target": e["id"],
-                               "run": True, "on_target_lost": "halt"})
+                groups.append(SPR.fix(self, st, u, {"name": "Block %s" % uid, "units": [uid], "task": "attack",   # SPR1
+                                                    "target": e["id"], "run": True, "on_target_lost": "halt"}, spot))
                 self.notes[uid] = "blocks %s inside, fights %s" % (gname, e["id"])
                 take(uid, e)
             else:
@@ -6318,7 +6325,7 @@ class Tactician:
                 self._siege_inner_missile(u, inside_foes, foes, sectors, uid, c, now, top, groups, used, bbp, take)
                 continue
             if r == "choke" and uid in self.choke:
-                groups.append(self.choke_group(u, inside_foes, take))
+                groups.append(SPR.fix(self, st, u, self.choke_group(u, inside_foes, take), self.choke[uid]["pt"]))   # SPR1
                 used.add(uid)
                 continue
             if r == "general" and SIEGE_GENERAL_SAFE:
@@ -6344,10 +6351,10 @@ class Tactician:
                     continue
             if cand:
                 e = min(cand, key=lambda f: (-targeted.get(f["id"], 0) if r == "reserve" else 0, dist(pos(f), pos(u))))
-                groups.append({"name": "%s %s" % ({"reserve": "Reserve", "square": "Square", "cav": "Cavalry",
-                                                    "general": "General"}.get(r, r), uid),
+                groups.append(SPR.fix(self, st, u, {"name": "%s %s" % ({"reserve": "Reserve", "square": "Square",   # SPR1
+                                                                       "cav": "Cavalry", "general": "General"}.get(r, r), uid),
                                "units": [uid], "task": "attack", "target": e["id"], "run": True,
-                               "on_target_lost": "halt", **({"attack_from": "rear"} if r == "general" else {})})
+                               "on_target_lost": "halt", **({"attack_from": "rear"} if r == "general" else {})}, c.plaza))
                 self.notes[uid] = "%s: attacks %s in the city" % (r, e["id"])
                 take(uid, e)
                 used.add(uid)

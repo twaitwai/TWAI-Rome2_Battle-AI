@@ -357,7 +357,7 @@ def _unit(tac, st, groups, foes, m, ctx, u):
                         g["on_target_lost"] = "halt"
                         g.pop("attack_from", None)
                     else:
-                        LK.put(groups, uid, _attack(uid, t, g), at=_at(groups, g))
+                        LK.put(groups, uid, LK._mod("twai_shieldwait").fix(tac, st, u, _attack(uid, t, g)), at=_at(groups, g))   # UF2c
                 return
             if bait:
                 m["drop"][uid] = (t["id"], ctx["now"])
@@ -370,7 +370,7 @@ def _unit(tac, st, groups, foes, m, ctx, u):
     e = None if bait else _pick(tac, ctx, u, foes, (m["prev_ok"].get(uid) or (None,))[0])
     if e is not None:
         m["ok"][uid] = (e["id"], LK.dot(LK.p_(e), ctx["fwd"]))
-        LK.put(groups, uid, _attack(uid, e, g), at=_at(groups, g))
+        LK.put(groups, uid, LK._mod("twai_shieldwait").fix(tac, st, u, _attack(uid, e, g)), at=_at(groups, g))   # UF2c
         LK.note(tac, uid, "LH1: fights %s from its place in the line" % e["id"])
     else:
         LK.put(groups, uid, _slot(ctx, u, ld if LH1C_ON and uid in ctx["back"] else depth), at=_at(groups, g))

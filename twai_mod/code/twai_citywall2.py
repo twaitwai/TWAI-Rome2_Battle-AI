@@ -36,6 +36,7 @@ import twai_command as CMD   # SG1 fix 08.12. (2): the board's ratio classes (st
 import twai_pikes as PK
 import twai_rearguard as RG
 import twai_siege as SG
+import twai_spearblock as SPR   # SPR1: a spear door holder holds its door, no charge
 import twai_streetcav as SC
 import twai_streets as STR
 
@@ -552,6 +553,7 @@ def doors(tac, st, foes, groups, used):
             e = min(near, key=lambda f: _d(_p(f), _p(u)))
             g = {"name": "SG1 door %s" % uid, "units": [], "task": "attack", "target": e["id"], "run": True,
                  "on_target_lost": "halt"}
+            g = SPR.fix(tac, st, u, g, spot, "wall door")   # SPR1: a spear holds at the door foot
             why = "blocks wall door %d, fights %s who came down" % (j["k"], e["id"])
         else:
             g = {"name": "SG1 door %s" % uid, "units": [], "task": "move", "to": list(spot), "shape": "free",

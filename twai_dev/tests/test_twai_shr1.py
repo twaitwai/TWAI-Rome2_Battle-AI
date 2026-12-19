@@ -6,6 +6,7 @@ West gate is broken, Roman foot inside, the gate block A1.4 routs, A1.3/A1.6/A1.
 unit numbers are assumed. Start: python twai_dev\\tests\\test_twai_shr1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): R1 to R9 use battle 1 power ratios measured on cost (0.54 to 0.9); on stats see the STR1b flip list
+__import__("twai_spearblock").SPR1_ON = False   # SPR1 pin 19.12.: measures SHR1 alone (G8b checks the SPR1 hold of the mouth holder); spear blockers hold since SPR1 (test_twai_spr1)
 import os
 import sys
 import tempfile
@@ -219,6 +220,17 @@ gs4 = fall(td, mkst(U3, 303))
 g4 = of(gs4, uid2)
 check("G8 an enemy within 40 m of the slot: the holder attacks it", g4 and g4["task"] == "attack"
       and g4["target"] == "E1.20", g4)
+import twai_spearblock as SPR   # SPR1 19.12.: with SPR1 on a spear mouth holder holds its slot instead
+SPR.SPR1_ON = True
+try:
+    g4b = of(fall(td, mkst(U3, 304)), uid2)
+    sp4 = SPR.spear(td, next(u for u in U3 if u["id"] == uid2))
+    check("G8b SPR1 on: the mouth holder (%s) %s" % (sp4 or "no spear", "holds its slot facing E1.20" if sp4 else
+                                                      "attacks as before"),
+          g4b and g4b["name"] == "SG1 mouth " + uid2 and (g4b["task"] == "halt" if sp4 else g4b["task"] == "attack"),
+          g4b)
+finally:
+    SPR.SPR1_ON = False
 tdd, logd = defender(U)
 tdd.directives = {"A1.5": ({"task": "halt"}, 10 ** 6)}
 gsd = fall(tdd, mkst(U, 300))

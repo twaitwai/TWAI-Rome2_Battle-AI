@@ -34,6 +34,7 @@ import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 import twai_spearguard as SPG
 import twai_pikes as PK   # PK1: foot engage reflex not into a pike front
 import twai_spearwait as SWT   # SW1: plain spears take the charge standing (st["sw1_wait"])
+import twai_shieldwait as UFC   # UF2c: a waiting shield unit takes the charge standing (st["uf2c_wait"])
 import twai_linewait as LW   # LA1c: no side free keeps the kept side, a near tie goes toward the own line centre
 import twai_pikefront as PF   # PIKE1: no side through an enemy pike or spear front (PF.PIKE1_ON)
 import twai_linedirect as PAD   # PA2: a line member walks straight to the enemy in front of its slot
@@ -65,6 +66,9 @@ PA1_CROSS_M = 90.0        # fix 18.11. (owner): own units are crossed while all 
 PA1_LATCH_M = 20.0        # ... a crossed one stays crossed for the order until an enemy is within PA1_CROSS_M minus this
 PA1_CROSS_FREE_M = 30.0   # ... only toward a goal this far from every other own unit (else they block as before)
 PA1_CLUSTER_M = 40.0      # units within this (plus their half width) along the line of the first blocker can join its block
+PA1_TOWN_ON = True        # PA1T (owner 19.12.): in villages, towns and forts own units walk through own units that are not
+#                           in melee (st["vil1"] / st["fort1"]; game test 20261219_101944: a relief stuck 60 s going round
+#                           an own missile unit); False = own units block there as in the field
 PA1_MOVING_MS = 0.5       # an own blocker slower than this (m/s) stands
 CAV_WIDTH_M = 30.0        # width when the state has none: cavalry (as the old path_detour fallback)
 FOOT_WIDTH_M = 40.0       # ... foot and others (as twai_exec DEFAULT_WIDTH)
@@ -104,6 +108,8 @@ def may_engage(u, e, st):
     """engage_within: False for cavalry and a non-routing spear or pike front over SP1_CONTACT_M away."""
     try:
         if SWT.no_engage(u, e, st):   # SW1: a plain spear starts no charge on a threat it waits for (also with PA1 off)
+            return False
+        if UFC.no_engage(u, e, st):   # UF2c: a waiting shield unit starts no charge on his foot before the melee
             return False
         if not active(st):
             return True
@@ -190,6 +196,15 @@ def _on_leg(b, p, q, lim):
 
 # ---------------------------------------------------------------- the detour
 
+def town_pass(st, b, bl):
+    """PA1T (owner 19.12.): True when b (an own blocker) may be walked through: a village or fort tick (st["vil1"] or
+    st["fort1"]) and no enemy within PA1_MELEE_M of b (not in melee). Walled sieges never run PA1 (no pa1_field)."""
+    st = st or {}
+    if not PA1_TOWN_ON or not (st.get("vil1") or st.get("fort1")):
+        return False
+    return not any(not e["own"] and _d((e["x"], e["z"]), (b["x"], b["z"])) < PA1_MELEE_M for e in bl)
+
+
 def _crossable(mem, uid, here, bl, key, goal=None):
     """Own units to cross: every seen enemy over PA1_CROSS_M from mover and unit, latched per order (key) to PA1_LATCH_M
     less; none when the goal is within PA1_CROSS_FREE_M of an own unit (pass through, never end on top of one)."""
@@ -248,6 +263,8 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     cand, block = [], []
     for b in bl:
         if b["id"] == uid or b["id"] == tid or b["id"] in mates or (ign and b["own"]) or b["id"] in cross:
+            continue
+        if b["own"] and town_pass(st, b, bl):   # PA1T: in a settlement or fort an own unit out of melee is no block
             continue
         if direct and not b["own"]:   # PA2: a line member on the enemy in front of its slot, no walk round his line
             continue

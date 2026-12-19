@@ -6,6 +6,7 @@ entries), VIL4e holds the street entries. (a) A1.3 stood 90 s alone in a street 
 point while attacked; (d) the general never hammered over a free street. Types from twai_units.json.
 Start: python twai_dev\\tests\\test_twai_vil4h.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_patharound").PA1_TOWN_ON = False   # PA1T 19.12. pin: walking through own units in the village moves this chaotic proxy (map pick near-tie, the old PA1 control scene); test_twai_pa1t covers PA1T
 __import__("twai_vilsquare").VIL4E_ORDER_ON = False   # VIL4e fix 08.12. pin: the lend scenes name the holder per entry by the old assignment; test_twai_vil4e_order measures the arrival order
 import math
 import os

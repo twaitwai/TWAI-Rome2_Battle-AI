@@ -40,6 +40,7 @@ import twai_reararrive as RA  # noqa: E402
 import twai_standoff as SO  # noqa: E402
 import twai_tactics as T  # noqa: E402
 import twai_underfire as UF  # noqa: E402
+import twai_shieldwait as UFC  # noqa: E402
 import twai_blockattack as BA  # noqa: E402
 import twai_pairfront as PRF  # noqa: E402
 
@@ -634,17 +635,18 @@ print("      line spread before the last %d m: on max %.0f m, off max %.0f m (to
     CO.CO2_LANE_M + 30, max(re1["spread"] or [0]), max(re0["spread"] or [0]), tol, re1["contact"], re0["contact"]))
 t_e = tactician([], E_ROLES)
 u_sw = unit("A1.3", SHW_SPEAR, 0, 0, under_fire=True)
-st_e = scene(50, [u_sw, unit("E1.7", ARCH, 0, 140, 130, 40.0)])
+st_e = scene(50, [u_sw, unit("E1.7", ARCH, 0, 100, 130, 40.0)])   # UF2c: within the last 120 m
 g_att = {"name": "Line 1", "units": ["A1.3"], "task": "attack", "target": "E1.7"}
 on_att = [x for x in t_e.abilities(st_e, [g_att], t_e.foes(st_e)) if "A1.3,ability" in x]
-with off((UF, "UF2B_ON")):
+with off((UF, "UF2B_ON"), (UFC, "UF2C_ON")):   # UF2c off too: UF2c decides the attack walk itself
     t_e0 = tactician([], E_ROLES)
     off_att = [x for x in t_e0.abilities(st_e, [g_att], t_e0.foes(st_e)) if "A1.3,ability" in x]
 t_e2 = tactician([], E_ROLES)
 st_e2 = scene(50, [u_sw, unit("E1.7", SWORD, 0, 40)])
 near_att = [x for x in t_e2.abilities(st_e2, [g_att], t_e2.foes(st_e2)) if "A1.3,ability" in x]
-check("E1 a shield wall unit under fire on an attack walk (his shooters 140 m away): the mobile shield wall goes on "
-      "(UF2b), within 45 m of his foot it stays off (the charge goes without it); off: no shield on an attack task",
+check("E1 a shield wall unit under fire on an attack walk (his shooters 100 m away): the mobile shield wall goes on "
+      "(UF2b, UF2c: the last 120 m), within 40 m of his foot it stays off (the charge goes without it); UF2b and UF2c "
+      "off: no shield on an attack task",
       on_att == ["o=A1.3,ability,form_shield_wall"] and not near_att and not off_att, (on_att, near_att, off_att))
 t_k = tactician([], E_ROLES)
 t_k.ability_on["A1.3"] = "form_shield_wall"

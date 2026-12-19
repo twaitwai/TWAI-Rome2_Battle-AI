@@ -4,7 +4,9 @@ gap, fight in the open with a mass advantage (settlement.11, common.10), level e
 battles unchanged, switch off restores today. Synthetic situations (positions in metres, types from twai_units.json).
 Start: python twai_dev\\tests\\test_twai_vil1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_vilseal").VIL8_ON = False   # VIL8 pin 19.12.: measures VIL1's own deal (1 to 2 holders per gap, the spare) on its hand-made gaps; VIL8 seals wide gaps since 19.12. (test_twai_vil8)
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): the hold branch scene (power under 1.3); on stats it fights in the open (see the STR1b flip list)
+__import__("twai_spearblock").SPR1_ON = False   # SPR1 pin 19.12.: measures VIL1's own gap fight alone; spear blockers hold since SPR1 (test_twai_spr1)
 import json
 import math
 import os

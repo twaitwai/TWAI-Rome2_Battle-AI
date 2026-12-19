@@ -12,6 +12,7 @@ Scene: the critic's sv2 village defence (real roman_minor_city_c, enemies walk t
 proxy fight, with the full Commander.tick (level easy, gate chain ALN1, NR1, ... ARB0b, executor) where the finding
 needs it. Start: python twai_dev\\tests\\test_twai_vil4e_fix2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_vilseal").VIL8_ON = False   # VIL8 pin 19.12.: measures VIL4e's triggers (presence, breach, passed gap) against the gap points; VIL8 may move a post inside since 19.12., then they count from the inner spot (test_twai_vil8)
 __import__("twai_strength").STR1_GLOBAL_ON = False   # STR1b pin 09.12. (owner: all ratios from stats): H2d/H3b breach timing scenes measured on cost
 import twai_scene  # noqa: F401,E402  (a fresh temp game folder before any runtime import)
 __import__("twai_vilsquare").VIL4E_ORDER_ON = False   # VIL4e fix 08.12. pin: the L0/H1 scenes were measured on the old entry assignment (L0a is a keep-off control check); test_twai_vil4e_order measures the arrival order

@@ -271,8 +271,11 @@ check("the fall back starts: ONE rear guard from the units that hold no entry, l
 vv = VS._mem(s)
 if rg:
     rid = vv["rear"][0]
-    check("the rear guard holds no entry and attacks the nearest enemy, on_target_lost nearest", rid not in vv["hold"] and rg[0].get("task") == "attack"
-          and rg[0].get("on_target_lost") == "nearest", (rid, rg[0]))
+    sp_ = (sys.modules.get("twai_spearblock") or __import__("twai_spearblock")).spear(t, next((u for u in own_f if u["id"] == rid), {"id": rid}))
+    check("the rear guard holds no entry and attacks the nearest enemy, on_target_lost nearest (SPR1 fix 19.12.: a spear rear "
+          "guard holds facing him)", rid not in vv["hold"] and ((rg[0].get("task") == "halt" and rg[0].get("face")) if sp_
+                                                                 else (rg[0].get("task") == "attack" and rg[0].get("on_target_lost") == "nearest")),
+          (rid, sp_, rg[0]))
 else:
     check("(no rear guard on this scene: no free unit)", True)
 VS.VIL4E_COVER_ON = False

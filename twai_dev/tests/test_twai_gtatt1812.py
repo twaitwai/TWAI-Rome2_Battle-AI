@@ -29,6 +29,7 @@ import twai_reararrive as RA
 import twai_standoff as SO
 import twai_tactics as T
 import twai_underfire as UF
+import twai_shieldwait as UFC   # UF2c: U1 measures UF2 alone (pinned off)
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
@@ -637,6 +638,7 @@ check("R1 posture attack, full step 150 s, every unit under fire: hoplite block,
 def uf2(on, to_z):
     """A static shield formation (3c_Pal_Palmyrene_Legionaries: form_testudo_defensive) under fire on a march."""
     UF.UF2_ON = on
+    UFC.UF2C_ON = False   # UF2c pin: U1 measures UF2 alone (UF2c's far rule would keep it off at 140 m)
     try:
         t = tactician([])
         t.battle = {"kind": "field", "ai": "attacker", "battle_type": "land_normal"}
@@ -647,6 +649,7 @@ def uf2(on, to_z):
         return [x for x in t.abilities(st, [g], t.foes(st)) if "A1.2,ability" in x]
     finally:
         UF.UF2_ON = True
+        UFC.UF2C_ON = True
 
 
 check("U1 UF2: a defensive testudo (static) under fire stays off on a 100 m march, goes on when it stands; switch off: "

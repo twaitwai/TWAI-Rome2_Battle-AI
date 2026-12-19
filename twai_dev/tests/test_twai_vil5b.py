@@ -4,6 +4,7 @@ OS1's one-per-side rule (twai_oneside._skip, twai_vil5.os1_takes), a lent holder
 (twai_vildef.threat, twai_vil5.race). Scenes: the real village map of test_twai_vil4h (roman_minor_port_b) and scene 1
 of test_twai_os1. Start: python twai_dev\\tests\\test_twai_vil5b.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+__import__("twai_spearblock").SPR1_ON = False   # SPR1 pin 19.12.: measures VIL5's brace alone (SPR1 also holds against a standing enemy: test_twai_spr1 C4); spear blockers hold since SPR1 (test_twai_spr1)
 import copy
 import importlib
 import os
