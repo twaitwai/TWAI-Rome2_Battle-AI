@@ -516,6 +516,7 @@ class Spread:
         pinned = self.CA.fit(self, tac, st, pinned, bool(cand))     # SN4b: spears pinned 5 s and still
         scv, pk = self.SCV.SCV1_ON, {fr["key"] for fr in pinned}    # SCV1: blockades closed, class 1 only when pinned
         closed |= self.SCV.blockade(tac, st, F) if scv else set()
+        closed |= __import__("twai_dplroute").trap_ids(c)   # DPL3c: streets with a trap are never ridden (both ways)
         rh = self.SCV.bypass(sa, st)    # SCV1 fix 12.12.: a rider army (no fit foot) may ride at any front without spears
         from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general") or rh
         for uid, u in sorted(cand.items()):

@@ -475,7 +475,7 @@ def def_way(c, here, dst):
         dn = c.node_at(dst[0], dst[1], near_m=RT_DEF_NODE_M)
     if dn is None:
         return None
-    r = STR.path(c, src, dn, extra=_area_m(c))
+    r = STR.path(c, src, dn, extra=_mod("twai_dplroute").foot_extra(c, _area_m(c)))   # DPL3c: barricade break time
     if r is None:
         return None
     K = knots(c, r[1], first=here)

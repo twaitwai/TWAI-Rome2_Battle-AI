@@ -955,6 +955,7 @@ def main():
     args = ap.parse_args()
 
     state_path = os.path.join(args.dir, "twai_state.txt")
+    __import__("twai_dplroute").DIR = args.dir   # DPL3c: the deployables file lies next to twai_state.txt
     orders_path = os.path.join(args.dir, "twai_orders.txt")
     feed_path = os.path.join(args.dir, "twai_feed.json")
     log_path = os.path.join(args.dir, "twai_general_log.txt")

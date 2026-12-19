@@ -58,6 +58,7 @@ FORT1_WALL_TOL_M = 6.0      # guessed: a unit this close to the palisade square 
 FORT1_ZONE_TOL_M = 10.0     # as VIL1_ZONE_TOL_M
 FORT1_ZONE_MIN = 0.9        # guessed: share of each side in its deployment zone of the encampment tile
 FORT1_IN_MIN = 0.5          # guessed: share of the defenders inside the palisade (the rest may stand in front)
+FORT1C_ON = True            # FORT1c fix 19.12.: we attack and his only seen unit stands inside: a fort battle
 FORT1_DECIDE_S = 5          # guessed: game seconds after the battle start, then a missing layout means no fort
 FORT1_SPREAD_M = 20.0       # placeholder before the deployment (as VIL1_SPREAD_M)
 FORT1_GAP_K = 1.5           # guessed: a jump over this many piece spacings along a wall line is an opening
@@ -321,7 +322,11 @@ def judge(m, own, his):
                                                     + tuple(100 * x for x in h)))
     if len(own) >= 2 and o[0] >= FORT1_IN_MIN and o[1] >= FORT1_ZONE_MIN and (not his or h[2] >= FORT1_ZONE_MIN):
         return "defender", txt
-    if len(his) >= 2 and h[0] >= FORT1_IN_MIN and h[1] >= FORT1_ZONE_MIN and o[2] >= FORT1_ZONE_MIN:
+    # FORT1c fix 19.12. (owner game test 20261219_125341, Ariminium, his army in the fortify stance): at the decision only one
+    # of his units was seen (the others hidden inside the palisade), so the fort was missed. With the whole own army in
+    # the attacker zone and none of it inside, one seen defender inside is enough (FORT1C_ON).
+    need = 1 if FORT1C_ON and len(own) >= 2 and o[0] == 0.0 else 2
+    if len(his) >= need and h[0] >= FORT1_IN_MIN and h[1] >= FORT1_ZONE_MIN and o[2] >= FORT1_ZONE_MIN:
         return "attacker", txt
     return None, txt
 

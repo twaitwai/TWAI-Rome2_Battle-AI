@@ -12,8 +12,7 @@ import struct
 import subprocess
 import sys
 import time
-import twai_formmem as FMM   # FORM1: "form" per unit once the formation offset is known
-import twai_moralemem as MM   # MOR1: "morale" per unit once the offset is known, probe file (config mor1_probe)
+import twai_formmem as FMM, twai_moralemem as MM, twai_dplmem as DPL   # FORM1 form, MOR1 morale, DPL3b deployables (own thread)
 import twai_paths
 
 DLL, DLL_TS = "empire.retail.dll", 0x69CE2041
@@ -389,6 +388,7 @@ def main(argv=None):
 
     core = FatMem(src, time.time, mtime, log, interval)
     MM.attach(core, game, log)                   # MOR1: probe on (config.json mor1_probe) -> core.probe, 1 s
+    DPL.attach(core, game, log)                  # DPL3b: reader thread, writes twai_deployables_mem.json
     core.check_dll()                            # only for the start line; the loop repeats it and reports
     date = "unknown" if core.dll_ts is None else "0x%08x" % core.dll_ts
     log("start: pid %d, dll date %s, interval %d s" % (pid, date, interval))

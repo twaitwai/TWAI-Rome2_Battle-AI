@@ -180,13 +180,12 @@ if ($p) {
     $terArgs = $pyPre + @("`"$code\twai_terrain.py`"", "watch", "--dir", "`"$xd`"")
     if ($level -eq "easy") { $terArgs += "--no-claude" }
     $ter = Start-Process $py -ArgumentList $terArgs -WindowStyle Minimized -PassThru
-    # FM1b: fatigue reader from game memory, elevated (UAC prompt). It ends by itself when Rome 2 ends. only with the game folder (XDIR1).
-    if ($xd -eq $game) {
-        try {
-            Start-Process $py -Verb RunAs -WindowStyle Minimized -ErrorAction Stop -ArgumentList ($pyPre + @("`"$code\twai_fatmem.py`"", "--dir", "`"$game`""))
-        } catch {
-            Write-Host "Fatigue reader not started (no admin). TWAI uses the fatigue calculation." -ForegroundColor Yellow
-        }
+    # FM1b, DPL3b: memory reader (fatigue, deployables), elevated (UAC prompt). It ends by itself when Rome 2 ends. Started with the
+    # exchange folder (XDIR1 setup too): its battle detection and its files live there; TWAI reads the fatigue file only from the game folder.
+    try {
+        Start-Process $py -Verb RunAs -WindowStyle Minimized -ErrorAction Stop -ArgumentList ($pyPre + @("`"$code\twai_fatmem.py`"", "--dir", "`"$xd`""))
+    } catch {
+        Write-Host "Memory reader not started (no admin). TWAI uses the fatigue calculation." -ForegroundColor Yellow
     }
     if ($mitAnzeige -eq "y" -or $mitAnzeige -eq "j") {
         $ovl = Start-Process $pyw -ArgumentList ($pyPre + @("`"$code\twai_overlay.py`"", "--dir", "`"$xd`"")) -PassThru

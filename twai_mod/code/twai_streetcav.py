@@ -216,6 +216,7 @@ def plan_route(tac, st, u, t, pinner=None):
                 beh.append(why)
                 continue
         L = dist(pos(u), K[0]) + sum(dist(K[i], K[i + 1]) for i in range(len(K) - 1)) + dist(a, tp)
+        L += CR.DPC.way_m(c, es, spd)   # DPL3c: barricade break time as metres of ride (before the length limits)
         if L - direct > SC_MAX_EXTRA_M or L / max(1.0, spd) > SC_MAX_RIDE_S:
             why = "too long (%.0f m, %.0f s)" % (L, L / max(1.0, spd))
             continue

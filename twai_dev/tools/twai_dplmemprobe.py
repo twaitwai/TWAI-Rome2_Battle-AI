@@ -8,20 +8,34 @@ memory for the placed deployable objects. It never writes into the game process:
 
 Run (opt-in, by hand, from an ADMIN console while a battle is loaded; the TWAI starter does not start it):
   python twai_dev\\tools\\twai_dplmemprobe.py run --placed barricade=2,stakes=1 [--before] [--out DIR|newest]
-Flow: [--before: scan "empty", then wait for Enter after placing] -> scan "deploy" -> wait for phase=battle in
-twai_state.txt -> scan "battle" -> re-read the best candidates every --interval s for --watch-s s -> report.
+Flow: [--before: scan "empty", then wait for Enter after placing] -> scan "deploy" (only while the phase is still
+deploy; after the battle start it is labelled "deploy_late") -> wait for phase=battle in twai_state.txt -> scan
+"battle" -> re-read the best candidates every --interval s for --watch-s s -> report.
+
+Vtable range and pointer size (19.12.): the game DLL from the module list (all modules, flag 0x03), else its PE
+header at the classic base 0x10000000 when the DLL is not in the module list, else the main module. --ptr 0 (auto)
+takes pointer size 4 when the game image lies below 4 GB, else 8.
 
 Search angles (each scan is one bounded pass over the private writable memory plus two pointer passes):
-  1. key strings "deployable_<kind>" (ASCII and UTF-16LE) -> pointers to them (R1, definition records)
-     -> pointers to those records (R2, instances). The R2 count per kind should match what the owner placed.
+  1. kind chain first: base key strings "deployable_<kind>" of twai_deployables.json (ASCII and UTF-16LE; model,
+     piece and animation names are only counted) -> pointers to them (R1, definition records) -> pointers to those
+     records (R2, instances), counted per record offset and kind; new since the "empty" scan is the strongest sign.
+     The window around every chosen instance is read: position floats near a unit, vtable, hit points.
   2. float positions (x, height, z) or (x, z) within --radius m of a unit in twai_state.txt. Memory x, z equal
      the state x, z (FM1c locked transform "x,z" with 33/33 units, session 20261209). Soldier objects (FM1a vtable)
-     are filtered out. Hits are grouped by the nearest preceding vtable (pointer into empire.retail.dll) and its offset.
+     are filtered out. Hits are grouped by the nearest preceding vtable (pointer into the game image) and its offset;
+     hits without a vtable are only counted when a vtable range is known.
   3. per candidate object window: kind pointer, hit points of the kind (twai_deployables.json), army pointer of the
      player's or the AI's soldiers (owner), pointer lists that hold the objects (count).
   4. watch: which fields change (health falls, an object is freed) and whether the positions stay static.
 Everything the report says about a field is a GUESS with a confidence; the raw candidates are always dumped.
 Output files: dpl3a_report.txt, dpl3a_report.json, dpl3a_candidates.jsonl, dpl3a_watch.jsonl.
+
+Run 3 mode "items" (19.12.): uses the item class found in run 2 (three vtable words, see ITEM_VT). One pass finds the
+items and the soldier objects (army map), one pass finds every pointer to the items (container search), then the
+items are re-read every --interval s for --watch-s s with clock time, phase and the nearest unit of each change:
+  python twai_dev\\tools\\twai_dplmemprobe.py items --placed barricade=2,stakes=1 --interval 1
+Output: dpl3a_items.txt, dpl3a_items.json, dpl3a_items_watch.jsonl.
 """
 import argparse
 import json
@@ -51,7 +65,14 @@ Y_MAX = 5000.0                      # |height| limit for an (x, height, z) tripl
 STR_BACK = (0, 4, 8, 12, 16)        # a pointer may point to the string or to a small header before it (guess)
 DEF_BACK = 0x100                    # an instance points to the start of its definition record, at most this before
 JOIN_B = 0x300                      # a position hit this close to an instance pointer belongs to the same object
-MAX_STR, MAX_R1, MAX_R2, MAX_HITS = 4000, 6000, 30000, 400000   # MAX_HITS: stored hits without a vtable
+MAX_STR, MAX_R1, MAX_R2, MAX_HITS = 60000, 100000, 200000, 400000   # MAX_HITS: hits without a vtable;
+#                                    MAX_R2 binds only without R2_BUCKET buckets
+R2_BUCKET = 128                     # stored instances per (record offset, kind); the count goes on
+MIN_FLOAT = 1e-3                    # |x|, |z| below this: an int or pointer read as float, not a position
+MIN_UNIT_DIST = 0.5                 # closer to a unit centre than this: a copy of the unit position, not an object
+CHAIN_DELTAS, CHAIN_MAX_N, CHAIN_INST = 6, 5000, 300   # instance windows read per scan: best record offsets only
+CLASSIC_BASE = 0x10000000           # the game DLL's own image base; probed when it is not in the module list
+NOT_BASE = ("_piece", "_anim", "_tech", "_destruct", "_gate", "enabled", "_marker", "_card", "_icon", "_template")
 GROUP_KEEP = 121                    # stored hits per vtable group (the count goes on); bigger groups are noise
 GROUP_STORE = 400000                # stored hits with a vtable, over all groups
 MAX_SOLDIERS = 6000
@@ -63,7 +84,7 @@ WIN_BEFORE, WIN_AFTER = 0x200, 0x400   # candidate window around the position fi
 SCAN_BUDGET_S, WATCH_S, INTERVAL_S, WAIT_BATTLE_S = 240.0, 600.0, 2.0, 900.0
 MAX_CHANGES = 64                    # changed words logged per object and cycle
 WATCH_MAX_MB = 50
-DLL_SIZE_GUESS = 0x2000000          # empire.retail.dll is 28.7 MB; used only if the PE header cannot be read
+DLL_SIZE_GUESS = 0x2000000          # the game DLL is 28.7 MB; used only if the PE header cannot be read
 TRANSFORMS = {"x,z": lambda x, z: (x, z), "x,-z": lambda x, z: (x, -z), "-x,z": lambda x, z: (-x, z),
               "-x,-z": lambda x, z: (-x, -z), "z,x": lambda x, z: (z, x), "z,-x": lambda x, z: (z, -x),
               "-z,x": lambda x, z: (-z, x), "-z,-x": lambda x, z: (-z, -x)}   # memory (x, z) -> state (x, z)
@@ -196,6 +217,116 @@ def dll_info(src):
     return None
 
 
+def _enum_all_modules(src):
+    """Every module of the process (EnumProcessModulesEx flag 0x03 = all) through the reader's own handle, with size
+    and PE date. Read-only: the same query and read access the reader already holds. None when not available."""
+    import ctypes
+    ps = ctypes.WinDLL("psapi", use_last_error=True)
+    ps.EnumProcessModulesEx.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_ulong,
+                                        ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong]
+    ps.GetModuleBaseNameW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_ulong]
+    ps.GetModuleInformation.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(FMEM.MODINFO), ctypes.c_ulong]
+    arr, need = (ctypes.c_void_p * 4096)(), ctypes.c_ulong(0)
+    if not ps.EnumProcessModulesEx(src.h, arr, ctypes.sizeof(arr), ctypes.byref(need), 0x03):
+        return None
+    out = []
+    for hmod in arr[:min(need.value // ctypes.sizeof(ctypes.c_void_p), len(arr))]:
+        if not hmod:
+            continue
+        name, mi = ctypes.create_unicode_buffer(260), FMEM.MODINFO()
+        ps.GetModuleBaseNameW(src.h, ctypes.c_void_p(hmod), name, 260)
+        if ps.GetModuleInformation(src.h, ctypes.c_void_p(hmod), ctypes.byref(mi), ctypes.sizeof(mi)):
+            base = int(mi.lpBaseOfDll or 0)
+            out.append({"name": name.value, "base": base, "size": int(mi.SizeOfImage), "ts": FMEM.parse_pe(src, base)})
+    return out
+
+
+def list_modules(src):
+    """All modules (name, base, size, ts), main module first: own query with flag 0x03 when the reader has a process
+    handle, else the reader's modules(). twai_fatmem itself is not changed."""
+    mods = None
+    if getattr(src, "h", None) and os.name == "nt":
+        try:
+            mods = _enum_all_modules(src)
+        except Exception:  # noqa
+            mods = None
+    if not mods:
+        try:
+            mods = src.modules() or []
+        except Exception:  # noqa
+            mods = []
+    return mods
+
+
+def pe_export_name(src, base):
+    """DLL name from the export directory of a PE image in memory, or None."""
+    head = src.read(base, FMEM.PAGE)
+    if not head or len(head) < 0x200 or head[:2] != b"MZ":
+        return None
+    pe = u32(head, 0x3C)
+    if pe + 24 + 0x78 > len(head) or head[pe:pe + 4] != b"PE\0\0":
+        return None
+    magic = struct.unpack_from("<H", head, pe + 24)[0]
+    dd = pe + 24 + (112 if magic == 0x20B else 96)
+    rva = u32(head, dd) if dd + 4 <= len(head) else 0
+    d = src.read(base + rva, 40) if rva else None
+    if not d:
+        return None
+    s = src.read(base + u32(d, 12), 64) if u32(d, 12) else None
+    return s.split(b"\0")[0].decode("ascii", "replace") if s else None
+
+
+def game_image(src):
+    """Vtable range: {'base','size','ts','size_guess','source','mods'}. source 'module' (game DLL in the module list),
+    'header' (its PE header at CLASSIC_BASE, the DLL not in the module list), 'vtable' (header page unreadable, but
+    the FM1a soldier vtable at CLASSIC_BASE points into the image), 'main' (main module) or None."""
+    mods = list_modules(src)
+    info = {"base": None, "size": None, "ts": None, "size_guess": False, "source": None,
+            "mods": [{"name": m.get("name"), "base": m.get("base"), "size": m.get("size")} for m in mods[:64]]}
+
+    def fill(base, size, ts, source):
+        size = size or image_size(src, base)
+        info.update({"base": int(base), "size": size or DLL_SIZE_GUESS, "ts": ts, "size_guess": not size,
+                     "source": source})
+        return info
+    for m in mods:
+        if str(m.get("name", "")).lower() == FMEM.DLL:
+            return fill(m["base"], m.get("size"), m.get("ts") or FMEM.parse_pe(src, int(m["base"])), "module")
+    ts = FMEM.parse_pe(src, CLASSIC_BASE)
+    if ts is not None:
+        name = pe_export_name(src, CLASSIC_BASE)
+        if not name or name.lower() == FMEM.DLL:
+            return fill(CLASSIC_BASE, None, ts, "header")
+    d = src.read(CLASSIC_BASE + FMEM.SOLDIER_VT, 4)       # header page unreadable: the FM1a soldier vtable's first
+    if d and CLASSIC_BASE <= u32(d, 0) < CLASSIC_BASE + DLL_SIZE_GUESS:   # entry points into the image itself
+        info.update({"base": CLASSIC_BASE, "size": DLL_SIZE_GUESS, "ts": None, "size_guess": True, "source": "vtable"})
+        return info
+    if mods and mods[0].get("base"):
+        m = mods[0]
+        return fill(m["base"], m.get("size"), m.get("ts"), "main")
+    return info
+
+
+def resolve_ptr(wsize, img):
+    """Pointer size of the game objects: an explicit 4 or 8 wins; auto (0) takes 4 when the game image lies below
+    4 GB (or nothing is known), 8 when only a main module above 4 GB is known."""
+    if wsize in (4, 8):
+        return wsize
+    src = (img or {}).get("source")
+    if src in ("module", "header", "vtable") and img["base"] + img["size"] <= 1 << 32:
+        return 4
+    if src == "main" and img["base"] >= 1 << 32:
+        return 8
+    return 4
+
+
+def is_base_key(key, kinds):
+    """A definition key of a deployable kind (the json keys), not a model, piece or animation name."""
+    if kinds:
+        return key in kinds
+    return not any(p in key for p in NOT_BASE) and not key[-1:].isdigit()
+
+
 def chunks(src, regions, clock, deadline, stats):
     """(data_start, data, own_lo, own_hi) per chunk; data overlaps the neighbours by BACK and AHEAD bytes.
     Stops at the deadline (stats['truncated'] = 'time')."""
@@ -269,7 +400,7 @@ def _floats(np, f, start, own_lo, own_hi, anchors, gap):
     with np.errstate(invalid="ignore", over="ignore"):
         tx, tz = anchors.tf(x, z)
         x0, x1, z0, z1 = anchors.box
-        m = (tx >= x0) & (tx <= x1) & (tz >= z0) & (tz <= z1) & (x != 0) & (z != 0)
+        m = (tx >= x0) & (tx <= x1) & (tz >= z0) & (tz <= z1) & (np.abs(x) > MIN_FLOAT) & (np.abs(z) > MIN_FLOAT)
         if gap == 2:
             y = f[1:-1]
             m &= np.isfinite(y) & (np.abs(y) < Y_MAX)
@@ -293,22 +424,38 @@ def unkey(k):
     return (k >> 11) - 1, ((k >> 1) & 1023) - 1, "xz" if k & 1 else "xyz"
 
 
-def pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats):
-    """Strings, soldier objects and position hits with their nearest preceding dll pointer (vtable guess).
-    Vectorised; every hit is counted per group, but a group stores at most GROUP_KEEP hits and the hits without a
-    vtable at most MAX_HITS (stats truncated 'hits')."""
+def _cap(stats, what, n=1, flag=True):
+    """Count what a cap dropped (stats['caps']) and keep the first reason in stats['truncated'] (flag)."""
+    caps = stats.setdefault("caps", {})
+    caps[what] = caps.get(what, 0) + n
+    if flag:
+        stats["truncated"] = stats.get("truncated") or what
+
+
+def pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats, kinds=None, key_counts=None):
+    """Strings, soldier objects and position hits with their nearest preceding image pointer (vtable guess).
+    Vectorised; every hit is counted per group, but a group stores at most GROUP_KEEP hits. Hits without a vtable are
+    stored (at most MAX_HITS) only when no vtable range is known. Only base kind keys are stored; every key is
+    counted in key_counts."""
     np = _np()
     dt = "<u4" if wsize == 4 else "<u8"
     strings, soldiers, hits, counts, novt = [], [], [], {}, [0]
+    key_counts = {} if key_counts is None else key_counts
     for start, data, own_lo, own_hi in chunks(src, regions, clock, deadline, stats):
         for pat, enc in PATTERNS:
             i = data.find(pat)
-            while i >= 0 and len(strings) < MAX_STR:
+            while i >= 0:
                 a = start + i
                 if own_lo <= a < own_hi:
                     key = read_key(data, i, enc)
                     if key:
-                        strings.append({"addr": a, "enc": enc, "key": key})
+                        kk = key + "/" + enc
+                        key_counts[kk] = key_counts.get(kk, 0) + 1
+                        if is_base_key(key, kinds):
+                            if len(strings) < MAX_STR:
+                                strings.append({"addr": a, "enc": enc, "key": key})
+                            else:
+                                _cap(stats, "strings")
                 i = data.find(pat, i + 1)
         w = np.frombuffer(data, dt, len(data) // wsize)
         so_off = (np.nonzero(w == svt)[0].astype(np.int64) * wsize if svt is not None
@@ -327,7 +474,9 @@ def pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats):
         j = np.searchsorted(so_off, off, side="right") - 1
         sold = (j >= 0) & (off - so_off[np.maximum(j, 0)] < FMEM.OBJ_SIZE) if len(so_off) else np.zeros(len(off), bool)
         stats["soldier_hits"] = stats.get("soldier_hits", 0) + int(sold.sum())
-        keep = ~sold
+        centre = ~sold & (dist < MIN_UNIT_DIST)      # copies of a unit position (unit and UI data), not objects
+        stats["pos_centre"] = stats.get("pos_centre", 0) + int(centre.sum())
+        keep = ~sold & ~centre
         off, hx, hz, hy, ui, dist, lay = off[keep], hx[keep], hz[keep], hy[keep], ui[keep], dist[keep], lay[keep]
         vt = np.full(len(off), -1, dtype=np.int64)
         vo = np.full(len(off), -1, dtype=np.int64)
@@ -352,17 +501,18 @@ def pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats):
         rank = np.empty(len(inv), dtype=np.int64)
         rank[order] = np.arange(len(inv)) - np.searchsorted(si, si, side="left")
         pos = prev[inv] + rank
-        store = np.where(vt >= 0, pos < GROUP_KEEP, True)
+        store = np.where(vt >= 0, pos < GROUP_KEEP, not dll)
+        stats["pos_novt"] = stats.get("pos_novt", 0) + int((vt < 0).sum())
         for k, c in zip(uk.tolist(), cnt.tolist()):
             counts[k] = counts.get(k, 0) + c
         for i in np.nonzero(store)[0]:
             if vt[i] < 0:
                 if novt[0] >= MAX_HITS:
-                    stats["truncated"] = stats.get("truncated") or "hits"
+                    _cap(stats, "hits")
                     continue
                 novt[0] += 1
             if len(hits) >= MAX_HITS + GROUP_STORE:
-                stats["truncated"] = stats.get("truncated") or "hits"
+                _cap(stats, "hits", int(len(store) - i))
                 break
             h = {"addr": int(start + off[i]), "layout": "xz" if lay[i] else "xyz", "x": float(hx[i]),
                  "z": float(hz[i]), "y": None if lay[i] else float(hy[i]), "unit": int(ui[i]),
@@ -373,14 +523,18 @@ def pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats):
     return strings, sorted(set(soldiers)), hits, {unkey(k): c for k, c in counts.items()}
 
 
-def pass_values(src, regions, clock, deadline, targets, wsize, stats, cap, lo_back=0):
+def pass_values(src, regions, clock, deadline, targets, wsize, stats, cap, lo_back=0, groups=None, bucket_counts=None):
     """Addresses of words equal to a target (lo_back 0) or at most lo_back below a target (record starts).
-    Returns [(addr, value, target)]."""
+    Returns [(addr, value, target)]. groups ({target: group id}) with bucket_counts (dict): every hit is counted per
+    (target - value, group) bucket, but a bucket stores at most R2_BUCKET hits, so a flood of chance matches at one
+    offset never pushes the real instances out."""
     np = _np()
     if not targets:
         return []
     dt = "<u4" if wsize == 4 else "<u8"
     t = np.array(sorted(set(targets)), dtype=np.uint64)
+    tg = np.array([(groups or {}).get(int(x), 0) for x in t], dtype=np.int64)
+    ng = int(tg.max()) + 1 if len(tg) else 1
     tmin, tmax = int(t[0]) - lo_back, int(t[-1])
     out = []
     for start, data, own_lo, own_hi in chunks(src, regions, clock, deadline, stats):
@@ -392,14 +546,29 @@ def pass_values(src, regions, clock, deadline, targets, wsize, stats, cap, lo_ba
         j = np.searchsorted(t, wv, side="left")
         jc = np.minimum(j, len(t) - 1)
         diff = t[jc].astype(np.int64) - wv.astype(np.int64)
-        ok = (j < len(t)) & (diff >= 0) & (diff <= lo_back)
-        for k in np.nonzero(ok)[0]:
-            a = start + int(cand[k]) * wsize
-            if own_lo <= a < own_hi:
-                out.append((a, int(wv[k]), int(t[jc[k]])))
-                if len(out) >= cap:
-                    stats["truncated"] = stats.get("truncated") or "pointers"
-                    return out
+        addr = start + cand.astype(np.int64) * wsize
+        ok = (j < len(t)) & (diff >= 0) & (diff <= lo_back) & (addr >= own_lo) & (addr < own_hi)
+        idx = np.nonzero(ok)[0]
+        if bucket_counts is not None and len(idx):
+            bk = diff[idx] * ng + tg[jc[idx]]
+            uk, inv, cnt = np.unique(bk, return_inverse=True, return_counts=True)
+            inv = inv.reshape(-1)
+            prev = np.array([bucket_counts.get(int(k), 0) for k in uk], dtype=np.int64)
+            order = np.argsort(inv, kind="stable")
+            si = inv[order]
+            rank = np.empty(len(inv), dtype=np.int64)
+            rank[order] = np.arange(len(inv)) - np.searchsorted(si, si, side="left")
+            keep = prev[inv] + rank < R2_BUCKET
+            for k, c in zip(uk.tolist(), cnt.tolist()):
+                bucket_counts[k] = bucket_counts.get(k, 0) + c
+            if not keep.all():
+                _cap(stats, "r2_bucket", int((~keep).sum()), False)
+            idx = idx[keep]
+        for k in idx:
+            out.append((int(addr[k]), int(wv[k]), int(t[jc[k]])))
+            if len(out) >= cap and bucket_counts is None:      # buckets already bound the stored matches
+                _cap(stats, "pointers")
+                return out
     return out
 
 
@@ -434,17 +603,22 @@ def _inside(sorted_starts, addr, size):
     return j >= 0 and addr - sorted_starts[j] < size
 
 
-def scan(src, label, anchors, kinds, clock, budget=SCAN_BUDGET_S, wsize=4, log=print):
+def scan(src, label, anchors, kinds, clock, budget=SCAN_BUDGET_S, wsize=4, log=print, img=None):
     """One bounded scan. Returns a dict with every raw candidate list and the stats."""
     t0 = clock()
     deadline = t0 + budget
-    stats = {"label": label, "chunks": 0, "unread": 0, "truncated": None}
+    stats = {"label": label, "chunks": 0, "unread": 0, "truncated": None, "ptr": wsize}
     regions = list(src.regions())
     stats["regions"], stats["mb"] = len(regions), round(sum(s for _, s in regions) / 1048576.0, 1)
-    dll = dll_info(src)
-    svt = dll["base"] + FMEM.SOLDIER_VT if dll and dll.get("ts") == FMEM.DLL_TS else None
+    img = img or game_image(src)
+    dll = img if img.get("source") else None
+    stats["vt_range"] = img.get("source")
+    svt = dll["base"] + FMEM.SOLDIER_VT if (dll and wsize == 4 and (dll["source"] == "vtable" or (
+        dll["source"] in ("module", "header") and dll.get("ts") == FMEM.DLL_TS))) else None
     stats["soldier_filter"] = svt is not None
-    strings, soldiers, hits, counts = pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats)
+    key_counts = {}
+    strings, soldiers, hits, counts = pass_main(src, regions, clock, deadline, anchors, dll, svt, wsize, stats,
+                                                kinds, key_counts)
     n_raw = sum(counts.values()) + stats.get("soldier_hits", 0)
     if soldiers:     # objects that started in the previous chunk beyond the overlap
         hits = [h for h in hits if not _inside(soldiers, h["addr"], FMEM.OBJ_SIZE)]
@@ -459,33 +633,54 @@ def scan(src, label, anchors, kinds, clock, budget=SCAN_BUDGET_S, wsize=4, log=p
     r1 = pass_values(src, regions, clock, deadline, list(tmap), wsize, stats, MAX_R1)
     r1 = [{"addr": a, "kind": tmap[t][0], "str_back": tmap[t][1]} for a, _, t in r1]
     r1map = {r["addr"]: r for r in r1}
-    r2 = pass_values(src, regions, clock, deadline, list(r1map), wsize, stats, MAX_R2, lo_back=DEF_BACK)
+    knames = sorted({r["kind"] for r in r1})
+    kid = {k: i for i, k in enumerate(knames)}
+    buckets = {}
+    r2 = pass_values(src, regions, clock, deadline, list(r1map), wsize, stats, MAX_R2, lo_back=DEF_BACK,
+                     groups={a: kid[r["kind"]] for a, r in r1map.items()}, bucket_counts=buckets)
     r2 = [{"addr": a, "def": v, "r1": t, "delta": t - v, "kind": r1map[t]["kind"]} for a, v, t in r2
           if a not in r1map]
-    stats.update({"r1": len(r1), "r2": len(r2), "seconds": round(clock() - t0, 1)})
+    ng = max(len(knames), 1)
+    r2_counts = {(k // ng, knames[k % ng]): c for k, c in buckets.items() if k % ng < len(knames)}
+    stats.update({"r1": len(r1), "r2": len(r2), "r2_all": sum(buckets.values()), "seconds": round(clock() - t0, 1)})
     armies = soldier_armies(src, soldiers, anchors)
     log("DPL3a scan %s: %s" % (label, json.dumps(stats)))
-    return {"label": label, "stats": stats, "dll": dll, "strings": strings, "r1": r1, "r2": r2, "hits": hits,
-            "counts": counts, "armies": armies, "soldiers": len(soldiers), "kinds": kinds}
+    return {"label": label, "stats": stats, "dll": dll, "img": img, "strings": strings, "r1": r1, "r2": r2,
+            "r2_counts": r2_counts, "key_counts": key_counts, "hits": hits, "counts": counts, "armies": armies,
+            "soldiers": len(soldiers), "kinds": kinds}
 
 
 # ---------------------------------------------------------------- analysis
-def def_chain(sc, placed):
-    """Instance counts per kind for each definition offset (delta); the delta whose counts fit placed best first."""
-    by = {}
+def _fit(counts, placed):
+    if not placed:
+        return 0.0
+    ratios = {counts.get(k, 0) / float(n) for k, n in placed.items()}
+    atleast = sum(1 for k, n in placed.items() if counts.get(k, 0) >= n)
+    r = ratios.pop() if len(ratios) == 1 else 0
+    return 1.0 if r >= 1 and r == int(r) else 0.5 * atleast / len(placed)
+
+
+def def_chain(sc, placed, seen_r2=None):
+    """Instance counts per kind for each definition offset (delta); the delta whose counts fit placed best first.
+    seen_r2: instance addresses of the scan before placing; then the fit uses only the NEW instances (the strongest
+    sign: what appeared when the owner placed). n counts every match, also those a bucket did not store."""
+    by, new = {}, {}
     for r in sc["r2"]:
         by.setdefault(r["delta"], {}).setdefault(r["kind"], 0)
         by[r["delta"]][r["kind"]] += 1
+        if seen_r2 is not None and r["addr"] not in seen_r2:
+            new.setdefault(r["delta"], {}).setdefault(r["kind"], 0)
+            new[r["delta"]][r["kind"]] += 1
+    full = {}
+    for (d, k), c in (sc.get("r2_counts") or {}).items():
+        full[d] = full.get(d, 0) + c
     rows = []
     for delta, counts in by.items():
-        fit = 0.0
-        if placed:
-            ratios = {counts.get(k, 0) / float(n) for k, n in placed.items()}
-            atleast = sum(1 for k, n in placed.items() if counts.get(k, 0) >= n)
-            r = ratios.pop() if len(ratios) == 1 else 0
-            fit = 1.0 if r >= 1 and r == int(r) else 0.5 * atleast / len(placed)
-        rows.append({"delta": delta, "counts": counts, "fit": round(fit, 2), "n": sum(counts.values())})
-    rows.sort(key=lambda r: (-r["fit"], r["n"]))
+        nw = new.get(delta, {}) if seen_r2 is not None else None
+        fit = _fit(nw if nw is not None else counts, placed)
+        rows.append({"delta": delta, "counts": counts, "new": nw, "fit": round(fit, 2),
+                     "n": max(full.get(delta, 0), sum(counts.values()))})
+    rows.sort(key=lambda r: (-r["fit"], -sum((r["new"] or {}).values()), r["n"]))
     return rows
 
 
@@ -513,6 +708,65 @@ def join_hits(sc):
             "members": v["members"][:TOP_MEMBERS]} for k, v in groups.items()]
     out.sort(key=lambda g: -g["n"])
     return out, joined
+
+
+def chain_groups(src, sc, anchors, seen_r2=None):
+    """Kind chain first: read the window around the instances of the best record offsets (new ones first), take the
+    position floats near a unit closest to the instance pointer, the vtable before them, and group by (record offset,
+    position offset, layout). Returns (groups, dump rows of every instance window read)."""
+    np = _np()
+    deltas = [r["delta"] for r in (sc.get("chain") or []) if r["n"] <= CHAIN_MAX_N][:CHAIN_DELTAS]
+    rank = {d: i for i, d in enumerate(deltas)}
+    insts = [r for r in sc["r2"] if r["delta"] in rank]
+    for r in insts:
+        r["new"] = seen_r2 is not None and r["addr"] not in seen_r2
+    insts.sort(key=lambda r: (not r["new"], rank[r["delta"]], r["addr"]))
+    img = sc.get("dll") or {}
+    vlo, vhi = (img["base"], img["base"] + img["size"]) if img.get("base") else (None, None)
+    wsize = sc["stats"].get("ptr", 4)
+    groups, dump = {}, []
+    for r in insts[:CHAIN_INST]:
+        base = r["addr"] - WIN_BEFORE
+        data = src.read(base, WIN_BEFORE + WIN_AFTER)
+        row = {"inst": r["addr"], "kind": r["kind"], "delta": r["delta"], "new": r["new"], "base": base,
+               "data": data, "pos": None}
+        dump.append(row)
+        if not data or anchors is None or not anchors.units:
+            continue
+        f = np.frombuffer(data, "<f4", len(data) // 4)
+        t = _floats(np, f, base, base, base + len(data), anchors, 2)
+        p = _floats(np, f, base, base, base + len(data), anchors, 1)
+        pk = ~(np.isin(p[0], t[0]) | np.isin(p[0] - 4, t[0]))
+        off, hx, hz, hy, ui, dist = (np.concatenate([a, b[pk]]) for a, b in zip(t, p))
+        lay = np.concatenate([np.zeros(len(t[0]), dtype=np.int64), np.ones(int(pk.sum()), dtype=np.int64)])
+        far = dist >= MIN_UNIT_DIST
+        off, hx, hz, hy, ui, dist, lay = off[far], hx[far], hz[far], hy[far], ui[far], dist[far], lay[far]
+        if not len(off):
+            continue
+        i = int(np.argmin(np.abs(off - WIN_BEFORE)))
+        o = int(off[i])
+        h = {"addr": base + o, "layout": "xz" if lay[i] else "xyz", "x": float(hx[i]), "z": float(hz[i]),
+             "y": None if lay[i] else float(hy[i]), "unit": int(ui[i]), "dist": float(dist[i]), "inst": r["addr"],
+             "kind": r["kind"], "new": r["new"]}
+        if vlo is not None:
+            for vo in range((o - 1) // wsize * wsize, max(-1, o - VT_BACK - 1), -wsize):
+                v = u32(data, vo) if wsize == 4 else struct.unpack_from("<Q", data, vo)[0]
+                if vlo <= v < vhi:
+                    h["vt"], h["vt_off"] = v - vlo, o - vo
+                    break
+        rel = h["addr"] - r["addr"]
+        row["pos"] = [rel, round(h["x"], 1), round(h["z"], 1), anchors.units[h["unit"]]["id"], round(h["dist"], 1)]
+        groups.setdefault((r["delta"], rel, h["layout"]), []).append(h)
+    out = []
+    for (delta, rel, lay), ms in groups.items():
+        vts = {(h.get("vt", -1), h.get("vt_off", -1)) for h in ms}
+        vt, vo = vts.pop() if len(vts) == 1 else (-1, -1)
+        g = _group((vt, vo, lay), ms, len(ms), anchors, "chain +0x%x pos %+#x" % (delta, rel))
+        g["chain"], g["delta"] = True, delta
+        g["members"] = sorted(ms, key=lambda h: (not h["new"], h["dist"]))[:TOP_MEMBERS]
+        out.append(g)
+    out.sort(key=lambda g: (-sum(1 for m in g["members"] if m.get("new")), rank[g["delta"]], -g["n"]))
+    return out, dump
 
 
 def _group(key, ms, n, anchors, src="vt"):
@@ -554,12 +808,20 @@ def placed_fit(pc, placed_total):
     return 0.5 if any(abs(pc - k * placed_total) <= 1 for k in range(1, 5)) else 0.0
 
 
+def _is_new(m, seen):
+    """A member that was not there before placing: chain members by their instance, others by the hit address."""
+    if "new" in m:
+        return bool(m["new"])
+    return seen is not None and m["addr"] not in seen
+
+
 def pre_rank(groups, placed_total, joined, seen=None):
     def key(g):
         size_ok = 1 <= g["n"] <= MAX_GROUP
-        new = seen is not None and any(m["addr"] not in seen for m in g["members"])
+        new = any(_is_new(m, seen) for m in g["members"])
         j = sum(1 for m in g["members"] if m["addr"] in joined)
-        return (not size_ok, not j, not new, -placed_fit(player_count(g), placed_total), g["vt"] < 0, g["n"])
+        return (not size_ok, not g.get("chain"), not j, not new, -placed_fit(player_count(g), placed_total),
+                g["vt"] < 0, g["n"])
     return sorted(groups, key=key)
 
 
@@ -614,16 +876,20 @@ def conf(share, strong=0.8, mid=0.5):
     return "high" if share >= strong else "medium" if share >= mid else "low" if share > 0 else "none"
 
 
-def analyze_groups(src, sc, anchors, placed, joined, wsize=4, seen=None):
+def analyze_groups(src, sc, anchors, placed, joined, wsize=4, seen=None, extra=()):
     """Rank the position groups, read the windows of the best ones and guess the fields.
-    seen: hit addresses of the scan before placing (--before), new members rank and score higher."""
+    seen: hit addresses of the scan before placing (--before), new members rank and score higher.
+    extra: kind chain groups (rank first); a float group with exactly the same members as one of them is dropped."""
     kind_ptrs = {}
     for r in sc["r2"]:
         kind_ptrs[r["def"]] = r["kind"]
     for s in sc["strings"]:
         kind_ptrs.setdefault(s["addr"], s["key"])
     placed_total = sum(placed.values())
-    allg = group_hits(sc, anchors, sc.get("joins", ()))
+    extra = list(extra)
+    taken = [{m["addr"] for m in g["members"]} for g in extra]
+    allg = extra + [g for g in group_hits(sc, anchors, sc.get("joins", ()))
+                    if not any({m["addr"] for m in g["members"]} <= t for t in taken)]
     sc["group_rows"] = [{"vt_rva": g["vt"], "vt_off": g["vt_off"], "layout": g["layout"], "n": g["n"],
                          "player_n": player_count(g), "ai_n": g["sides"].get(AI_SIDE, 0), "src": g["src"],
                          "first": [[m["addr"], round(m["x"], 1), round(m["z"], 1)] for m in g["members"][:5]]}
@@ -637,7 +903,8 @@ def analyze_groups(src, sc, anchors, placed, joined, wsize=4, seen=None):
             a = analyze_window(data, sc, kind_ptrs, wsize)
             wins.append({"pos": h["addr"], "base": base, "data": data, "a": a, "side": anchors.side(h["unit"]),
                          "unit": anchors.units[h["unit"]]["id"], "dist": round(h["dist"], 1),
-                         "x": round(h["x"], 1), "z": round(h["z"], 1)})
+                         "x": round(h["x"], 1), "z": round(h["z"], 1), "new": _is_new(h, seen),
+                         "inst": h.get("inst"), "kind_key": h.get("kind")})
         n = len(wins)
         kind = _share_field([w["a"]["kind"] for w in wins], n)
         hp = _share_field([[(x[0], x[1]) for x in w["a"]["hp"]] for w in wins], n)
@@ -650,12 +917,14 @@ def analyze_groups(src, sc, anchors, placed, joined, wsize=4, seen=None):
         score = size_ok * (0.25 * fit + 0.2 * max(ks, js) + 0.2 * hs + 0.15 * os_ + 0.1 * (g["vt"] >= 0) + 0.1 * js)
         new = None
         if seen is not None:
-            new = sum(1 for w in wins if w["pos"] not in seen)
+            new = sum(1 for w in wins if w["new"])
             score = 0.8 * score + 0.2 * size_ok * new / float(n or 1)
+        if g.get("chain"):
+            score += 0.1 * size_ok          # reached from a definition record: the kind is known, not guessed
         out.append({"vt_rva": g["vt"], "vt_off": g["vt_off"], "layout": g["layout"], "n": g["n"], "sides": g["sides"],
                     "player_n": pc, "joined": round(js, 2), "kind": kind, "hp": hp, "army": army, "src": g["src"],
-                    "new": new, "score": round(score, 3), "wins": wins})
-    out.sort(key=lambda r: -r["score"])
+                    "chain": bool(g.get("chain")), "new": new, "score": round(score, 3), "wins": wins})
+    out.sort(key=lambda r: (not r["chain"], -r["score"]))     # kind chain groups first: fields and watch use them
     return out
 
 
@@ -764,7 +1033,9 @@ def diff_groups(old, new):
     if not old:
         return {}
     seen = old.get("hit_addrs") or {h["addr"] for h in old.get("hits", [])}
-    return {i: sum(1 for w in g["wins"] if w["pos"] not in seen) for i, g in enumerate(new)}
+    seen_r2 = old.get("r2_addrs") or set()
+    return {i: sum(1 for w in g["wins"] if (w["inst"] not in seen_r2 if w.get("inst") else w["pos"] not in seen))
+            for i, g in enumerate(new)}
 
 
 def fields_of(best, chain, lists, watched, placed):
@@ -775,6 +1046,8 @@ def fields_of(best, chain, lists, watched, placed):
                 ("position", "kind", "owner", "health", "count")}
     vt = "vtable rva 0x%x, position at +0x%x" % (best["vt_rva"], best["vt_off"]) if best["vt_rva"] >= 0 else \
         "no vtable found before the position"
+    if best.get("chain"):
+        vt = "%s (%s)" % (best["src"], vt)
     pfit = best["player_n"] == sum(placed.values()) if placed else None
     st = (watched or {}).get("static", {}).get(0)
     pc = "high" if pfit and best["score"] >= 0.6 else "medium" if best["score"] >= 0.35 else "low"
@@ -836,44 +1109,68 @@ def write_report(out_dir, res):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "dpl3a_candidates.jsonl"), "w", encoding="utf-8") as f:
         for sc in res["scans"]:
-            for kind in ("strings", "r1", "r2"):
-                for r in sc[kind][:2000]:
+            f.write(json.dumps({"scan": sc["label"], "type": "keys", "counts": sc.get("key_counts", {})}) + "\n")
+            top = {r["delta"]: i for i, r in enumerate(sc.get("chain", [])[:20])}
+            r2 = sorted(sc["r2"], key=lambda r: (top.get(r["delta"], 99), r["addr"]))
+            for kind, rows in (("strings", sc["strings"][:5000]), ("r1", sc["r1"][:20000]), ("r2", r2[:20000])):
+                for r in rows:
                     f.write(json.dumps({"scan": sc["label"], "type": kind, **r}) + "\n")
+            for r in sc.get("inst_dump", []):
+                f.write(json.dumps({"scan": sc["label"], "type": "inst", **{k: v for k, v in r.items() if k != "data"},
+                                    "hex": _hexwin(r["data"])}) + "\n")
             for gi, g in enumerate(sc.get("groups", [])):
                 for w in g["wins"]:
                     f.write(json.dumps({"scan": sc["label"], "type": "window", "group": gi, "vt_rva": g["vt_rva"],
                                         "vt_off": g["vt_off"], "pos": w["pos"], "base": w["base"], "unit": w["unit"],
                                         "side": w["side"], "x": w["x"], "z": w["z"], "dist": w["dist"],
+                                        "new": w.get("new"), "inst": w.get("inst"), "kind": w.get("kind_key"),
                                         "hex": _hexwin(w["data"])}) + "\n")
             for j in sc.get("joins", [])[:50]:
                 f.write(json.dumps({"scan": sc["label"], "type": "join", **j}) + "\n")
             for r in sc.get("group_rows", []):
                 f.write(json.dumps({"scan": sc["label"], "type": "group", **r}) + "\n")
-    summ = {"ver": 1, "dll": res.get("dll"), "state": res.get("state"), "placed": res.get("placed"),
+    summ = {"ver": 2, "dll": res.get("dll"), "ptr": res.get("ptr"), "state": res.get("state"), "placed": res.get("placed"),
             "fields": res.get("fields"), "watch": res.get("watch"), "notes": res.get("notes", []), "scans": []}
     for sc in res["scans"]:
         summ["scans"].append({"label": sc["label"], "stats": sc["stats"], "chain": sc.get("chain", [])[:10],
+                              "wall": sc.get("wall"), "units": sc.get("units"),
+                              "inst": [{k: v for k, v in r.items() if k != "data"} for r in sc.get("inst_dump", [])[:60]],
                               "joins": [{k: v for k, v in j.items() if k != "members"} for j in sc.get("joins", [])[:10]],
                               "lists": sc.get("lists"), "diff": sc.get("diff"),
                               "groups": [{k: v for k, v in g.items() if k != "wins"} for g in sc.get("groups", [])]})
     with open(os.path.join(out_dir, "dpl3a_report.json"), "w", encoding="utf-8") as f:
         json.dump(summ, f, indent=1, default=str)
+    img = res.get("dll") or {}
     L = ["DPL3a deployables memory probe (read-only). All fields below are GUESSES with a confidence.",
-         "dll: %s" % res.get("dll"), "state: %s" % res.get("state"), "placed by the owner: %s" % res.get("placed")]
+         "vtable range: %s" % ({k: (hex(v) if isinstance(v, int) and k in ("base", "size", "ts") else v)
+                                for k, v in img.items() if k != "mods"} or None),
+         "pointer size: %s" % res.get("ptr"), "state: %s" % res.get("state"),
+         "placed by the owner: %s" % res.get("placed")]
     for sc in res["scans"]:
         s = sc["stats"]
         L.append("")
-        L.append("scan %s: %.0f MB, %s chunks, %s s, truncated %s, strings %s, r1 %s, r2 %s, positions %s (raw %s, "
-                 "soldier objects %s, filter %s)" % (sc["label"], s.get("mb", 0), s.get("chunks"), s.get("seconds"),
-                                                     s.get("truncated"), s.get("strings"), s.get("r1"), s.get("r2"),
-                                                     s.get("pos"), s.get("pos_raw"), s.get("soldiers"),
-                                                     s.get("soldier_filter")))
+        L.append("scan %s (%s): %.0f MB, %s chunks, %s s, truncated %s, caps %s, strings %s, r1 %s, r2 %s (all %s), "
+                 "positions %s (raw %s, no vtable %s, soldier objects %s, filter %s)" % (
+                     sc["label"], "-".join(sc.get("wall") or []), s.get("mb", 0), s.get("chunks"), s.get("seconds"),
+                     s.get("truncated"), s.get("caps"), s.get("strings"), s.get("r1"), s.get("r2"), s.get("r2_all"),
+                     s.get("pos"), s.get("pos_raw"), s.get("pos_novt"), s.get("soldiers"), s.get("soldier_filter")))
         keys = {}
         for r in sc["strings"]:
             keys[r["key"] + "/" + r["enc"]] = keys.get(r["key"] + "/" + r["enc"], 0) + 1
-        L.append("  key strings: %s" % (", ".join("%s %d" % kv for kv in sorted(keys.items())) or "none"))
-        for r in sc.get("chain", [])[:3]:
-            L.append("  def chain: key at record +0x%x, instances %s, fit %.2f" % (r["delta"], r["counts"], r["fit"]))
+        L.append("  base key strings (stored): %s" % (", ".join("%s %d" % kv for kv in sorted(keys.items())) or "none"))
+        kc = sc.get("key_counts") or {}
+        L.append("  all key strings: %d kinds, %d strings (full list in dpl3a_candidates.jsonl)" % (
+            len(kc), sum(kc.values())))
+        for r in sc.get("chain", [])[:5]:
+            L.append("  def chain: key at record +0x%x, instances %s, new %s, all matches %d, fit %.2f" % (
+                r["delta"], r["counts"], r.get("new"), r["n"], r["fit"]))
+        ins = [r for r in sc.get("inst_dump", []) if r.get("pos")]
+        L.append("  instance windows read: %d, with a position near a unit: %d, new: %d" % (
+            len(sc.get("inst_dump", [])), len(ins), sum(1 for r in sc.get("inst_dump", []) if r.get("new"))))
+        for r in sorted(ins, key=lambda r: not r["new"])[:8]:
+            L.append("    inst 0x%x %s record +0x%x new %s: position %+#x x %.1f z %.1f near %s %.1f m" % (
+                r["inst"], r["kind"], r["delta"], r["new"], r["pos"][0], r["pos"][1], r["pos"][2], r["pos"][3],
+                r["pos"][4]))
         for j in sc.get("joins", [])[:3]:
             L.append("  joined: record +0x%x, position at instance pointer %+#x (%s), %d objects %s" % (
                 j["delta"], j["pos_off"], j["layout"], j["n"], j["kinds"]))
@@ -907,12 +1204,18 @@ def write_report(out_dir, res):
     return L
 
 
-def finish_scan(src, sc, anchors, placed, clock, budget, wsize, seen=None):
-    """Chain, joins and groups of a scan. Afterwards only the hit addresses are kept (memory next to the game)."""
-    sc["chain"] = def_chain(sc, placed)
+def finish_scan(src, sc, anchors, placed, clock, budget, wsize, seen=None, seen_r2=None):
+    """Chain, joins and groups of a scan. Afterwards only the hit addresses are kept (memory next to the game).
+    seen / seen_r2: hit and instance addresses of the scan before placing."""
+    sc["chain"] = def_chain(sc, placed, seen_r2)
     sc["joins"], joined = join_hits(sc)
-    sc["groups"] = analyze_groups(src, sc, anchors, placed, joined, wsize, seen) if anchors and anchors.units else []
+    cg, sc["inst_dump"] = chain_groups(src, sc, anchors, seen_r2)
+    for g in cg:
+        joined |= {m["addr"] for m in g["members"]}
+    sc["groups"] = analyze_groups(src, sc, anchors, placed, joined, wsize, seen, cg) if anchors and anchors.units \
+        else []
     sc["hit_addrs"] = {h["addr"] for h in sc["hits"]}
+    sc["r2_addrs"] = {r["addr"] for r in sc["r2"]}
     sc["hits"], sc["counts"] = [], {}
     return sc
 
@@ -920,11 +1223,25 @@ def finish_scan(src, sc, anchors, placed, clock, budget, wsize, seen=None):
 def run(src, units, placed, kinds, out_dir, clock=time.time, sleep=time.sleep, state_fn=None, before=False,
         ask=input, radius=RADIUS_M, tf="x,z", budget=SCAN_BUDGET_S, watch_s=WATCH_S, interval=INTERVAL_S,
         wait_battle_s=WAIT_BATTLE_S, wsize=4, state_info=None, log=print):
-    """The whole probe. state_fn() -> (phase, units) of the current state file, or None."""
+    """The whole probe. state_fn() -> (phase, units) of the current state file, or None.
+    wsize 0 = auto pointer size (resolve_ptr)."""
     anchors = Anchors(units, radius, tf)
+    img = game_image(src)
+    asked = wsize
+    wsize = resolve_ptr(wsize, img)
+    where = {"module": "game DLL in the module list", "header": "game DLL PE header at 0x%x (not in the module list)"
+             % CLASSIC_BASE, "vtable": "game DLL at 0x%x by its soldier vtable (header unreadable, size guessed)"
+             % CLASSIC_BASE, "main": "main module (game DLL not found)"}.get(img.get("source"), "none found")
+    log("DPL3a: vtable range %s, pointer size %d%s" % (where, wsize, " (auto)" if asked not in (4, 8) else ""))
     notes = ["memory x, z are taken as state x, z (transform %s); FM1c locked x,z in session 20261209" % tf,
              "a kind pointer may point to a small header before the key string (tried -0, -4, -8, -12, -16)",
-             "vtable = nearest pointer into empire.retail.dll at most 0x%x bytes before the position" % VT_BACK]
+             "vtable = nearest pointer into the vtable range (%s) at most 0x%x bytes before the position"
+             % (where, VT_BACK), "pointer size %d%s" % (wsize, " (auto)" if asked not in (4, 8) else " (--ptr)")]
+    if asked == 8 and img.get("source") in ("module", "header", "vtable") and img["base"] + img["size"] <= 1 << 32:
+        msg = ("the game DLL lies below 4 GB at 0x%x: its objects hold 4-byte pointers, so --ptr 8 finds only chance "
+               "matches; use --ptr 0 (auto) or 4" % img["base"])
+        log("DPL3a: WARNING " + msg)
+        notes.append(msg)
     if not units:
         notes.append("no units in the state file: the position angle was skipped")
     scans = []
@@ -939,14 +1256,35 @@ def run(src, units, placed, kinds, out_dir, clock=time.time, sleep=time.sleep, s
         if us:
             anchors = Anchors(us, radius, tf)       # fresh unit positions before every scan
         base = next((x for x in scans if x["label"] == "empty"), None)
-        scans.append(finish_scan(src, scan(src, label, anchors, kinds, clock, budget, wsize, log), anchors, placed,
-                                 clock, budget, wsize, base["hit_addrs"] if base else None))
+        t_start = time.strftime("%H:%M:%S")
+        sc = finish_scan(src, scan(src, label, anchors, kinds, clock, budget, wsize, log, img), anchors, placed,
+                         clock, budget, wsize, base["hit_addrs"] if base else None, base["r2_addrs"] if base else None)
+        sc["wall"] = [t_start, time.strftime("%H:%M:%S")]
+        sc["units"] = [[u["id"], u["side"], round(u["x"], 1), round(u["z"], 1), bool(u.get("general"))]
+                       for u in anchors.units]
+        scans.append(sc)
+    battle = False
     if before:
         do("empty")
-        ask("Place the deployables now (see the Nachtrag), then press Enter here ... ")
-    battle = phase_now()[0] == "battle"
-    if not battle:
+        ask("Place the deployables now. Then press Enter here WHILE STILL IN THE DEPLOYMENT PHASE "
+            "(do not start the battle yet) ... ")
+        if phase_now()[0] == "battle":
+            msg = ("the battle has started, the deploy scan needs the deployment phase: scanning now as 'deploy_late' "
+                   "(placed items may have moved or been hit); restart the battle for a clean run")
+            log("DPL3a: " + msg)
+            notes.append(msg)
+            do("deploy_late")
+            battle = None                           # the late scan is the battle-time scan
+        else:
+            took = scans[-1]["stats"].get("seconds")
+            log("DPL3a: deploy scan starts now (the empty scan took %s s). Do NOT start the battle until "
+                "'DPL3a scan deploy' appears." % took)
+    elif phase_now()[0] == "battle":
+        battle = True
+    if battle is False:
         do("deploy")
+        if phase_now()[0] == "battle":
+            notes.append("the battle started during the deploy scan: objects may have moved while it ran")
         t0 = clock()
         while state_fn and clock() - t0 < wait_battle_s:
             if phase_now()[0] == "battle":
@@ -968,9 +1306,13 @@ def run(src, units, placed, kinds, out_dir, clock=time.time, sleep=time.sleep, s
     w = watch(src, last["groups"], clock, sleep, watch_s, interval, os.path.join(out_dir, "dpl3a_watch.jsonl"),
               (lambda: (state_fn() or (None,))[0]) if state_fn else None, log) if last["groups"] and watch_s > 0 \
         else None
-    if last["dll"] and last["dll"].get("ts") != FMEM.DLL_TS:
-        notes.append("empire.retail.dll date differs from the FM1a build: soldier filter off, more noise")
-    res = {"scans": scans, "dll": last["dll"], "placed": placed, "watch": w, "notes": notes, "state": state_info,
+    if img.get("source") in ("module", "header") and img.get("ts") != FMEM.DLL_TS:
+        notes.append("game DLL date differs from the FM1a build: soldier filter off, more noise")
+    elif not last["stats"].get("soldier_filter"):
+        notes.append("soldier filter off (no game DLL with the FM1a date or pointer size 8): float hits without a "
+                     "vtable are only counted, the kind chain leads")
+    res = {"scans": scans, "dll": img, "ptr": wsize, "placed": placed, "watch": w, "notes": notes,
+           "state": state_info,
            "fields": fields_of(last["groups"][0] if last["groups"] else None, last["chain"], last.get("lists"), w,
                                placed)}
     write_report(out_dir, res)
@@ -978,9 +1320,234 @@ def run(src, units, placed, kinds, out_dir, clock=time.time, sleep=time.sleep, s
 
 
 # ---------------------------------------------------------------- command line
+# ---------------------------------------------------------------- run 3: the item class found in run 2
+# Run 2 (19.12.): every placed item is one object. Offsets from its start: outer vtable +0x00, second vtable +0x0c,
+# component vtable +0x20 (RVAs below, relative to the game DLL base). Fields: see the IT_ offsets and Nachtrag_DPL3a.
+ITEM_VT, ITEM_VT2, ITEM_COMP = 0x17C6A04, 0x17C6A08, 0x178408C
+ITEM_SIZE = 0x100
+DEF_KEY = 0x44                      # definition record + 0x44: pointer to its "deployable_*" key string
+IT_INDEX, IT_MGR, IT_DEF, IT_P14, IT_KIND_N, IT_ID = 0x04, 0x08, 0x10, 0x14, 0x18, 0x1C
+IT_FLAGS, IT_POS, IT_POS2, IT_ROT, IT_HP = 0x34, 0x38, 0x48, 0x5C, 0x84
+REF_MAX, CTX = 2000, 0x40           # stored pointers to items; bytes read on each side of a pointer
+MGR_READ = 0x200                    # bytes read at the shared pointers (+0x08, +0x14) to look for a container
+
+
+def find_items(src, regions, clock, deadline, base, stats, svt=None):
+    """(item addresses, soldier object addresses) in one pass: the three vtable words of the item class."""
+    np = _np()
+    v1, v2, v3 = base + ITEM_VT, base + ITEM_VT2, base + ITEM_COMP
+    items, soldiers = set(), set()
+    for start, data, own_lo, own_hi in chunks(src, regions, clock, deadline, stats):
+        w = np.frombuffer(data, "<u4", len(data) // 4)
+        i = np.nonzero(w == v1)[0]
+        i = i[i + 8 < len(w)]
+        i = i[(w[i + 3] == v2) & (w[i + 8] == v3)]
+        items.update(a for a in (start + 4 * int(k) for k in i) if own_lo <= a < own_hi)
+        if svt is not None and len(soldiers) < MAX_SOLDIERS:
+            soldiers.update(a for a in (start + 4 * int(k) for k in np.nonzero(w == svt)[0]) if own_lo <= a < own_hi)
+    return sorted(items), sorted(soldiers)[:MAX_SOLDIERS]
+
+
+def def_key(src, defp):
+    """The 'deployable_*' key of a definition record (pointer at record + DEF_KEY), or None. Never raises."""
+    try:
+        d = src.read(defp + DEF_KEY, 4) if defp else None
+        s = src.read(u32(d, 0), 64) if d else None
+        if not s:
+            return None
+        key = s.split(b"\0", 1)[0].decode("ascii", "replace")
+        return key if key.startswith(PREFIX) else None
+    except Exception:  # noqa
+        return None
+
+
+def read_item(src, addr, base, data=None, key=True):
+    """One item as a dict, or None when the bytes no longer carry the class vtables. Never raises."""
+    try:
+        d = data if data is not None else src.read(addr, ITEM_SIZE)
+        if not d or len(d) < ITEM_SIZE or u32(d, 0) != base + ITEM_VT or u32(d, 0x20) != base + ITEM_COMP:
+            return None
+        x, y, z = struct.unpack_from("<fff", d, IT_POS)
+        x2, z2 = struct.unpack_from("<ff", d, IT_POS2)
+        c, s = struct.unpack_from("<ff", d, IT_ROT)
+        defp = u32(d, IT_DEF)
+        return {"addr": addr, "kind": def_key(src, defp) if key else None, "def": defp,
+                "x": round(x, 2), "y": round(y, 2), "z": round(z, 2), "x2": round(x2, 2), "z2": round(z2, 2),
+                "rot": [round(c, 3), round(s, 3)], "hp": struct.unpack_from("<i", d, IT_HP)[0],
+                "flags": u32(d, IT_FLAGS), "index": u32(d, IT_INDEX), "id": u32(d, IT_ID),
+                "kind_n": u32(d, IT_KIND_N), "mgr": u32(d, IT_MGR), "p14": u32(d, IT_P14), "hex": d.hex()}
+    except Exception:  # noqa
+        return None
+
+
+def nearest_unit(units, x, z):
+    best = None
+    for u in units or ():
+        dd = math.hypot(u["x"] - x, u["z"] - z)
+        if best is None or dd < best[1]:
+            best = (u["id"], round(dd, 1))
+    return best
+
+
+def item_refs(src, regions, clock, deadline, items, stats):
+    """Every word that points to an item (start, +0x0c or +0x20), with the number of item pointers next to it
+    (an array of them is the container a runtime reader could walk)."""
+    targets = {}
+    for it in items:
+        for o in (0, 0x0C, 0x20):
+            targets[it["addr"] + o] = (it["addr"], o)
+    hits = pass_values(src, regions, clock, deadline, list(targets), 4, stats, REF_MAX)
+    starts = {it["addr"] for it in items}
+    out = []
+    for a, v, t in hits:
+        if a - targets[t][0] in range(0, ITEM_SIZE):
+            continue                                          # inside the item itself
+        d = src.read(a - CTX, 2 * CTX)
+        near = sum(1 for o in range(0, len(d) - 3, 4) if u32(d, o) - targets[t][1] in starts) if d else 0
+        out.append({"ref": a, "item": targets[t][0], "off": targets[t][1], "near": near, "hex": _hexwin(d)})
+    return out
+
+
+def shared_ptrs(src, items, refs):
+    """Read MGR_READ bytes at the pointers that all items share (+0x08, +0x14) and mark the words that point close
+    to a found reference (begin, end or capacity of a container)."""
+    out = []
+    ref_addrs = [r["ref"] for r in refs]
+    for off in (IT_MGR, IT_P14):
+        for p in sorted({it[{IT_MGR: "mgr", IT_P14: "p14"}[off]] for it in items}):
+            d = src.read(p, MGR_READ) if p else None
+            marks = []
+            for o in range(0, len(d) - 3, 4) if d else ():
+                w = u32(d, o)
+                if any(0 <= w - r + 0x40 <= 0x80 for r in ref_addrs):
+                    marks.append(o)
+            out.append({"field": off, "ptr": p, "n": sum(1 for it in items
+                                                         if it["mgr" if off == IT_MGR else "p14"] == p),
+                        "marks": marks, "hex": _hexwin(d)})
+    return out
+
+
+def watch_items(src, items, base, clock, sleep, seconds, interval, out_path=None, state_fn=None, log=print,
+                wall=time.time):
+    """Re-read every item each interval; log every changed word with clock time, phase and the nearest unit."""
+    prev = {it["addr"]: bytes.fromhex(it["hex"]) for it in items}
+    pos = {it["addr"]: (it["x"], it["z"]) for it in items}
+    gone, stats, cycles, t0 = set(), {}, 0, clock()
+    f = open(out_path, "a", encoding="utf-8") if out_path else None
+    try:
+        while clock() - t0 < seconds:
+            if hasattr(src, "alive") and not src.alive():
+                log("DPL3a items: game process ended")
+                break
+            cycles += 1
+            st = state_fn() if state_fn else None
+            ph, us = (st if isinstance(st, tuple) else (st, [])) if st else (None, [])
+            stamp = {"t": round(clock() - t0, 1), "clock": time.strftime("%H:%M:%S", time.localtime(wall())),
+                     "phase": ph}
+            for a in list(prev):
+                if a in gone:
+                    continue
+                d = src.read(a, ITEM_SIZE)
+                if read_item(src, a, base, d, key=False) is None:
+                    gone.add(a)
+                    _wl(f, dict(stamp, addr=a, gone=True))
+                    log("DPL3a items: %s item 0x%x gone" % (stamp["clock"], a))
+                    continue
+                ch = [[o, u32(prev[a], o), u32(d, o)] for o in range(0, ITEM_SIZE, 4) if u32(prev[a], o) != u32(d, o)]
+                if ch:
+                    _wl(f, dict(stamp, addr=a, ch=ch, near=nearest_unit(us, *pos[a])))
+                    for o, x, y in ch:
+                        stats.setdefault(o, [0, 0])
+                        stats[o][0] += 1
+                        stats[o][1] += 1 if y < x else 0
+                        if o in (IT_HP, IT_FLAGS):
+                            log("DPL3a items: %s item 0x%x %s 0x%x -> 0x%x (nearest %s)" % (
+                                stamp["clock"], a, "hp" if o == IT_HP else "flags", x, y, nearest_unit(us, *pos[a])))
+                prev[a] = d
+            sleep(interval)
+    finally:
+        if f:
+            f.close()
+    return {"seconds": round(clock() - t0, 1), "cycles": cycles, "gone": len(gone),
+            "fields": [{"off": o, "changes": v[0], "falls": v[1]} for o, v in sorted(stats.items())]}
+
+
+def write_items(out_dir, res):
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "dpl3a_items.json"), "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1)
+    L = ["DPL3a items (run 3 mode, read-only). Item class from run 2: vtables at +0x00, +0x0c, +0x20.",
+         "game DLL base %s, scan %s" % (hex(res["base"]) if res.get("base") else None, res.get("stats")),
+         "placed %s, found %s" % (res.get("placed"), res.get("counts")),
+         "army map (soldier army pointer -> side): %s" % res.get("armies")]
+    for it in res.get("items", []):
+        L.append("  item 0x%x %s x %.1f z %.1f (2nd x %.1f z %.1f) rot %s hp %d flags 0x%x index %d id %d mgr 0x%x "
+                 "+0x14 0x%x nearest %s owner words %s" % (
+                     it["addr"], it["kind"], it["x"], it["z"], it["x2"], it["z2"], it["rot"], it["hp"], it["flags"],
+                     it["index"], it["id"], it["mgr"], it["p14"], it.get("near"), it.get("owner")))
+    L.append("pointers to items: %d (with other item pointers next to them: %d)" % (
+        len(res.get("refs", [])), sum(1 for r in res.get("refs", []) if r["near"] > 1)))
+    for r in sorted(res.get("refs", []), key=lambda r: -r["near"])[:20]:
+        L.append("  ref 0x%x -> item 0x%x +0x%x, item pointers around it: %d" % (r["ref"], r["item"], r["off"],
+                                                                                  r["near"]))
+    for s in res.get("shared", []):
+        L.append("  shared +0x%x 0x%x (%d items): words pointing near a ref at %s" % (s["field"], s["ptr"], s["n"],
+                                                                                     [hex(o) for o in s["marks"]]))
+    if res.get("watch"):
+        L.append("watch: %s" % res["watch"])
+    with open(os.path.join(out_dir, "dpl3a_items.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+
+
+def run_items(src, units, placed, out_dir, clock=time.time, sleep=time.sleep, state_fn=None, budget=SCAN_BUDGET_S,
+              watch_s=WATCH_S, interval=INTERVAL_S, log=print, wall=time.time):
+    img = game_image(src)
+    base = img.get("base")
+    res = {"mode": "items", "base": base, "placed": placed, "items": [], "refs": [], "shared": []}
+    if not base or resolve_ptr(0, img) != 4:
+        log("DPL3a items: game DLL not found (or not below 4 GB): the run 2 item class does not apply, stop")
+        res["error"] = "no game image"
+        write_items(out_dir, res)
+        return res
+    regions = list(src.regions())
+    stats = {"chunks": 0, "unread": 0, "truncated": None}
+    svt = base + FMEM.SOLDIER_VT if img.get("ts") == FMEM.DLL_TS or img.get("source") == "vtable" else None
+    t0 = clock()
+    addrs, soldiers = find_items(src, regions, clock, t0 + budget, base, stats, svt)
+    armies = soldier_armies(src, soldiers, Anchors(units, 1e6) if units else None)
+    items = [it for it in (read_item(src, a, base) for a in addrs) if it]
+    for it in items:
+        it["near"] = nearest_unit(units, it["x"], it["z"])
+        d = bytes.fromhex(it["hex"])
+        it["owner"] = [[o, armies[u32(d, o)]] for o in range(0, ITEM_SIZE, 4) if u32(d, o) in armies]
+    counts = {}
+    for it in items:
+        counts[it["kind"]] = counts.get(it["kind"], 0) + 1
+    stats["seconds_items"] = round(clock() - t0, 1)
+    log("DPL3a items: %d items %s (placed %s), %d soldier objects, %d armies, %.1f s" % (
+        len(items), counts, placed, len(soldiers), len(armies), stats["seconds_items"]))
+    for it in items:
+        log("  0x%x %s x %.1f z %.1f hp %d flags 0x%x nearest %s owner words %s" % (
+            it["addr"], it["kind"], it["x"], it["z"], it["hp"], it["flags"], it["near"], it["owner"]))
+    refs = item_refs(src, regions, clock, clock() + budget, items, stats) if items else []
+    shared = shared_ptrs(src, items, refs) if items else []
+    stats["seconds"] = round(clock() - t0, 1)
+    res.update({"stats": stats, "armies": {hex(k): v for k, v in armies.items()}, "items": items, "counts": counts,
+                "refs": refs, "shared": shared})
+    log("DPL3a items: %d pointers to items, %d with more item pointers next to them" % (
+        len(refs), sum(1 for r in refs if r["near"] > 1)))
+    write_items(out_dir, res)
+    if items and watch_s > 0:
+        log("DPL3a items: watch starts now (%d s). Start the battle and ride into the stakes." % watch_s)
+        res["watch"] = watch_items(src, items, base, clock, sleep, watch_s, interval,
+                                   os.path.join(out_dir, "dpl3a_items_watch.jsonl"), state_fn, log, wall)
+        write_items(out_dir, res)
+    return res
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="DPL3a read-only deployables memory probe (Rome II). Admin console.")
-    ap.add_argument("cmd", choices=("run",))
+    ap.add_argument("cmd", choices=("run", "items"))
     ap.add_argument("--placed", default="", help="what you placed, e.g. barricade=2,stakes=1")
     ap.add_argument("--before", action="store_true", help="scan first, then wait for Enter after placing")
     ap.add_argument("--out", default=None, help="output folder, 'newest' = newest session folder; "
@@ -993,7 +1560,8 @@ def main(argv=None):
     ap.add_argument("--interval", type=float, default=INTERVAL_S)
     ap.add_argument("--scan-budget-s", type=float, default=SCAN_BUDGET_S)
     ap.add_argument("--wait-battle-s", type=float, default=WAIT_BATTLE_S)
-    ap.add_argument("--ptr", type=int, default=4, choices=(4, 8), help="pointer size (Rome2.exe is 32-bit: 4)")
+    ap.add_argument("--ptr", type=int, default=0, choices=(0, 4, 8),
+                    help="pointer size of the game objects: 0 = auto (4 when the game DLL lies below 4 GB), 4 or 8")
     ap.add_argument("--pid", type=int, default=None)
     a = ap.parse_args(argv)
     try:
@@ -1022,6 +1590,11 @@ def main(argv=None):
     def state_fn():
         _, ph, us = read_state(paths)
         return ph, us
+    if a.cmd == "items":
+        res = run_items(src, units, placed, out, state_fn=state_fn, budget=a.scan_budget_s, watch_s=a.watch_s,
+                        interval=a.interval)
+        print("DPL3a: report in %s" % out)
+        return 0 if res.get("items") else 4
     res = run(src, units, placed, load_kinds(game), out, state_fn=state_fn, before=a.before, radius=a.radius,
               tf=a.tf, budget=a.scan_budget_s, watch_s=a.watch_s, interval=a.interval,
               wait_battle_s=a.wait_battle_s, wsize=a.ptr,

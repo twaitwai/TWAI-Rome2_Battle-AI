@@ -13,6 +13,7 @@ Switch CR_ON (default off: the shortest way as before). No import of twai_tactic
 (it imports this module)."""
 import math
 
+import twai_dplroute as DPC   # DPL3c: trap streets closed for riders, barricades cost time (DPC.DPL3C_ON)
 import twai_route as RT
 import twai_streets as STR
 
@@ -83,6 +84,7 @@ def ways(c, src, k, avoid, extra=None):
     its area, or at either end of its street (moved here from twai_streetcav._ways)."""
     if k is None:
         return []
+    avoid, extra = DPC.cav_net(c, avoid, extra)   # DPL3c: never a street with a trap (both ways), barricade break time
     out = []
     if k[0] == "n":
         N = k[1]
@@ -168,6 +170,7 @@ def replan(tac, st, u, t, r, walker, label="Street cav"):
     own, k = tac.own(st), min(w.get("k", r.get("k", 0)), len(K) - 1)
     L = dist(pos(u), K[k]) + sum(dist(K[i], K[i + 1]) for i in range(k, len(K) - 1)) + dist(K[-1], pos(t))
     cur, sd, bad = score(tac, st, t, K[-1], L, own, foes)
+    bad = bad or DPC.knots_trap(K, k, pos(u))   # DPL3c: the rest of the ride passes a trap: forbidden
     old, r["side"] = r.get("side"), sd
     ps = SC.pinners(tac, own, t)
     rt, _why = SC.plan_route(tac, st, u, t, min(ps, key=lambda a: dist(pos(a), pos(t))) if ps else None)

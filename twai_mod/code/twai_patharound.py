@@ -39,6 +39,7 @@ import twai_linewait as LW   # LA1c: no side free keeps the kept side, a near ti
 import twai_pikefront as PF   # PIKE1: no side through an enemy pike or spear front (PF.PIKE1_ON)
 import twai_linedirect as PAD   # PA2: a line member walks straight to the enemy in front of its slot
 import twai_ownrear as OR   # PA3: an all own block is passed on its rear side (OR.PA3_ON)
+import twai_dplroute as DPC   # DPL3c: deployables (switch DPC.DPL3C_ON)
 
 PA1_ON = True             # PA1 (owner 17.11.: new switches on): field moves and attacks go round unit blocks, never through
 
@@ -244,7 +245,9 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     if released:
         mem["rel"][uid] = (tid, goal)
     d = _d(here, goal)
-    if d < PA1_FINAL_M or any(_d(here, (e["x"], e["z"])) < PA1_MELEE_M for e in foes or ()):
+    dp = DPC.blockers(st, u)   # DPL3c: traps (riders) and barricades seen in memory, no side; never through on the last metres
+    fin = d < PA1_FINAL_M and not DPC.ahead(dp, here, goal, max(PA1_CLEAR_M, half_width(u)))
+    if fin or any(_d(here, (e["x"], e["z"])) < PA1_MELEE_M for e in foes or ()):
         return None
     # missile foot passes through own units (screen and retire); so does a unit whose order went back to the tactician
     ign = released or (u.get("kind") == "ranged" and not ((m or {}).get("group") or {}).get("melee"))
@@ -261,16 +264,17 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     prev = set(s["cl"]) if s else set()
     speed = _speed(ex, u, mem)
     cand, block = [], []
-    for b in bl:
+    for b in bl + dp:
         if b["id"] == uid or b["id"] == tid or b["id"] in mates or (ign and b["own"]) or b["id"] in cross:
             continue
         if b["own"] and town_pass(st, b, bl):   # PA1T: in a settlement or fort an own unit out of melee is no block
             continue
-        if direct and not b["own"]:   # PA2: a line member on the enemy in front of its slot, no walk round his line
+        if direct and not b["own"] and not b.get("dpl"):   # PA2: a line member on the enemy in front of its slot, no walk round his line
             continue
         rx, rz = b["x"] - here[0], b["z"] - here[1]
         a, c = rx * dr[0] + rz * dr[1], rx * n[0] + rz * n[1]
-        if a <= 0.0 or a > d - PA1_GOAL_GAP_M or (move and _d((b["x"], b["z"]), goal) < PA1_FINAL_M):
+        if DPC.skip(b, a, d) if b.get("dpl") else (   # DPL3c fix 19.12.: deployables count from level with the mover to the goal
+                a <= 0.0 or a > d - PA1_GOAL_GAP_M or (move and _d((b["x"], b["z"]), goal) < PA1_FINAL_M)):
             continue
         clr = clear0 + (PA1_SPEAR_CLEAR_M - PA1_CLEAR_M if b["spear"] else 0.0)
         if _clears(b, a, c, b["r"] + clr, dr, n, speed):
@@ -288,7 +292,7 @@ def _route(ex, u, m, goal, tid, st, foes, move):
         return None
     a0, c0, b0, clr0 = min(block, key=lambda e: e[0])
     now = st.get("tick") or 0
-    args = (here, goal, dr, n, (a0, c0, b0, clr0), cand, bl, (uid, tid) + tuple(cross), mates, clear0, half_width(u), ign)
+    args = (here, goal, dr, n, (a0, c0, b0, clr0), cand, bl + dp, (uid, tid) + tuple(cross), mates, clear0, half_width(u), ign)
     wide = bool(s and s.get("wide"))
     sides = {sg: _side(sg, PA1_WIDE if wide else 1.0, *args) for sg in (1.0, -1.0)}
     same = s is not None and bool(prev & (sides[1.0][2] | sides[-1.0][2]))
@@ -391,7 +395,8 @@ def _side(sg, f, here, goal, dr, n, first, cand, bl, skip, mates, clear0, h0, ig
                 off = max(off, sg * c + b["r"] + clr)
                 lat = max(lat, sg * c + b["r"] + max(PA1_SPEAR_SIDE_M if b["spear"] else PA1_SIDE_M, clr))
                 grown = True
-    base = (here[0] + dr[0] * a0, here[1] + dr[1] * a0)
+    a1 = max(0.0, a0 - b0["r"] - clr0) if b0.get("dpl") else a0   # DPL3c fix 19.12.: side point before a deployable,
+    base = (here[0] + dr[0] * a1, here[1] + dr[1] * a1)            # the leg to it never cuts its footprint
     best = None
     for w in (lat * f, off * f):
         p = (base[0] + n[0] * sg * w, base[1] + n[1] * sg * w)
@@ -458,9 +463,10 @@ def move(ex, u, m, tgt, foes, st, g_gait):
     """Executor move to the next waypoint or slot: a move round a block, a halt (no free way round) or None."""
     if not active(st):
         return None
-    r = route(ex, u, m, tgt, None, st, foes, move=True)
+    g = DPC.out_goal(st, u, tgt)   # DPL3c fix 19.12. (A1.13): a slot inside a deployable footprint moves out of it
+    r = route(ex, u, m, g, None, st, foes, move=True)
     if r is None:
-        return None
+        return None if g is tgt else ("move", g[0], g[1], g_gait, _bearing(g, tgt))
     if r == "hold":
         h = _mem(ex)["u"][u["id"]]["hold"]
         return ("halt", h[0], h[1], _bearing(h, tgt))

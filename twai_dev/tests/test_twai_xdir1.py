@@ -119,8 +119,8 @@ check("23 starter: pointer before the game, Python programs after it with --dir 
       s.find("$xdirPy pointer") < s.find("steam://rungameid") < s.find("$xdirPy pick") < s.find("twai_general2.py", s.find("steam://rungameid"))
       and "twai_general2.py" not in s[s.find("$xdirPy pointer"):s.find("steam://rungameid")]
       and '"--dir", "`"$xd`"", "--level"' in s and 'twai_terrain.py`"", "watch", "--dir", "`"$xd`""' in s)
-check("24 starter: fatigue reader only with the game folder, report and session copy from $xd",
-      s.find("if ($xd -eq $game) {") < s.find("twai_fatmem.py") and 'report --dir "$xd"' in s
+check("24 starter: memory reader (fatmem) also in the exchange-folder setup, with --dir $xd; report and session copy from $xd",
+      'twai_fatmem.py`"", "--dir", "`"$xd`""' in s and 'report --dir "$xd"' in s
       and "$src = Join-Path $xd $f" in s)
 
 # 25 uninstaller
