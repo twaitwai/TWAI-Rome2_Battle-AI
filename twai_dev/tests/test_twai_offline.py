@@ -165,7 +165,17 @@ ex = Executor()
 run(sim, ex, {"intent": "x", "groups": [{"name": "A", "units": ["A1.1", "A2.1"], "task": "move", "to": [0, -250]}]}, ticks=3)
 sim.units["A1.1"].routing = True
 run(sim, ex, None, ticks=3)
-check("routs: release sent", any(l == "o=A1.1,release" for _, l in sim.log))
+check("routs: no release, it stays under control (RK1)", not any(l == "o=A1.1,release" for _, l in sim.log))
+import twai_exec as _X   # RK1 guard (game crash 21.12.): a release of a routing unit and a retake after its rally
+_ex, _st = _X.Executor(), {"tick": 1, "units": [{"id": "A1.1", "side": "A", "kind": "inf", "type": "t", "x": 0.0, "z": 0.0,
+    "men": 50, "routing": True, "moving": True}], "by_id": {}, "buildings": {}, "vehicles": {}}
+_st["by_id"] = {u["id"]: u for u in _st["units"]}
+check("RK1: a routing unit with men gets keep", _ex.step(_st).get("A1.1") == ("keep",))
+_st["units"][0]["men"] = 0
+check("RK1: a destroyed unit is still released", _ex.step(_st).get("A1.1") == ("release",))
+_st["units"][0]["men"], _X.ROUTKEEP_ON = 50, False
+check("RK1 off: release as before", _ex.step(_st).get("A1.1") == ("release",))
+_X.ROUTKEEP_ON = True
 check("ship: never ordered", not any("A2.1" in l for _, l in sim.log))
 
 # 10. Situation report: only visible enemies, last seen, hints

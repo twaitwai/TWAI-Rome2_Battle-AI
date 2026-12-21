@@ -5,6 +5,10 @@ wall piece 62 at (-164, 18) stood at (-207, 57), 58 m before the wall, width 7 m
 A1.3 (vehicle 2) pushes its tower to wall piece 21 at 0.5 m/s. Switch off: the old behaviour. Needs the maps
 (TWAI_GAME with twai_karten) and twai_units.json. Start: python twai_dev\\tests\\test_twai_se1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_towersync as _TS  # noqa: E402
+_TS.TS1_ON = False   # TS1 (21.12.) holds a tower ahead; this scene checks the SE1 lost-engine rule alone
+import twai_towerwalk as _TW  # noqa: E402
+_TW.TW1_ON = False   # TW1 (21.12.) sends waiting melee behind the towers; this scene checks the waiting groups
 import math
 import os
 

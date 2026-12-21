@@ -29,6 +29,7 @@ import sys
 
 import twai_groundall as GA   # GRD2: every ground stat of the load order (switch GA.GRD2_ON)
 import twai_mapfiles as M
+import twai_morx as MX   # MORX (f): the weight per morale point follows the morale values of the load order
 import twai_terrainmap as TM
 
 MEN_SCALE = 6.0        # twai_tactics.matchup: 6 x ln(men ratio); the same scale turns a damage ratio into points
@@ -155,7 +156,7 @@ def _stat_points(tac, a, ma, e, me):
         pts += CHARGE_W * ((ma2.get("charge") or 0) - (da.get("charge") or 0))
     if T.is_cav(re_):
         pts -= CHARGE_W * ((me2.get("charge") or 0) - (de.get("charge") or 0))
-    pts += MORALE_W * (((ma2.get("morale") or 0) - (da.get("morale") or 0)) - ((me2.get("morale") or 0)
+    pts += MORALE_W * MX.w_factor(tac.db) * (((ma2.get("morale") or 0) - (da.get("morale") or 0)) - ((me2.get("morale") or 0)
                                                                               - (de.get("morale") or 0)))
     if GA.GRD2_ON:   # GRD2: missile side (accuracy, missile damage, reloading of shooters, block chance of targets)
         pts += GA.missile_points(ra, da, ma, re_, de, me)

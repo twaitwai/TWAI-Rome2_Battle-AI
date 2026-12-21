@@ -15,6 +15,8 @@ import twai_verdict as V
 import twai_withdraw as WF
 import twai_giveup as GU
 GU.GIVEUP_ON = False   # GU1 off here (WF1 mass escalation and HL1 balance-only lost; test_twai_gu1.py checks the profiles)
+import twai_withdrawaway as WAFX
+WAFX.WAF1_ON = False   # WAF1 off here (static units: this file checks the plain WF1 withdraw line; test_twai_waf1.py checks WAF1)
 import twai_elshock as ES
 ES.ELSHOCK_ON = False   # EL2 off here: this file checks the E1 rules (test_twai_el2.py checks EL2)
 

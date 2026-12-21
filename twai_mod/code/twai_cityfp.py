@@ -24,6 +24,9 @@ import twai_paths as P
 import twai_stadt as S
 
 CFP1_ON = True
+PRELOAD_ON = True    # MPW1 21.12.: the maps load when twai_prebattle.txt shows a siege (cold: 19 of 28 s of the search)
+PRELOAD_AGE_S = 1800.0  # an older twai_prebattle.txt starts no preload
+NEAR_COUNT = 0.2     # guessed: the maps whose building count is this near the battle's are tried first (6.7 s -> 0.8 s)
 WAIT_S = 40.0        # chosen: SO1 waits at most this long for the file and the match (both took under 15 s)
 FILE_WAIT_S = 60.0   # chosen: the thread gives up on the file after this long
 TWIN_MIN = 0.90      # chosen: without a clear lead a map must hold this share by index (measured twins: 97 to 98 %)
@@ -31,6 +34,8 @@ TURN_COUNT = 0.05    # chosen: a turned map is tried only when its building coun
 PENDING = "pending"
 LBL = "CFP1: "
 _CITIES = {}         # (karten, tile, size) -> Cand, kept for the next battle
+_LOCK = threading.Lock()   # MPW1: the search waits for a running preload instead of loading everything twice
+_PRE = {}
 
 
 class Cand:
@@ -63,6 +68,51 @@ def is_walled(tile, size):
 
 
 def candidates(karten):
+    with _LOCK:
+        return _candidates(karten)
+
+
+def preload(gd, log=None, karten=None):
+    """MPW1, hook of the main loop: a new twai_prebattle.txt of a siege loads the city maps in a thread, long before the
+    battle is on. Returns the thread, or None (nothing new, no siege, already loading). Never raises."""
+    try:
+        if not (CFP1_ON and PRELOAD_ON) or not gd:
+            return None
+        p = os.path.join(gd, "twai_prebattle.txt")
+        mt = os.path.getmtime(p) if os.path.exists(p) else None
+        if mt is None or _PRE.get("mt") == mt:
+            return None
+        _PRE["mt"] = mt
+        if time.time() - mt > PRELOAD_AGE_S or _PRE.get("done"):
+            return None
+        with open(p, encoding="utf-8", errors="replace") as f:
+            kv = dict(ln.strip().split("=", 1) for ln in f if "=" in ln)
+        siege = kv.get("pb.seige_battle") == "true" or kv.get("pb.siege_battle") == "true"
+        bt = kv.get("pb.battle_type")
+        if bt == "settlement_unfortified" or (bt != "settlement_standard" and not siege):
+            return None   # a village has its own map pick (twai_village)
+        karten = karten or P.data_path(gd, "twai_karten")
+        if not os.path.isdir(karten):
+            return None
+        _PRE["done"] = True   # once per run: _CITIES keeps the maps
+
+        def work():
+            try:
+                t0 = time.time()
+                n = len(candidates(karten))
+                if log:
+                    log(LBL + "%d walled city maps loaded ahead of the siege in %.0f s" % (n, time.time() - t0))
+            except Exception as e:  # noqa: BLE001
+                if log:
+                    log(LBL + "maps not loaded ahead: %s: %s" % (type(e).__name__, e))
+        t = threading.Thread(target=work, name="cfp1-preload", daemon=True)
+        t.start()
+        return t
+    except Exception:  # noqa: BLE001  (the search loads them itself, as before)
+        return None
+
+
+def _candidates(karten):
     out = []
     for tile, size in S.all_cities(karten):
         if not is_walled(tile, size):
@@ -122,7 +172,19 @@ def set_turned(cands, items, n, why):
 
 
 def find(cands, gd):
-    """(cand, log text) for the fingerprint in gd; cand None without a match."""
+    """(cand, log text) for the fingerprint in gd; cand None without a match. MPW1: first among the maps with a building
+    count near the battle's (NEAR_COUNT), all maps only when none of those fits."""
+    fp = F.read(gd) if NEAR_COUNT else None
+    n = fp.get("count") if isinstance(fp, dict) else None
+    near = [m for m in cands if n and abs(len(m.city.buildings) - n) <= NEAR_COUNT * n]
+    if near and len(near) < len(cands):
+        r = _find(near, gd)
+        if r[0] is not None:
+            return r
+    return _find(cands, gd)
+
+
+def _find(cands, gd):
     m, line = F.match(cands, gd, wait_s=0)
     if m is not None:
         return m, (line or "").replace(F.LBL, "")

@@ -18,6 +18,8 @@ import twai_general2 as G2
 import twai_localplan as LP
 import twai_quickask as QA
 import twai_tactics as T
+__import__("twai_mapwait").MPW1_ON = False   # MPW1 21.12. pin: these village and siege ticks run in no time while the
+#   map pick (a thread) still runs; the wait itself: test_twai_mapwait
 import twai_vilreplan as VRP
 import twai_village as V
 

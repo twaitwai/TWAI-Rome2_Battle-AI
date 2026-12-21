@@ -244,3 +244,15 @@ DPC.FILE_OVERRIDE = None
 DPC.reset()
 print("RESULT dpl3c: %s (%d checks, %d failed)" % ("OK" if not fails else "FAILED", N[0], len(fails)))
 sys.exit(len(fails))
+
+# DPL5 (owner 21.12.): a trap seen placed stays for the whole battle, a barricade goes when gone
+import json as _json
+DPC.reset()
+_f = lambda its, st="ok": _json.dumps({"v": 1, "t": 100.0, "status": st, "items": its})
+_a = {"id": 1, "kind": "deployable_stakes", "x": 10, "z": 20, "hp": 1000, "gone": False}
+_b = {"id": 2, "kind": "deployable_barricade", "x": 50, "z": 20, "hp": 1000, "gone": False}
+DPC.parse(_f([_a, _b]))
+_its, _ = DPC.parse(_f([dict(_a, gone=True)]))
+check("DPL5: a seen trap stays when gone or dropped, a gone barricade goes",
+      sorted(i["id"] for i in _its if not i.get("fill")) == ["dpl stakes 1"], _its)
+DPC.reset()

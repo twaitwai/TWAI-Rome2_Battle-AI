@@ -18,6 +18,8 @@ notes of 09.11. 08:27).
 Parts 4-5 need the maps (TWAI_GAME with twai\\data\\twai_karten) and twai_units.json.
 Run: PYTHONPATH=. python3 test_twai_z13z6.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_towersync as _TS  # noqa: E402
+_TS.TS1_ON = False   # TS1 (21.12.) holds towers for each other; this older scenario checks other rules
 import twai_pursuit2 as _P2PIN   # noqa: E402
 _P2PIN.PU2_PLAYER_HOPELESS_ON = False   # PU2 fix 14.12.: this file expects riders that chase routers; the gate itself is tested in test_twai_pu2_hopeless.py
 import math

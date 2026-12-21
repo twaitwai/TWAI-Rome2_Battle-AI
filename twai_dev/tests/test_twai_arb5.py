@@ -84,7 +84,7 @@ def unit(uid, x, z):
 
 # ---------------------------------------------------------------- A. data and API
 print("--- A. OWNERS level column, claim API, A1 audit, modes, propose()")
-rows3 = [tuple(r[:3]) for r in ARB.OWNERS if r[1] not in ("CAU1", "REAR1")]   # W2.3: CAU1 and GT-ATT-1812 REAR1 rows are new, the old rows stay frozen
+rows3 = [tuple(r[:3]) for r in ARB.OWNERS if r[1] not in ("CAU1", "REAR1", "UF3")]   # W2.3: CAU1, GT-ATT-1812 REAR1 and UF3 rows are new, the old rows stay frozen
 bad = [r for r in ARB.OWNERS if len(r) != 4 or r[3] not in PRO.LEVELS]
 first = {}
 for r in ARB.OWNERS:

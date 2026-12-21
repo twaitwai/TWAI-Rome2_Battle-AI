@@ -261,10 +261,10 @@ with open(ps1, encoding="utf-8", errors="replace") as f:
     st = f.read()
 bat = os.path.join(os.path.dirname(os.path.dirname(CODE)), "2 Start TWAI.bat")
 bat_ok = os.path.isfile(bat) and "%*" in open(bat, encoding="utf-8", errors="replace").read()
-check("24 starter: waits for either process and watches the found one; asks once; launches the exe with its folder; picks with --since; "
+check("24 starter: waits for either process and watches the found one; uses an installed build without a question (asks only with --ask); launches the exe with its folder; picks with --since; "
       "the .bat passes --ask on",
       "Get-Process -Name $procNames" in st and "Get-Process -Name $procFound" in st
-      and "Second game build found (attila64). Start it? [Y/n]" in st and "twai_att64.py" in st and "-WorkingDirectory" in st
+      and '$ch -eq "ask" -and -not $ask64' in st and "Second game build found. Start it? [Y/n]" in st and "twai_att64.py" in st and "-WorkingDirectory" in st
       and "--since $t0 --wait $wait" in st and bat_ok)
 
 # ATT64 fix (orchestrator review 18.12.): a second-build boot slower than the wait must still give the game folder when the

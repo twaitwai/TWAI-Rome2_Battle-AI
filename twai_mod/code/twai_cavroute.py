@@ -117,7 +117,7 @@ def pick(tac, st, t, cands, why):
     ok = [rt for rt in cands if rt["bad"] is None]
     if not ok:
         return None, cands[0]["bad"]
-    best = min(ok, key=lambda rt: rt["score"])
+    best = min(ok, key=lambda rt: (len(rt.get("thru") or ()), rt["score"]))   # DPL6: a way through traps: the fewest trap items first
     if best is not cands[0]:
         best["short"] = (cands[0]["bad"] or cands[0]["side"], cands[0]["score"])
     return best, why
@@ -170,7 +170,7 @@ def replan(tac, st, u, t, r, walker, label="Street cav"):
     own, k = tac.own(st), min(w.get("k", r.get("k", 0)), len(K) - 1)
     L = dist(pos(u), K[k]) + sum(dist(K[i], K[i + 1]) for i in range(k, len(K) - 1)) + dist(K[-1], pos(t))
     cur, sd, bad = score(tac, st, t, K[-1], L, own, foes)
-    bad = bad or DPC.knots_trap(K, k, pos(u))   # DPL3c: the rest of the ride passes a trap: forbidden
+    bad = bad or (None if DPC.thru_ok(uid, now) else DPC.knots_trap(K, k, pos(u)))   # DPL3c: the rest of the ride passes a trap: forbidden (DPL6: not a ride planned through traps)
     old, r["side"] = r.get("side"), sd
     ps = SC.pinners(tac, own, t)
     rt, _why = SC.plan_route(tac, st, u, t, min(ps, key=lambda a: dist(pos(a), pos(t))) if ps else None)

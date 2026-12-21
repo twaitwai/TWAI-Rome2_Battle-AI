@@ -54,12 +54,12 @@ def main_loop_write(cmd, lines, fail, on=True):
 check("switch E503R_ON default True", "\nE503R_ON = True" in open(X.__file__, encoding="utf-8").read()
       and X.E503R_ON is True)
 src = inspect.getsource(G2.main)
-i0 = src.find("X.write_orders(orders_path, seq, lines)")
+i0 = src.find("X.write_orders(orders_path, seq, lines, hb=")   # WDG1: the heartbeat argument
 i1 = src.find("except Exception", i0)
 hook = src[i0:i1]
 check("hook in the main loop: E503 branch calls cmd.ex.forget(lines) behind E503R_ON",
       i0 > 0 and "diag.error(\"E503\"" in hook and "if X.E503R_ON" in hook and "cmd.ex.forget(lines)" in hook, hook)
-check("hook at most 10 lines", 0 < len([l for l in hook.splitlines() if l.strip()]) <= 10)
+check("hook at most 12 lines (WDG1 added two)", 0 < len([l for l in hook.splitlines() if l.strip()]) <= 12, hook)
 
 # --- 2. Executor.forget
 ex = X.Executor()

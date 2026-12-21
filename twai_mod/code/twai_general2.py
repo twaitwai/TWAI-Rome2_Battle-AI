@@ -28,6 +28,7 @@ import threading
 import time
 
 import twai_exec as X
+import twai_watchdog as WDG   # WDG1: heartbeat line hb= for the bridge watchdog
 import twai_genabil as GA
 import twai_artillery as ART   # Z24: refused shot types from twai_log.txt
 import twai_paths as P
@@ -54,6 +55,7 @@ import twai_meleekeep as MK    # GT2 MK1: no leave from a melee that is not lost
 import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, route auto)
 import twai_route as RTW   # RT fix 09.12.: defenders walk the street net knot by knot (switch RTW.RT_DEF_ON)
 import twai_cityfp as CFP   # CFP1: the walled city map from the game's buildings
+import twai_mapwait as MPW   # MPW1: no orders in a started siege before the city map is decided
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
 import twai_sallyfix as SF     # SO2: a city map PB1 only guessed is no settlement evidence for SO1
 import twai_reviewtrig as RT   # C0r: extra review triggers (switch RT.C0R_ON)
@@ -429,7 +431,7 @@ class Commander:
         lines = self.deployer.step(st)
         if FD2.FD2_ON:   # FD2: field battle: the forest detachment teleported hidden into forest
             lines = list(lines or []) + FD2.deploy(self.tac, st)
-        return lines
+        return MPW.note(self.tac, lines)   # MPW1: units with an order
 
     def so1(self, st):
         """SO1: sally out on a field map = field battle, the campaign role stays, SO1R_ON (twai_battlefield): field prompt, review if asked."""
@@ -529,6 +531,8 @@ class Commander:
             PC.city_fallback(self, st)
         self.so1(st)
         self.fort1(st)   # FORT1: fort battle check until decided
+        if MPW.hold(self, st):   # MPW1: siege or village, map still open: no plan, no order, no question yet
+            return NV.port_lines(self, st, []) if sea else []   # a port battle: the ships fight on
         if RT.C0R_ON:   # C0r: flank, enemy break swing, heavy losses ask early (levels normal/hard)
             RT.observe(self, st)
         if VRP.VIL2H_ON:   # VIL2h: a village map found after the start plan: Claude or LP1 makes it again
@@ -640,6 +644,7 @@ class Commander:
             out = NV.port_lines(self, st, out)
         out = LND.rb_wd_lines(self.tac, st, out)   # LND1 fix 13.12. rule B case 5: the army gave up, own ships withdraw
         out = SLP.apply(self, st, out)   # LND1 fix 13.12. (owner test only, twai_slotprobe_on.txt): beach slot probe
+        MPW.note(self.tac, out)   # MPW1: units with an order
         self.trace(st)
         ARB.clock(self.tac, st, tw + [time.perf_counter()], wire, out)   # ARB0c: stage ms, wire, slow tick line
         return out
@@ -1041,6 +1046,7 @@ def main():
     watch, cmd = X.BattleWatch(), None
     recording = False
     seq = int(time.time())
+    hbm = WDG.Memo()   # WDG1: last real orders file, so a step without orders can still write the heartbeat
     sent_seq, sent_tick = None, None
     stale_since = None
     start_told = False
@@ -1048,6 +1054,7 @@ def main():
     try:
         while True:
             time.sleep(1.0)
+            CFP.preload(args.dir, log)   # MPW1: a siege ahead (twai_prebattle.txt): load the city maps before the battle
             if UL.Z30_ON and not args.units:   # Z30b: used_mods.txt changed: unit data check at once (never waits)
                 UL.watch_mods(args.dir, HERE, log, diag)
             try:
@@ -1122,6 +1129,7 @@ def main():
                         cmd.close()
                     cmd, sent_seq = None, None
                     start_told = False
+                    hbm.reset()   # WDG1
                     log("new battle detected")
                     if GF.NOGEN_ON:   # NG1: decide the generals again with the unit data (json role general)
                         GF.new_battle(load_units(), log, st)
@@ -1158,12 +1166,14 @@ def main():
                     elif st["tick"] - sent_tick >= ACK_TICKS:
                         diag.error("E203", "seq %d not acknowledged" % sent_seq)
                         sent_seq = None
+                hbm.resync(getattr(cmd, "ex", None), st, log)   # WDG1: the bridge watchdog gave the units back: every order goes out again
                 lines = cmd.tick(st)
                 X.write_feed(feed_path, cmd.feed(st))
                 if lines and not args.dry:
                     seq += 1
                     try:
-                        X.write_orders(orders_path, seq, lines)
+                        X.write_orders(orders_path, seq, lines, hb=WDG.hb(st))   # WDG1: heartbeat in the same file
+                        hbm.sent(seq, lines)
                         if sent_seq is None:
                             sent_seq, sent_tick = seq, st["tick"]
                     except OSError as e:
@@ -1171,6 +1181,8 @@ def main():
                         if X.E503R_ON:   # E503R: the lost orders go out again next tick
                             log("E503R: orders file not written, %d unit orders go out again next tick"
                                 % cmd.ex.forget(lines))
+                elif not args.dry:
+                    hbm.idle(X, orders_path, seq, st)   # WDG1: no orders this step: same file, new heartbeat
             except Exception as e:  # noqa
                 diag.error("E901", "main loop", e)
                 log("Error in the main loop: %r" % e)

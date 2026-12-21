@@ -27,6 +27,7 @@ import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 
 import twai_fatigue as FA
 import twai_moralemem as MM   # MOR1: real morale from game memory (MM.MOR1_ON)
+import twai_morx as MX        # MORX: score_off for decisions that send a unit off the map (MX.MORX_ON)
 import twai_relief2 as R2
 
 CONTACT_M = FA.MELEE_M       # enemy this close (centroid) = contact (engaged, melee)
@@ -129,12 +130,13 @@ def _seen(u):
 
 
 class _Rec:
-    __slots__ = ("start", "level", "score", "facts", "routed", "rally_at", "tick")
+    __slots__ = ("start", "level", "score", "facts", "routed", "rally_at", "tick", "est", "mem", "off")
 
     def __init__(self, men, tick):
         self.start = max(1, men)
         self.level, self.score, self.facts = 1, 0, {}
         self.routed, self.rally_at, self.tick = False, None, tick
+        self.est, self.mem, self.off = 0, False, 0   # MORX: pure estimate score, memory morale used, score for off-map rules
 
 
 class CombatState:
@@ -216,17 +218,22 @@ class CombatState:
             level = 2
         else:
             level = 1
+        used = False
         if routing:
-            score = 100.0
+            score = est = 100.0
         else:
             score = (W_RATE * _clamp(rate / RATE_FULL) + W_LOST * _clamp(lost / LOST_FULL)
                      + W_FAT * _clamp(fat / FAT_MAX) + (W_FLANK if flank else 0.0)
                      + W_MORALE * morale_share(tac, u) + (RALLY_BONUS if rallied else 0.0))
+            est = score
             if MM.MOR1_ON:
                 score = MM.blend(tac, u, score)   # MOR1: fresh memory morale, else the estimate unchanged
+                used = MM.applied(tac, uid)
         score = int(round(min(100.0, max(0.0, score))))
         old_level, old_floor = rec.level, _floor(rec.score)
         rec.level, rec.score, rec.tick = level, score, now
+        rec.est, rec.mem = int(round(min(100.0, max(0.0, est)))), used   # MORX (e): off-map rules need the game's rout signal
+        rec.off = score if (not used or not MX.MORX_ON or routing or MM.rout_flag(tac, uid)) else rec.est
         rec.facts = {"rate": round(rate, 1), "lost": round(lost, 2), "burst": round(burst, 2), "fatigue": fat,
                      "flank": bool(flank), "contact": [e["id"] for e in near], "rallied": rallied}
         if (level > old_level and level >= LOG_LEVEL) or (score >= LOG_SCORE and _floor(score) > old_floor):
@@ -249,6 +256,12 @@ class CombatState:
         """Break score 0..100 (int) or None when the unit was never seen."""
         r = self.mem.get(uid)
         return r.score if r else None
+
+    def score_off(self, uid):
+        """MORX (e): the break score for a rule that sends a unit OFF the map (white flag, LOST1). The score that the memory
+        morale changed counts only with the game's own rout signal (state routing or memory rout flag), else the estimate."""
+        r = self.mem.get(uid)
+        return r.off if r else None
 
     def label(self, uid):
         r = self.mem.get(uid)

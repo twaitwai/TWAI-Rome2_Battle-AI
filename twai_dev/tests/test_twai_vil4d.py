@@ -15,6 +15,8 @@ import twai_alone as AL
 import twai_paths as P
 import twai_tactics as T
 import twai_village as V
+import twai_bleedgo as BG
+BG.BLG1_ON = False   # BLG1 pin 20.12.: a mode flip test drops the own men in one tick without melee (that would be a bleed); test_twai_blg1.py
 V.VIL4D_UNITS_ON = False   # VIL4d fix pin 09.12.: this test measures the men rule; the unit rule: test_twai_vil4d_fix2.py
 
 MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))   # runtime code (twai_mod/code)

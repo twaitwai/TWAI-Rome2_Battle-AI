@@ -31,6 +31,8 @@ if case ~= "nophase" then
 	function bm:register_phase_change_callback(name, fn) cbs[#cbs + 1] = {name, fn} end
 end
 local function fire(name) for _, c in ipairs(cbs) do if c[1] == name then c[2]() end end end
+-- TK2 21.12.: this test checks the order execution in the same tick, the two-step takeover is off here (test_twai_tk2.py covers it)
+do local w = io.open("twai_takeover_off.txt", "w"); if w then w:close() end end
 dofile("twai_battle4f.lua")
 local function orders(seq, lines)
 	local f = io.open("twai_orders.txt", "w"); f:write("seq=" .. seq .. "\n" .. table.concat(lines, "\n") .. "\nend\n"); f:close()

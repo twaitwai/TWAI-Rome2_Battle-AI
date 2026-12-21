@@ -45,12 +45,12 @@ def digest(texts):
 
 
 EXPECT = {
-    "cli/general/easy": "8f59adf52f3418a8db0575e980bb36ddf3e479009eba30ba33b4ca8860c1fa45",
-    "cli/general/hard": "f983d9dae2cc74931b6af7ec2ecd4fae922a7f0d8214223225eea662b9a6fa76",
-    "cli/general/normal": "511980facd41d362fc9cb11d52aa981eb2bdd690d0a2df2313fceea795d11149",
-    "cli/general2/easy": "d5772fb509793dd518c1b15ce759ca33f860802755757c9c728d1e0d2ac8d5a6",
-    "cli/general2/hard": "7531f09a11ec3b89a18b0e86e5bdbe96d09713a63f83365470c30616db35c8aa",
-    "cli/general2/normal": "f4b2b54a5e365a53bfc6d05c52904b6c071d58827aef0d482687670accc2fe8e",
+    "cli/general/easy": "1b37264dce367daa5677f453a0f6b440391cc1f4f842921aceef838a62bbf648",
+    "cli/general/hard": "71d074b73ffd91997b2300904c280bdca299fb36d4ad76358bed4670d2a40715",
+    "cli/general/normal": "845b1629ecaa48d7b3f6f3a1e28dd7e7ab4d75c8c08678cc822f25a8c9d58504",
+    "cli/general2/easy": "c83725e7baaa326b125cfa23a1b80c390d268bb9f859b5a205e6cc7aa2a4702d",
+    "cli/general2/hard": "846de1ad531e1602ebc192ea7e88f804d2e71481375089afa7acd339ee6844e4",
+    "cli/general2/normal": "4aa4e6404659c1b13c18cb500986539a395c8c62367a56d6d0885e9f6dee5588",
     "sp/grp/bogus/ambush": "589db4ffad0dff5bbe725f3c3a13558d2cac5685b75ee107fe2ab79351333a5d",
     "sp/grp/bogus/empty": "8d85594ae185fcefb707a1f6a9365321c53221fcf889adbb833558e8fbd2f41f",
     "sp/grp/bogus/field": "8d85594ae185fcefb707a1f6a9365321c53221fcf889adbb833558e8fbd2f41f",
@@ -166,12 +166,12 @@ EXPECT = {
 }
 
 EXPECT_T = {
-    "cli/general/easy": "8f59adf52f3418a8db0575e980bb36ddf3e479009eba30ba33b4ca8860c1fa45",
-    "cli/general/hard": "f983d9dae2cc74931b6af7ec2ecd4fae922a7f0d8214223225eea662b9a6fa76",
-    "cli/general/normal": "511980facd41d362fc9cb11d52aa981eb2bdd690d0a2df2313fceea795d11149",
-    "cli/general2/easy": "d5772fb509793dd518c1b15ce759ca33f860802755757c9c728d1e0d2ac8d5a6",
-    "cli/general2/hard": "7531f09a11ec3b89a18b0e86e5bdbe96d09713a63f83365470c30616db35c8aa",
-    "cli/general2/normal": "f4b2b54a5e365a53bfc6d05c52904b6c071d58827aef0d482687670accc2fe8e",
+    "cli/general/easy": "1b37264dce367daa5677f453a0f6b440391cc1f4f842921aceef838a62bbf648",
+    "cli/general/hard": "71d074b73ffd91997b2300904c280bdca299fb36d4ad76358bed4670d2a40715",
+    "cli/general/normal": "845b1629ecaa48d7b3f6f3a1e28dd7e7ab4d75c8c08678cc822f25a8c9d58504",
+    "cli/general2/easy": "c83725e7baaa326b125cfa23a1b80c390d268bb9f859b5a205e6cc7aa2a4702d",
+    "cli/general2/hard": "846de1ad531e1602ebc192ea7e88f804d2e71481375089afa7acd339ee6844e4",
+    "cli/general2/normal": "4aa4e6404659c1b13c18cb500986539a395c8c62367a56d6d0885e9f6dee5588",
     "sp/grp/bogus/ambush": "589db4ffad0dff5bbe725f3c3a13558d2cac5685b75ee107fe2ab79351333a5d",
     "sp/grp/bogus/empty": "3c37c02f9bd34770e6d3febff74cbfca499db74e4f1fb6155e8c2502db9e2cd6",
     "sp/grp/bogus/field": "8d85594ae185fcefb707a1f6a9365321c53221fcf889adbb833558e8fbd2f41f",

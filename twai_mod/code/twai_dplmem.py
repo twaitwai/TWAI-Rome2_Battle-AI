@@ -4,7 +4,7 @@ Part of the elevated read-only helper twai_fatmem.py (no extra admin process). t
 after MM.attach(); attach() starts a daemon thread that shares the helper's read-only game handle, so the fatigue and
 morale cycle (5 s) is neither slowed down nor changed. Nothing here writes into the game process.
 
-What it does (layout from Nachtrag_DPL3a, valid only for Empire.Retail.dll with PE date 0x69ce2041 = twai_fatmem.DLL_TS):
+What it does (layout from Nachtrag_DPL3a, per game from twai_memlayout; Rome II: Empire.Retail.dll with PE date 0x69ce2041 = twai_fatmem.DLL_TS):
 1. Finds the game DLL (module list, else its PE header at CLASSIC_BASE with the date check) and the pointer size.
    No DLL: status "no_dll" (retried). Another PE date or a pointer size other than 4: status "off", one log line.
 2. Scan: aligned 4-byte words equal to base + ITEM_VT in the committed private RW regions, verified by the two other
@@ -15,7 +15,7 @@ What it does (layout from Nachtrag_DPL3a, valid only for Empire.Retail.dll with 
    "gone": true; it stays listed for GONE_KEEP s, then it is dropped. Leaving the battle clears the list.
 4. Output <game>\\twai_deployables_mem.json (atomic write, key "t" is the unix time):
    {"v":1,"t":..,"status":"ok"|"off"|"no_dll"|"scanning","scan_s":..,"items":[{"id","kind","x","z","cos","sin","hp",
-   "flags","gone"}]}. "scanning" only until the first scan of a battle has finished; later re-sweeps stay "ok".
+   "flags","gone"}]}. "no_layout" (DPL4: LAYOUTS[game]["dpl"] is None, nothing else happens). "scanning" only until the first scan of a battle has finished; later re-sweeps stay "ok".
 No owner or side field: once the battle runs, traps hurt everyone. Everything is wrapped: step() never raises.
 Log lines start with "DPL3b:" and go into the fatmem log. DPL3B_ON False: attach() does nothing, no file is written.
 """
@@ -26,10 +26,11 @@ import re
 import struct
 import threading
 import time
+import twai_memlayout as ML   # DPL4: the item layout per game (LAYOUTS[game]["dpl"])
 
 DPL3B_ON = True             # DPL3b: deployables reader in the fatmem helper (False = no thread, no file)
 
-DLL, DLL_TS = "empire.retail.dll", 0x69CE2041     # same build as twai_fatmem.DLL_TS (a test keeps them equal)
+DLL, DLL_TS = "empire.retail.dll", 0x69CE2041     # defaults = the Rome II layout, replaced by set_layout() in attach()
 ITEM_VT, ITEM_VT2, ITEM_COMP = 0x17C6A04, 0x17C6A08, 0x178408C    # vtable RVAs at O+0x00, O+0x0c, O+0x20
 ITEM_SIZE = 0x100           # bytes read per item
 DEF_KEY = 0x44              # definition record + 0x44: pointer to the "deployable_*" key string
@@ -37,6 +38,10 @@ IT_DEF, IT_ID, IT_FLAGS, IT_POS, IT_ROT, IT_HP = 0x10, 0x1C, 0x34, 0x38, 0x5C, 0
 PLACED = 0x00010000         # fix 19.12. (game test 20261219_163739): flags bit set when the item is placed on the map
 PREFIX = "deployable_"
 CLASSIC_BASE = 0x10000000   # the game DLL's own image base, probed when it is not in the module list
+# DPL4: the values above are the Rome II defaults; set_layout() overwrites them from twai_memlayout (key -> constant)
+_LAYOUT_MAP = {"dll": "DLL", "dll_ts": "DLL_TS", "item_vt": "ITEM_VT", "vt2": "ITEM_VT2", "comp": "ITEM_COMP",
+               "def_key": "DEF_KEY", "it_def": "IT_DEF", "it_id": "IT_ID", "it_flags": "IT_FLAGS", "it_pos": "IT_POS",
+               "it_rot": "IT_ROT", "it_hp": "IT_HP", "placed": "PLACED", "prefix": "PREFIX", "base": "CLASSIC_BASE"}
 DLL_SIZE_GUESS = 0x2000000
 PAGE = 4096
 OUT_NAME, STATE_NAME = "twai_deployables_mem.json", "twai_state.txt"
@@ -52,6 +57,13 @@ TICK = 0.5                  # thread period
 BATTLE_AGE = 5.0            # state file younger than this (s): battle active (as twai_fatmem)
 MAX_ITEMS = 400
 ERR_LOG_EVERY = 60.0
+
+
+def set_layout(layout):
+    """Reader process only: the layout dict (twai_memlayout, key "dpl") into the module constants."""
+    g = globals()
+    for k, name in _LAYOUT_MAP.items():
+        g[name] = layout[k]
 
 
 def u32(data, off):
@@ -251,7 +263,8 @@ class DplMem:
     """src: regions(), read(), modules(). clock(): seconds. state_fn() -> (battle active, phase word or None).
     step() does one tick (the thread calls it every TICK s); tests call it with a fake clock."""
 
-    def __init__(self, src, clock, state_fn, out_path, log=None, chunk=CHUNK):
+    def __init__(self, src, clock, state_fn, out_path, log=None, chunk=CHUNK, has_layout=True):
+        self.has_layout = has_layout            # DPL4: False = no deployables layout for this game (status no_layout)
         self.src, self.clock, self.state_fn, self.out_path = src, clock, state_fn, out_path
         self.log = log or (lambda line: None)
         self.chunk = chunk
@@ -270,6 +283,9 @@ class DplMem:
         """True when the game DLL is known and fits. Sets self.status and logs a change once."""
         if self.base is not None:
             return True
+        if not self.has_layout:
+            self._set_status("no_layout", "DPL3b: no_layout, no deployables layout for this game, reader idle")
+            return False
         if self.status in ("off",) and self.img is not None:
             return False
         if self.last_img_try is not None and now - self.last_img_try < IMAGE_RETRY:
@@ -468,11 +484,14 @@ class DplMem:
 
 
 # ---------------------------------------------------------------- twai_fatmem hook
-def attach(core, game, log=None, enabled=None):
+def attach(core, game, log=None, enabled=None, layout_game=None):
     """twai_fatmem.main: DPL.attach(core, game, log). Starts the reader thread; returns it or None (switch off, error)."""
     if not (DPL3B_ON if enabled is None else enabled):
         return None
     try:
+        layout = ML.dpl(layout_game)             # DPL4: None = no layout for this game
+        if layout:
+            set_layout(layout)
         paths = [os.path.join(game, STATE_NAME)]
         try:
             import twai_paths
@@ -484,7 +503,7 @@ def attach(core, game, log=None, enabled=None):
 
         def state():
             return bool(core.battle(core.clock())), find_state_phase(paths)
-        d = DplMem(core.src, core.clock, state, os.path.join(game, OUT_NAME), log)
+        d = DplMem(core.src, core.clock, state, os.path.join(game, OUT_NAME), log, has_layout=bool(layout))
         threading.Thread(target=d.run, name="dpl3b", daemon=True).start()
         if log:
             log("DPL3b: thread started, file %s" % OUT_NAME)

@@ -22,6 +22,15 @@ Rules (switch RAMKEEP_ON in twai_siege.py, hooks in SiegeAttack.gate_update, upd
 3. crew_able(): no other unit is sent to take over a ram whose known crew is alive, not routing and has RM_ABLE_FRAC of
    its men, while that crew keeps its gate job.
 4. ram_crew(): the kept crew at the gate is no unit "waiting in front of it" (gate_update's "not open after all").
+Fix 21.12. (session 20261221_011021, eastern_port_b): A1.5 was sent to take over the ram at the Northeast gate, stood
+14 m from it still wide when its 90 s ran out, mounted it 2 s later (width 24 -> 9) and, with no job, marched to the
+staging line with the ram. The game AI drove A1.3's ram to the Northwest gate (23 m away); the 120 s rule read it as
+"no progress to the Northeast gate" and re-aimed it 200 m away. Switches RAMHOLD_ON and RAMGATE_ON in twai_siege.py:
+5. late() / adopt_holder(): a unit that mounts vehicle i after its take-over of i timed out gets the vehicle's job, as
+   the take-over does ("took over vehicle"). Sally takes no take-over walker.
+6. follow_gate(): while the game AI drives the ram (hands or game) and the crew is on it, a ram that came
+   SG.ATT_RAM_HANDS_GAIN_M closer to another closed gate while not closer to its own gate takes that gate as its job gate
+   (the take-over and RM1 use it); the 120 s clock starts again.
 Log lines start with "Siege attack: RM1:". The module gets the SiegeAttack (sa); it never imports twai_siege or
 twai_tactics at module level (twai_siege imports this module).
 """
@@ -38,6 +47,9 @@ RM_CONTACT_M = 25.0     # ... or own losses in the last RM_LOSS_S s with such an
 RM_LOSS_S = 5
 RM_ALT_M = 5.0          # height gap above this: wall against ground, no melee
 RM_ABLE_FRAC = 0.3      # the crew is able while it has this share of its men at the start
+RM_OWN_ON = True        # RM1 fix 21.12. (battle of 03:33): a second ram the game AI drives gets its gate as job (own_gate)
+RM_OWN_M = 60.0         # owner 21.12.: a ram this close to its own closed gate finishes it when another gate opens
+RM_TURN_M = 8.0         # guessed: a ram that goes this much away from the main gate again heads for another gate
 RM_STALL_LOG_S = 60     # a never commanded crew at the gate with no damage this long is logged (no order)
 
 
@@ -148,7 +160,7 @@ def keep(sa, st, u, j, g):
 
 def _retake(sa, st, u, j, g, i, d, why):
     uid, now = u["id"], st["tick"]
-    for k in ("hands", "hands_moved", "game", "direct", "gate_t", "gate_h", "walk", "at_gate"):
+    for k in ("hands", "hands_moved", "game", "direct", "gate_t", "gate_h", "walk", "at_gate", "pushed", "home"):
         j.pop(k, None)
     sa.hands_off(uid, False)
     sa.hands_tried.add(uid)
@@ -272,3 +284,142 @@ def crew_able(sa, st, i):
     _once(sa, ("able", i, cid), "vehicle %d keeps its crew %s (%d men, alive): no other unit takes it over" % (
         i, cid, u["men"]))
     return True
+
+
+def late(sa, uid, i):
+    """Hook 5a (update_vehicles, take-over timeout): uid did not take over vehicle i in time; it may still mount it."""
+    _mem(sa).setdefault("late", {})[uid] = i
+
+
+def adopt_holder(sa, st, i, u):
+    """Hook 5b (update_vehicles, a narrow holder of vehicle i without a job): the unit whose take-over of i timed out
+    gets the vehicle's job like the take-over branch (fix 21.12.: A1.5 mounted the ram 2 s after its 90 s and marched
+    to the staging line with it). True = adopted."""
+    uid = u["id"]
+    late_i = _mem(sa).get("late") or {}
+    j = sa.veh_job.get(i)
+    kind = sa.veh_kind.get(i)
+    if late_i.get(uid) != i or uid in sa.jobs or kind not in ("ram", "tower", "engine"):
+        return False
+    if not j:   # XB1 21.12. (session 20261221_162317): the old crew (a missile unit, MSC1) had no job: the holder becomes a
+        late_i.pop(uid, None)   # carrier, the normal hand-out gives it a free wall piece or the gate
+        sa.no_reocc.discard(uid)
+        sa.reocc.pop(uid, None)
+        sa.veh_crew[i] = uid
+        sa.kinds[uid] = kind
+        sa.no_equip.discard(uid)
+        _log(sa, "%s holds vehicle %d (%s) after its take-over timed out: a carrier, it gets a free target (XB1)" % (
+            uid, i, kind))
+        return True
+    late_i.pop(uid, None)
+    sa.no_reocc.discard(uid)
+    sa.reocc.pop(uid, None)
+    sa.veh_crew[i] = uid
+    sa.kinds[uid] = kind
+    sa.no_equip.discard(uid)
+    sa.jobs[uid] = {"what": j["what"], "k": j["k"], "pos": j["pos"], "since": st["tick"],
+                    "start_d": _d(_p(u), j["pos"])}
+    _log(sa, "%s holds vehicle %d (%s) after its take-over timed out: it takes the job of the old crew, %s %d "
+         "(fix 21.12.)" % (uid, i, kind, j["what"], j["k"]))
+    return True
+
+
+def _ramming(st, k, m, now):
+    """The health of gate k fell in the last 30 s (seen once per tick)."""
+    h, seq = _health(st, k), m.setdefault("hp", {})
+    if h is None:
+        return False
+    seq[k] = [x for x in seq.get(k, []) if now - x[0] <= 30] + [(now, h)]
+    return max(x[1] for x in seq[k]) - h > 0.005
+
+
+def own_gate(sa, st, foot, gate):
+    """Hook 7 (_new_jobs, every tick), fix 21.12. (battle of 03:33): a second ram crew gets no job (one ram per gate) but
+    stayed in tac.hands_off from the approach on: the game AI drove its ram to the Northwest gate, every TWAI order for it
+    was dropped, and GQ1 held the open Northeast gate for a unit it could not move. Now:
+    - such a crew gets the gate its ram heads for as its job gate, with the game AI (no order, RM1 keeps it on its ram);
+    - another gate opens: within RM_OWN_M of its own closed gate, or ramming it, it finishes; else it joins the others;
+    - a crew without a job that is not at a closed gate is TWAI's again as soon as a gate is open."""
+    SG, now, tac = _sg(sa), st["tick"], sa.tac
+    m = _mem(sa).setdefault("own", {})
+    gates = [g for g in (getattr(tac.city, "gates", None) or []) if g.get("k") is not None and g.get("pos")]
+    opened = [g for g in gates if sa.gate_open(st, g)]
+    for g in gates:
+        _ramming(st, g["k"], m, now)
+    for u in foot:
+        uid, p = u["id"], _p(u)
+        if sa.kinds.get(uid) != "ram":
+            continue
+        j = sa.jobs.get(uid)
+        if j is not None:
+            if j.get("own") and opened and all(g["k"] != j["k"] for g in opened):
+                d = _d(p, j["pos"])
+                if d > RM_OWN_M and not _ramming(st, j["k"], m, now):
+                    sa.jobs.pop(uid)
+                    sa.hands_off(uid, False)
+                    _log(sa, "%s is still %.0f m from its gate and %s is open: it leaves the ram and joins the others" % (
+                        uid, d, opened[0]["name"]))
+            continue
+        if uid not in tac.hands_off or uid in sa.no_equip:
+            continue
+        ref = m.setdefault(uid, {g["k"]: _d(p, g["pos"]) for g in gates})
+        d0 = _d(p, gate["pos"])
+        low = ref["main"] = min(ref.get("main", d0), d0)
+        best = None
+        for g in gates:
+            if g in opened or any(x["what"] == "gate" and x["k"] == g["k"] for x in sa.jobs.values()):
+                continue
+            d = _d(p, g["pos"])
+            if ((d0 >= low + RM_TURN_M or opened) and d < d0 and ref[g["k"]] - d >= SG.ATT_RAM_HANDS_GAIN_M
+                    and (not opened or d <= RM_OWN_M) and (best is None or d < best[1])):
+                best = (g, d)
+        if best is not None and (u.get("width") or 99) < SG.EQUIP_WIDTH_M and sa.phase in ("assault", "breach"):
+            g, d = best
+            sa.jobs[uid] = {"what": "gate", "k": g["k"], "pos": tuple(g["pos"]), "since": now, "start_d": d, "hands": now,
+                            "own": True}
+            sa.hands_tried.add(uid)
+            _log(sa, "the game AI drives the ram of %s (no job so far) to %s: %s (building %d) is its gate now, %.0f m away" % (
+                uid, g["name"], g["name"], g["k"], d))
+        elif opened:
+            sa.hands_off(uid, False)
+            _log(sa, "%s had no ram job and %s is open: TWAI leads it again, it joins the others" % (uid, opened[0]["name"]))
+
+
+def follow_gate(sa, st, j, u, d):
+    """Hook 6 (update_jobs, gate job while the game AI drives the ram): the gate the ram heads for becomes its job gate
+    (fix 21.12.: the game AI drove A1.3's ram to the Northwest gate, TWAI re-aimed it at the Northeast gate 200 m away).
+    Returns the distance to the job gate (new or old)."""
+    SG = _sg(sa)
+    if sa.kinds.get(u["id"]) != "ram" or (u.get("width") or 99) >= SG.EQUIP_WIDTH_M:
+        return d          # off its ram: the crew's way says nothing about the ram's gate
+    gates = [g for g in (getattr(sa.tac.city, "gates", None) or []) if g.get("k") is not None and g.get("pos")]
+    p = _p(u)
+    ref = j.setdefault("gd0", {})
+    for g in gates:
+        ref.setdefault(g["k"], _d(p, g["pos"]))
+    if d < ref.get(j["k"], d):
+        return d          # it comes closer to its own gate
+    best = None
+    for g in gates:
+        if g["k"] == j["k"] or sa.gate_open(st, g):
+            continue
+        d2 = _d(p, g["pos"])
+        if ref[g["k"]] - d2 >= SG.ATT_RAM_HANDS_GAIN_M and (best is None or d2 < best[1]):
+            best = (g, d2)
+    if best is None:
+        return d
+    g, d2 = best
+    old = next((x["name"] for x in gates if x["k"] == j["k"]), str(j["k"]))
+    gain, away = ref[g["k"]] - d2, d - ref.get(j["k"], d)
+    j["k"], j["pos"], j["start_d"] = g["k"], tuple(g["pos"]), d2
+    j["gd0"] = {x["k"]: _d(p, x["pos"]) for x in gates}
+    j.pop("hands_moved", None)
+    if j.get("hands") is not None:
+        j["hands"] = st["tick"]   # the 120 s rule judges the progress to the new gate
+    c = _mem(sa)["crew"].get(u["id"])
+    if c:
+        c.pop("dmin", None)
+        c["gd"] = None            # RM1's "taken away" test measures from the new gate
+    _log(sa, "the game AI drives the ram of %s to %s (%.0f m closer, %.0f m farther from %s): %s (building %d) is its "
+         "gate now, %.0f m away (fix 21.12.)" % (u["id"], g["name"], gain, away, old, g["name"], g["k"], d2))
+    return d2

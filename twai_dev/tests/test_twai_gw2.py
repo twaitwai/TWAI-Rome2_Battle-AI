@@ -6,6 +6,8 @@ own cavalry, (c) no own unit reaches the chaser first and (d) GE2's counter-char
 Claude's withdraw, siege and the switch off unchanged, no raise.
 Synthetic scenes, types from twai_units.json, full Tactician.step plus executor. Start: python test_twai_gw2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_withdrawaway as _WAFX
+_WAFX.WAF1_ON = False   # WAF1 off here (this file checks the first withdraw line, WAF1 puts a run move before it; test_twai_waf1.py checks WAF1)
 import os
 
 import twai_exec as X

@@ -140,8 +140,9 @@ def attack_mode(tac, st, s):
     s["va_units"], s["va_q"] = (no, nh), (qo, qh)
     if mode != cur:
         if cur is not None:   # a new mode: plan anew (before the go also the stage and the go timer)
-            s["aplan"] = None
-            if not s.get("go"):
+            if not s.get("bleed"):   # BLG1: a bleeding army keeps plan and clock
+                s["aplan"] = None
+            if not s.get("go") and not s.get("bleed"):
                 s["t0"] = None
                 s.pop("stage_m", None)
                 s.pop("wait_s", None)

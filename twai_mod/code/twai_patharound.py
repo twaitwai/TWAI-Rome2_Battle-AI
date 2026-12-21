@@ -40,6 +40,7 @@ import twai_pikefront as PF   # PIKE1: no side through an enemy pike or spear fr
 import twai_linedirect as PAD   # PA2: a line member walks straight to the enemy in front of its slot
 import twai_ownrear as OR   # PA3: an all own block is passed on its rear side (OR.PA3_ON)
 import twai_dplroute as DPC   # DPL3c: deployables (switch DPC.DPL3C_ON)
+import twai_dplthru as DT   # DPL6: a rider of a rider-heavy army with no way round the traps rides through them (switch DT.DPL6_ON)
 
 PA1_ON = True             # PA1 (owner 17.11.: new switches on): field moves and attacks go round unit blocks, never through
 
@@ -245,7 +246,7 @@ def _route(ex, u, m, goal, tid, st, foes, move):
     if released:
         mem["rel"][uid] = (tid, goal)
     d = _d(here, goal)
-    dp = DPC.blockers(st, u)   # DPL3c: traps (riders) and barricades seen in memory, no side; never through on the last metres
+    dp = DT.field_dp(mem, uid, tid, goal, DPC.blockers(st, u), 2 * PA1_REACHED_M)   # DPL3c: traps (riders) and barricades seen in memory, no side; never through on the last metres (DPL6: unless marked through)
     fin = d < PA1_FINAL_M and not DPC.ahead(dp, here, goal, max(PA1_CLEAR_M, half_width(u)))
     if fin or any(_d(here, (e["x"], e["z"])) < PA1_MELEE_M for e in foes or ()):
         return None
@@ -322,6 +323,8 @@ def _route(ex, u, m, goal, tid, st, foes, move):
         pick, pf = PF.pa1(ex, u, st, here, goal, tid, sides, pick, bl)
         if pf is not None:
             return pf
+    if pick is None and DT.field_thru(mem, st, u, tid, goal, block, wide):   # DPL6: rider army, no way round the traps: through
+        return _route(ex, u, m, goal, tid, st, foes, move)
     who = "%s (%s)" % (b0["id"], "own" if b0["own"] else "enemy")
     if pick is None and now - h0 >= 2 * PA1_WIDE_S:
         mem["rel"][uid] = (tid, goal)

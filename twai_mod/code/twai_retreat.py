@@ -20,7 +20,9 @@ disengage. Hooks: twai_tactics (BATTLEPLAN_SCHEMA, set_directives, step, endgame
 twai_startplan (schema, build_system_prompt), twai_general2.build_system_prompt. No import of twai_tactics.
 GW1 (21.11., twai_genstay): in a field battle not lost the general's step back (rule 2) stays a move.
 WD3 (25.11., twai_whiteflag): rule 2 only in a lost battle or for a breaking unit, never for LR1/LV6 moves or a
-target behind the own line."""
+target behind the own line.
+RW1g (21.12., twai_rwsiege): in a siege or settlement attack the general never withdraws alone, with the army only outside
+the walls and off every capture point; Claude's withdraw there gets a plausibility check like the field's."""
 import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
@@ -28,6 +30,7 @@ import twai_genclaude as GC   # GW3: Claude's withdraw of the general only as th
 import twai_genstay as GW   # GW1: the general's step back in a battle not lost stays a move
 import twai_giveup as GU
 import twai_whiteflag as WD   # WD3: no white flag from evade moves while the battle is not lost
+import twai_rwsiege as RWS   # RW1g (owner 21.12.): the general of a siege or settlement attack, Claude's withdraw there
 
 RETREAT_WD_ON = True     # owner 12.11.: built ON for his game test
 RW_AWAY_M = 60.0         # a move whose target is this much farther from the nearest enemy = a retreat request
@@ -74,12 +77,16 @@ def claude_wd_refused(tac, st):
     losses Y %), None when it may run: not a field profile (settlement, city, naval: unchanged), TWAI's own lost rules
     true, or balance and losses at the CLAUDE_WD numbers. Never raises (None)."""
     try:
-        if GU.profile(tac).get("kind") != "field" or getattr(tac, "hopeless", False):
+        gsw = RWS.applies(tac)   # RW1g: siege or settlement attack: the check runs there too
+        if (GU.profile(tac).get("kind") != "field" and not gsw) or getattr(tac, "hopeless", False):
             return None
         v = tac.verdict
         TRIP.check("T03-R3", "verdict.level lost but verdict.lost false", lambda: getattr(v, "level", None) == "lost" and not getattr(v, "lost", False), tac)
         if getattr(v, "lost", False) or getattr(v, "level", None) == "lost":
             return None
+        why = RWS.facts(tac, st) if gsw else None   # RW1g: own foot inside, gate open, point held, power
+        if why:
+            return "RW1: Claude's withdraw refused: %s (siege or settlement attack)" % why
         ind = v.ind or v.measure(tac, st)
         bal, loss = ind["balance"], GU.own_losses(ind)
         if bal <= CLAUDE_WD_BAL and loss >= CLAUDE_WD_LOSS:
@@ -140,6 +147,7 @@ def directives(tac, items, st, warn):
     own = {u["id"]: u for u in tac.own(st)}
     foes = tac.foes(st)
     keep = []
+    batch = {d.get("unit") for d in items if d.get("action") == ACTION}   # RW1g: the army's withdraw orders of this batch
     for d in items:
         uid = d.get("unit")
         u = own.get(uid)
@@ -160,12 +168,17 @@ def directives(tac, items, st, warn):
         if d.get("action") == ACTION and RETREAT_WD_ON:
             plaus = claude_wd_refused(tac, st)   # owner 08.12.: plausibility check near TWAI's rules
             if plaus:
-                warn.append("Directive refused: %s withdraw: not plausible, balance and losses too good" % uid)
+                warn.append("Directive refused: %s withdraw: not plausible, %s" % (
+                    uid, plaus.split("refused: ", 1)[-1] if RWS.applies(tac) else "balance and losses too good"))
                 tac.log(plaus)
                 continue
         no = GC.withdraw_refused(tac, st, u, foes) if d.get("action") == ACTION else None   # GW3: a way to save the general exists, no withdraw
         if no:
             warn.append("Directive refused: %s: %s" % (uid, no))
+            continue
+        gs = RWS.gen_stays(tac, st, u, RWS.army_going(tac, st, u, batch) if RWS.applies(tac) else True)   # RW1g
+        if gs:
+            warn.append("Directive refused: %s %s: %s" % (uid, said, gs))
             continue
         if no_leave(tac):
             _refuse(tac, warn, "%s %s refused: %s" % (uid, said, HOLD_NOTE))
@@ -183,6 +196,7 @@ def withdrawn_groups(tac, st, foes, used):
     (Claude, endgame flight), every tick, also outside the hopeless mode."""
     if not RETREAT_WD_ON:
         return []
+    RWS.revoke(tac, st)   # RW1g: a withdrawn general inside the walls or on a capture point is taken back (no WF1 rout)
     out = []
     for uid, why in sorted((getattr(tac, "rw_why", None) or {}).items()):
         u = st["by_id"].get(uid)
@@ -201,6 +215,10 @@ def endgame_flight(tac, st, g, foes):
     without the bridge cap None as well (no walk to the flee point)."""
     if no_leave(tac):
         tac.notes[g["id"]] = "Endgame mode: hold battle, the general fights on"
+        return None
+    gs = RWS.gen_stays(tac, st, g, RWS.army_going(tac, st, g) if RWS.applies(tac) else True)   # RW1g
+    if gs:
+        tac.notes[g["id"]] = "Endgame mode: the general stays (%s)" % gs
         return None
     if not request(tac, g, "endgame mode: flight"):
         return None

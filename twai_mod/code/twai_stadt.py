@@ -334,6 +334,7 @@ class City:
     def load(self, categories=None):
         self.buildings = buildings(self.file("building_list"))
         esc_b, esc_cap = AM.escalation(self)   # CITY-ATT: the game lists the escalation buildings first (Rome II: none)
+        self.esc_n = len(esc_b)   # WSH1: the escalation block the game lists first
         self.buildings = esc_b + self.buildings
         if categories:
             for b in self.buildings:

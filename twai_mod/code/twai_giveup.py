@@ -228,6 +228,8 @@ def unit_group(tac, st, u, foes, used, c, why, wd_log, key, note, sticky=True):
     Owner 12.12.: a phalanx does not flee: last stand in contact, None (normal tactics) without contact."""
     uid = u["id"]
     wd = uid in tac.withdrawn
+    if __import__("twai_rwsiege").gen_stays(tac, st, u, True):   # RW1g: the general inside the walls / on a capture point stays
+        return None
     if GIVEUP_PHALANX_STAY_ON and not wd and phalanx_stays(tac, u):   # owner 12.12.: a phalanx does not flee
         if not c:
             return None   # no contact: it stays with the normal tactics (not used), as the hold profile leaves it

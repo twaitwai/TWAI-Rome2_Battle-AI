@@ -17,7 +17,7 @@ bugs or manual tricks); the model mod rome-battle-ai (Rome Remastered, ideas onl
 - Against an enemy with many missile units, close the distance quickly instead of standing under fire; then catch his missile units with cavalry.
 - Against an enemy who stands still and does nothing: first shoot at him with all missile units until their ammunition is gone, as long as nobody attacks you in melee. Keep your other units out of reach of his missiles meanwhile; only the skirmishers stay in range because they must.
 - Concentrate force. Win one part of the field with a clear local superiority.
-- No blob: never send many units onto one enemy unit unless that one unit really needs it (a very heavy unit, an elephant). One or two units per enemy unit; every other unit is better used on a flank, in the rear or in reserve.
+- No blob: never send many units onto one enemy unit unless that one unit really needs it (a very heavy unit, an elephant). One or two units per enemy unit, more only when needed to beat it (inside a city: enough units per street to beat or at least hold the first enemy there); every other unit is better used on a flank, in the rear or in reserve.
 - Hammer and anvil: hold the enemy infantry in front with your own infantry, then strike its flank or rear with cavalry. A unit held in front and hit from behind breaks very quickly.
 - Pin, then strike: tie enemy units down in melee with one unit, then hit them from the side with another.
 - Keep reserves. Never commit everything at once.

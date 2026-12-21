@@ -25,6 +25,8 @@ Switch LOST1_ON off: the old CMD5c gate. Logs "LOST1: lost (signs: ...) for 20 s
 """
 import sys
 
+import twai_morx as MX   # MORX (e): score_off, the break score for an off-map decision
+
 LOST1_ON = True
 LOST1_SIGNS = 3          # owner 25.11.: this many signs at once ...
 LOST1_HOLD_S = 45        # ... for this many game seconds = lost (owner 08.12.: 20 -> 45)
@@ -118,7 +120,7 @@ def signs(tac, st, board, m, now, why, side="A", ind=None):
     mine, foes = _side(tac, st, side)
     if h1 is not None and mine:
         bad = [u for u in mine if (h1.level(u["id"]) or 0) >= LOST1_WAVER_LEVEL
-               or (h1.score(u["id"]) or 0) >= LOST1_WAVER_SCORE]
+               or (MX.score_off(tac, u["id"]) or 0) >= LOST1_WAVER_SCORE]   # MORX (e): game rout signal for the memory part
         if 2 * len(bad) > len(mine):
             out.append("most units wavering (%d of %d)" % (len(bad), len(mine)))
     g = _general(tac, st, ind, h1, now, side)

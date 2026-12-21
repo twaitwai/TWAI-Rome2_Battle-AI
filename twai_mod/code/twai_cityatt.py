@@ -113,6 +113,14 @@ def step(sa, st, free, foes, add):
         tac, now, m = sa.tac, st["tick"], mem(sa)
         if m["withdraw"]:
             return withdraw(sa, st, free, foes, add, m["withdraw"])
+        pk = __import__("twai_siegecav").rh_pack(sa, st, free, foes, add)   # SCV1 fix 21.12.: riders only, pack too weak
+        if pk:
+            if not tac.cap("withdraw"):
+                _say(sa, "%s: would withdraw, but the bridge has no withdraw (cap): waits as before" % pk)
+                return False
+            m["withdraw"] = pk
+            tac.log(CW.LBL + "%s: the army withdraws (SCV1 rider pack)" % pk)
+            return withdraw(sa, st, free, foes, add, pk)
         why = lost_state(sa, st)
         if why is None:
             m["since"] = None
@@ -144,9 +152,13 @@ def step(sa, st, free, foes, add):
 
 def withdraw(sa, st, free, foes, add, why):
     tac = sa.tac
+    RWS = __import__("twai_rwsiege")   # RW1g (owner 21.12.): the whole army withdraws, the general only from outside the walls, off every point
     for u in free:
         if u.get("kind") == "ship":
             continue
+        if RWS.gen_stays(tac, st, u, True, force=True):
+            continue
         tac.withdrawn.add(u["id"])
-        add(tac.wd_group(st, u, foes, "SG1 city.11: siege equipment lost"), "withdraws (SG1 city.11: %s)" % why)
+        add(tac.wd_group(st, u, foes, "SCV1 rider pack: too weak for the gate" if why.startswith("rider army") else
+                         "SG1 city.11: siege equipment lost"), "withdraws (SG1 city.11: %s)" % why)
     return True

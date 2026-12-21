@@ -262,7 +262,7 @@ VREPLAN_RE = re.compile(r"\bvil_model\(|twai_vilreplan\.vil_model|\bVRP\.")
 VCITY_RE = re.compile(r"\bimport twai_vilcity\b|twai_vilcity\.(?:model|view|scope)\(|\bVC\.(?:model|view|scope|holds)\(")
 BEACH_RE = re.compile(r"(?<![\w.])beach_lines\(|\bL\.beach_lines\(|\bLND\.beach_lines\(")
 # who may read what, and why (a new module is not on a list: add it here only after it asks twai_mapgate)
-ALLOW_STATE = {"twai_mapgate": "the gate", "twai_village": "VIL1 itself (its state and model)",
+ALLOW_STATE = {"twai_mapgate": "the gate", "twai_firesortie": "UF3f: the sortie puts VIL1 in its field mode and back", "twai_village": "VIL1 itself (its state and model)",
                "twai_vilcity": "VIL1 family: lends the model to the city modules of the ground fight",
                "twai_vildef": "VIL1 family: ground defence (gap holders, reserve)",
                "twai_vilreplan": "VIL1 family: ground plan",
@@ -273,7 +273,7 @@ ALLOW_VMODEL = {"twai_mapgate": "the gate", "twai_village": "VIL1 itself", "twai
                 "twai_vilreplan": "VIL1 family: ground plan", "twai_fort": "encampment model (FortModel), no settlement map pick",
                 "twai_vilbrief": "VIL1 family: Claude's village text", "twai_phaloff": "VIL1 family: phalanx off in the streets",
                 "twai_vil5": "VIL1 family: street route", "twai_route": "street knots of the ground fight"}
-ALLOW_VIL1 = {"twai_village": "VIL1 itself", "twai_route": "street net of the ground fight", "twai_vilattr": "VIL1 family",
+ALLOW_VIL1 = {"twai_village": "VIL1 itself", "twai_vilseal": "VIL8: VIL1 gap widths", "twai_route": "street net of the ground fight", "twai_vilattr": "VIL1 family",
               "twai_vilpush": "VIL1 family",
               "twai_vilthreat": "VIL6 family: the holder plan of the VIL1 state", "twai_vilway": "VIL6b family: the VIL1 state for the street blocks"}
 ALLOW_HINT = {"twai_village": "builds the village hint lines", "twai_stadt": "builds the city hint lines",

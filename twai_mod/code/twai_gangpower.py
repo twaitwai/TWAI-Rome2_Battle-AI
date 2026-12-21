@@ -19,6 +19,7 @@ import math
 import twai_tactics as T
 import twai_groundfx as GX   # TR1: ground effects and height in the GP strength (switch twai_terrainmap.TR1_ON)
 import twai_terrainmap as TM
+import twai_morx as MX   # MORX (f): the weight per morale point follows the morale values of the load order
 
 GP2_ON = True             # GP2 23.11. + GP2b: softer stat part, charge, flank 1.2 by unit count (False = as before)
 GP_CHARGE_W = 0.12        # Claude's number: one charge point of a cavalry unit is worth this many matchup points
@@ -102,7 +103,7 @@ def edge(tac, a, e):
         s += cw * (da.get("charge") or 0)
     if T.is_cav(re_):
         s -= cw * (de.get("charge") or 0)
-    s += GP_MORALE_W * ((da.get("morale") or 0) - (de.get("morale") or 0))
+    s += GP_MORALE_W * MX.w_factor(tac.db) * ((da.get("morale") or 0) - (de.get("morale") or 0))
     return max(-GP_EDGE_CAP, min(GP_EDGE_CAP, s))
 
 

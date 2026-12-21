@@ -42,11 +42,15 @@ import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_cavapproach as CA
+import twai_dplroute as DPC   # DPL3c: the pack never takes a trap street (DPL6: unless no other way and the army is rider-heavy)
+import twai_dplthru as DT     # DPL6: a rider-heavy army with no way round the traps rides through them (switch DT.DPL6_ON)
 import twai_forecast as FC
 import twai_route as RT
 import twai_streets as STR
 import twai_vilrider as VRL   # VIL4d fix 15.12.: the riders of a village attack (switch VIL4D_RIDER_SIDES_ON)
+import twai_stageslot as STS   # STS1: spots beside each other by the real widths (switch STS.STS1_ON)
 import twai_strength as STR1M
+import twai_throat as THR   # THR1: spears in the gate throat, riders back out, idle riders (switch THR.THR1_ON)
 
 SCV1_ON = True               # switch (owner 06.12.2026)
 SCV1_VIL_ON = True           # SCV1 fix 09.12. (owner): the same rider rule when TWAI attacks a village (vil_riders, gaps as entries)
@@ -83,6 +87,26 @@ SCV1_RH_SHARE = 0.7          # guessed: rider share (men-weighted power, the gen
 SCV1_RH_OUT = 0.1            # ... and it stays so until the share falls this far below (no flicker)
 SCV1_RH_FOOT_MEN = 20        # guessed: a melee foot unit with fewer men is not fit to take a gate
 SCV1_RH_UNITS = 2            # fallback when twai_siege.ATT_BURN_UNITS is unreadable: the units a gate job takes
+SCV1_RH_PACK_ON = True       # SCV1 fix 21.12. (owner 21.12.): equipment crews are no fit foot; riders only: one pack check, else withdraw
+SCV1_WALLFOOT_ON = True      # SCV1 fix 21.12.b (owner test 20261221_134418): tower and ladder carriers storm the wall:
+                             # they are fit foot; only gate and engine crews (ram, engine) are not (owner: riders and missiles only)
+_WALL_EQ = ("tower", "ladder")
+SCV1_RAMFOOT_ON = True       # SCV1 fix 21.12.c (owner 21.12.: "den sinn sehe ich nicht"): ram and engine crews are
+                             # fit foot too; they secure the gate once it breaks, and no withdraw while they ram
+SCV1_RH_PACK_S = 10          # as twai_cspack.PK_HOLD_S: one pack decision per 10 s; two "no" in a row withdraw the army
+SCV1_FOOT_FAR_M = 200.0      # guessed (owner 21.12.): a foot unit farther than this from the sector gate is no gate foot ...
+SCV1_FOOT_NEAR_M = 20.0      # ... until it is this much closer again (no flicker on the border)
+SCV1_FOOT_STAGE_M = 60.0     # as twai_siege.ATT_STAGE_NEAR_M: foot at the staging line (out of tower range, often 200 m+) is not far
+SCV1_PACK_R = 0.9            # owner 21.12.: the rider pack attacks the gate area from this local power ratio (not FC's bar)
+SCV1_PACK_FREE_S = 120       # guessed (owner 21.12.): two "no" and the assault this long running: withdraw without contact
+SCV1_PACK_IN_ON = True       # SCV1 fix 21.12.: gate area clear but no open way for a single rider: the pack weighs the fronts inside
+SCV1_PACK_KEEP_ON = True     # SCV1 fix 21.12.: a pack riding in keeps its yes (whole pack counted) until the ratio is clearly low
+SCV1_PACK_KEEP_R = 0.7       # guessed (owner 21.12.): ... below this ratio the committed pack says no and rides back to its gather point
+SCV1_FW_ON = True            # SCV1 fix 21.12. b (owner 21.12.): own foot clearly too weak for the city: the riders go in with the foot wave
+SCV1_FW_R = 0.5              # guessed (owner 21.12.): own foot power below this share of the defenders near the gate and its ways is too weak ...
+SCV1_FW_OUT = 0.65           # guessed: ... and stays so until the share rises above this (no flicker)
+SCV1_FW_M = 250.0            # guessed: defenders inside this near the inner gate side or the way to the square count
+SCV1_FW_WAY_M = 60.0         # guessed: ... "near the way": this close to the gate's way to the square
 LBL = "SCV1: "
 
 
@@ -236,6 +260,7 @@ def is_open(sa, st, foes, entry):
     tac, now, c = sa.tac, st["tick"], sa.tac.city
     m, name = _mem(sa), entry["name"]
     byp = SCV1_RH_ON and bypass(sa, st)      # SCV1 fix 12.12.: rider army, no fit foot: no foot to wait for
+    weak = fw_on(tac, st)       # SCV1 fix 21.12. b: the foot is too weak: no hold and pin to wait for (gate area, THR1 stay)
     if m["tick"].get(name) == now:
         return m["open"].get(name, False)
     live = STR.Spread.live(sa, foes)
@@ -251,12 +276,13 @@ def is_open(sa, st, foes, entry):
     taken = m.setdefault("taken", {})
     if near:
         taken[name] = False
-    elif held or byp:
+    elif held or byp or weak:
         taken[name] = True
-    if taken.get(name) and not near and (pin or byp):
+    if taken.get(name) and not near and (pin or byp or weak):
         m["open_t"][name] = now
         why = "own foot (%s) holds the gate area and pins %s" % (held[0]["id"], ", ".join(pin)) if held and pin else (
             "rider army, no fit foot to wait for: free of enemies" if byp else
+            "own foot too weak for the city, the riders go in with it: free of enemies" if weak else
             "the gate area was held, own foot pins %s" % ", ".join(pin))
     elif near:
         why = "%s stands in the gate area (%.0f m from the inner gate side, %.0f m from the riders' spot)" % (
@@ -267,6 +293,8 @@ def is_open(sa, st, foes, entry):
         why = "own foot pins no enemy inside yet"
     t = m["open_t"].get(name)
     ok = not near and t is not None and now - t <= SCV1_OPEN_KEEP_S     # an enemy in the gate area closes it at once
+    if ok and THR.closed(sa, st, foes, entry):    # THR1: enemy spears in the gate throat close it for riders, bypass too
+        ok, why = False, "THR1: " + THR.reason(sa, entry)
     if m["open"].get(name) != ok:
         tac.log(LBL + ("%s open for the riders: %s" % (name, why) if ok else "riders wait outside %s: %s" % (name, why)))
     m["open"][name], m["tick"][name], m["why"] = ok, now, why
@@ -307,16 +335,20 @@ def _base(sa, entry):
     return m["spots"][key]
 
 
-def spot(sa, entry, uid):
+def spot(sa, entry, uid, u=None):
     """The spot of rider uid outside the gate: _base, side by side by slot (0, +1, -1, +2 ...)."""
     m, c = _mem(sa), sa.tac.city
     i = m["slot"].setdefault(uid, len(m["slot"]))
-    key = (entry["name"], i)
+    step = STS.gate_step(sa, [u] if u else [], SCV1_SPOT_SIDE_M)   # STS1 (owner 21.12.): the real rider widths
+    key = (entry["name"], i, round(step))
     if key not in m["spots"]:
         base, gp = _base(sa, entry), tuple(entry["pos"])
         v = (base[0] - gp[0], base[1] - gp[1])
         L = math.hypot(*v) or 1.0
         sd = m["spots"].get((entry["name"], "side"))   # fix 06.12.: beside the foot, the next spots farther out
+        if STS.STS1_ON:
+            m["spots"][key] = STS.gate_spot(sa, i, base, (v[0] / L, v[1] / L) if L > 1.0 else (0.0, 1.0), sd, step)
+            return m["spots"][key]
         k = i if sd else (i + 1) // 2 * (1 if i % 2 else -1)
         p = (base[0] + sd[0] * k * SCV1_SPOT_SIDE_M, base[1] + sd[1] * k * SCV1_SPOT_SIDE_M) if sd else             (base[0] - v[1] / L * k * SCV1_SPOT_SIDE_M, base[1] + v[0] / L * k * SCV1_SPOT_SIDE_M)
         m["spots"][key] = p if k == 0 or c.is_inside(p[0], p[1]) is not True else base
@@ -344,7 +376,14 @@ def wait(sa, st, u, entry, add, why, foes=()):
     where it stands (no way back out through the throat the foot uses). Returns "spot" or "halt"."""
     tac, c, now = sa.tac, sa.tac.city, st["tick"]
     uid, here, name, gate = u["id"], _p(u), "Cavalry %s" % u["id"], entry["name"]
+    if why != "waits for the gate":
+        mm = _mem(sa)
+        if now - mm.get("noway", -99999) > 2 * SCV1_RETRY_S:
+            mm["noway0"] = now      # the first refusal of this row
+        mm["noway"] = now           # SCV1 fix 21.12.: the street net refused a rider (rh_pack, _pack_inside)
     if c.is_inside(here[0], here[1]) is True:
+        if THR.idle(sa, st, u, entry, add, foes, why):    # THR1: idle inside 15 s: soft target or back to its gate
+            return "go"
         add(CA._halt(name, uid), "street net: holds where it stands (SCV1: %s)" % why)
         _say(sa, ("halt", uid, why), now, "%s holds where it stands in the city: %s" % (uid, why))
         return "halt"
@@ -354,7 +393,7 @@ def wait(sa, st, u, entry, add, why, foes=()):
         q.gates[gate] = {}
         _mem(sa)["retry"][uid] = now + SCV1_RETRY_S
         tac.log(LBL + "%s gives %s back (%s), waits at its spot outside, next try in %d s" % (uid, gate, why, SCV1_RETRY_S))
-    to = spot(sa, entry, uid)
+    to = spot(sa, entry, uid, u)
     _march(add, name, uid, to, [], "waits at its spot %.0f m outside %s (SCV1: %s)" % (SCV1_SPOT_M, gate, why))
     if why != "waits for the gate":
         _say(sa, ("wait", uid, why), now, "%s waits at its spot outside %s: %s" % (uid, gate, why))
@@ -390,8 +429,10 @@ def _ready(sa, st, foes, cav, gq, entry, used, add):
             i = min(j for j in range(len(free) + len(taken) + 1) if j not in taken)
             m["slot"][u["id"]] = i
             taken.add(i)
+    STS.gate_step(sa, free, SCV1_SPOT_SIDE_M)
     live = STR.Spread.live(sa, foes)
     open_ = is_open(sa, st, foes, entry)
+    THR.note(sa, st, free, entry)    # THR1: riders seen outside came from outside
     ride = set()
     for u in free:
         uid, inside = u["id"], c.is_inside(u["x"], u["z"]) is True
@@ -399,6 +440,7 @@ def _ready(sa, st, foes, cav, gq, entry, used, add):
         if _riding(sa, uid):
             ride.add(uid)
         elif mo is not None:   # SCV1 fix 15.12. (twai_scvspear): a rider is not kept in melee with refused spears
+            mo = THR.fix_out(sa, st, u, mo, entry)    # THR1: from outside: back out through the entry, not into the city
             add(CA._move("Cavalry %s" % uid, uid, mo[0]), "leaves spears without own foot on them (SCV1 fix 15.12.)")
         elif inside and any(_d(_p(u), _p(e)) <= SCV1_MELEE_M for e in live):
             add({"name": "Cavalry %s" % uid, "units": [uid], "task": "keep"},
@@ -706,11 +748,12 @@ _NOT_FIT = ("missile_inf", "javelin_inf", "artillery")
 _EQUIP = ("tower", "ram", "engine", "ladder")
 
 
-def rh(tac, st):
+def rh(tac, st, say=True):
     """Once per tick: {on, bypass, share, fit, riders}. on: the army is rider-heavy (rider share of the men-weighted power,
     the general not counted, at least SCV1_RH_SHARE; latched until it falls SCV1_RH_OUT below) or no fit foot unit is
     left while riders live. fit: melee foot units alive with at least SCV1_RH_FOOT_MEN men. bypass: on and (no fit foot
-    or a village attack): the foot rules of this module do not wait for foot. Logs when the state changes."""
+    or a village attack): the foot rules of this module do not wait for foot. Logs when the state changes (say False: no
+    log line, DPL6 asks it in the field, twai_dplthru.heavy)."""
     m = tac.__dict__.get("_scv1_rh")
     if m is None:
         m = tac.__dict__["_scv1_rh"] = {"on": False, "bypass": False, "share": 0.0, "fit": 0, "riders": 0, "tick": None,
@@ -733,7 +776,8 @@ def rh(tac, st):
             if tac.is_cav_unit(u):
                 rid += w
                 nr += 1
-            elif u.get("kind") == "inf" and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN and tac.eff_role(u) not in _NOT_FIT:
+            elif u.get("kind") == "inf" and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN and tac.eff_role(u) not in _NOT_FIT \
+                    and not crew(tac, st, u) and not foot_out(tac, st, u):    # SCV1 fix 21.12.: no ram crew, no broken or far unit
                 fit += 1
     except Exception as ex:  # noqa
         getattr(tac, "log", lambda *_: None)(RHL + "error %r (share), no rider army" % (ex,))
@@ -746,7 +790,7 @@ def rh(tac, st):
     byp = on and (fit == 0 or vil)
     m.update(on=on, bypass=byp, share=share, fit=fit, riders=nr)
     key = (on, byp)
-    if m["said"] != key:
+    if say and m["said"] != key:
         was, m["said"] = m["said"], key
         if on:
             tac.log(RHL + "rider-heavy army (%d riders, %.0f %% of the power, %d fit foot units): %s" % (
@@ -769,7 +813,7 @@ def bypass(sa, st):
 def rh_pinned(sa, st, F, pinned):
     """twai_streets.Spread._cav_step after its inf-only pinned list: under the bypass every front counts as pinned (the
     riders are the pinners); CA.fit still filters spear fronts (never frontally at spears)."""
-    return list(F.values()) if bypass(sa, st) else pinned
+    return list(F.values()) if (bypass(sa, st) or fw_on(sa.tac, st)) else pinned   # fix 21.12. b: weak foot too
 
 
 def rh_city(sa, st):
@@ -822,7 +866,8 @@ def rh_burn(sa, st, foot, cav):
         def ok(u):
             return u["id"] not in busy and not u.get("routing") and (u.get("men") or 0) > 0
         fit = [u for u in foot if ok(u) and u.get("kind") == "inf" and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN
-               and tac.eff_role(u) not in _NOT_FIT and sa.kinds.get(u["id"]) not in _EQUIP + ("unknown",)]
+               and tac.eff_role(u) not in _NOT_FIT and sa.kinds.get(u["id"]) not in _EQUIP + ("unknown",)
+               and not crew(tac, st, u) and not foot_out(tac, st, u)]     # SCV1 fix 21.12.: crews, broken and far units
         pool, who = (fit, "fit foot") if fit else ([u for u in cav if ok(u) and tac.eff_role(u) in ("shock_cav", "melee_cav")],
                                                    "melee riders")
         if not pool:
@@ -845,3 +890,435 @@ def m_said(sa, key):
         return False
     s[key] = True
     return True
+
+
+# ---------------------------------------------------------------- SCV1 fix 21.12. (owner game test 21.12.)
+# The army had 9 riders, 2 spears and 2 ram crews: rh counted the ram crews as fit foot (4 fit), so the bypass stayed off
+# and the riders waited for foot that never holds the gate area. 1. A unit that carries or holds siege equipment is no
+# fit foot (crew). 2. The gate stays secured first (is_open, THR1: unchanged). 3. Riders and missiles only (bypass, no
+# village): the riders as ONE pack weigh the enemies in the gate area (the strongest spear first, his support within
+# FC_HELP_M and the joiners by twai_forecast, KU1 bar) once per SCV1_RH_PACK_S. Yes: gate closed: the rh_burn job;
+# gate open: the free riders attack the gate area as a pack, is_open lets them in once it is clear. Two "no" in a row:
+# twai_cityatt.step withdraws the army (the SG1 city.11 withdraw path). Logs "SCV1 fix rider pack: ".
+PKL = "SCV1 fix rider pack: "
+
+
+def crew(tac, st, u):
+    """True when u carries or holds siege equipment: an equipment guess (twai_siege kinds, not shown empty), the crew of
+    a vehicle still on the field, a take-over or an equipment job. Never raises; False without a siege attack."""
+    try:
+        sa = tac.__dict__.get("siege_attack")
+        if not SCV1_RH_PACK_ON or sa is None:
+            return False
+        uid = u["id"]
+        if SCV1_RAMFOOT_ON:
+            return False   # SCV1 fix 21.12.c: every crew is foot
+        if SCV1_WALLFOOT_ON:
+            return _gate_crew(sa, st, uid)
+        if uid in (getattr(sa, "jobs", None) or {}) or uid in (getattr(sa, "reocc", None) or {}):
+            return True
+        if (getattr(sa, "kinds", None) or {}).get(uid) in _EQUIP + ("unknown",) and uid not in getattr(sa, "no_equip", ()):
+            return True
+        veh = st.get("vehicles") or {}
+        return any(c == uid and i in veh for i, c in (getattr(sa, "veh_crew", None) or {}).items())
+    except Exception:  # noqa
+        return False
+
+
+def _gate_crew(sa, st, uid):
+    """SCV1 fix 21.12.b: crew() with SCV1_WALLFOOT_ON: only a unit bound to a gate or engine is no fit foot. A wall piece job,
+    a tower or ladder (guess or vehicle kind) or an unknown guess is foot that storms the wall and counts as fit."""
+    vk = getattr(sa, "veh_kind", None) or {}
+    j = (getattr(sa, "jobs", None) or {}).get(uid)
+    if j is not None and j.get("what") != "wall piece":
+        return True
+    r = (getattr(sa, "reocc", None) or {}).get(uid)
+    if r is not None and vk.get(r.get("i")) not in _WALL_EQ + (None,):
+        return True
+    k = (getattr(sa, "kinds", None) or {}).get(uid)
+    if k in ("ram", "engine") and uid not in getattr(sa, "no_equip", ()):
+        return True
+    veh = st.get("vehicles") or {}
+    try:
+        return any(c == uid and i in veh and vk.get(i) in ("ram", "engine")
+                   for i, c in (getattr(sa, "veh_crew", None) or {}).items())
+    except Exception:  # noqa
+        return False
+
+
+def foot_out(tac, st, u):
+    """SCV1 fix 21.12. (owner 21.12.): the reason text when the foot unit u is no fit gate foot, else "". 1. About to rout or
+    broken: H1 break score at the "about to rout" band or combat state 5 (a routing unit never counts anyway). 2. Farther
+    than SCV1_FOOT_FAR_M from the sector gate, or SCV1_FOOT_STAGE_M beyond the staging line when that lies farther out (back
+    SCV1_FOOT_NEAR_M closer it counts again); siege attacks only. Logs
+    once per unit and reason. Never raises."""
+    try:
+        if not SCV1_RH_PACK_ON:
+            return ""
+        h1, uid, why, kind = getattr(tac, "h1", None), u["id"], "", ""
+        if h1 is not None:
+            lv, sc = h1.level(uid), h1.score(uid)
+            CS = __import__("twai_combatstate")
+            if (lv is not None and lv >= 5) or (sc is not None and sc >= CS.BANDS[0][0]):
+                why = kind = "about to rout" if (lv or 0) < 5 else "broken"
+        sa = tac.__dict__.get("siege_attack")
+        far = tac.__dict__.setdefault("_scv1_far", set())
+        if not why and sa is not None and tac.__dict__.get("_vilsa") is None and (getattr(sa, "sector", None) or {}).get("gate"):
+            gp = tuple(sa.sector["gate"]["pos"])
+            lim = SCV1_FOOT_FAR_M
+            if SCV1_PACK_IN_ON and sa.tac.city.is_inside(u["x"], u["z"]) is True:
+                lim = float("inf")      # inside the walls: it came through the gate, never "far" (the rule is for foot outside)
+            if (sa.sector or {}).get("stage"):
+                lim = max(lim, _d(tuple(sa.sector["stage"]), gp) + SCV1_FOOT_STAGE_M)   # the army waits at the staging line
+            d = _d(_p(u), gp)
+            if d > lim or (uid in far and d > lim - SCV1_FOOT_NEAR_M):
+                far.add(uid)
+                why, kind = "%.0f m from the gate" % d, "far"
+            else:
+                far.discard(uid)
+        if why:
+            said = tac.__dict__.setdefault("_scv1_footsaid", set())
+            if (uid, kind) not in said:
+                said.add((uid, kind))
+                tac.log(RHL + "%s is no gate foot (%s)" % (uid, why))
+        return why
+    except Exception:  # noqa
+        return ""
+
+
+def foot_inside(sa, st):
+    """The fit melee foot units (as rh counts them) that are inside the walls."""
+    tac, c = sa.tac, sa.tac.city
+    return [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing") and (u.get("men") or 0) >= SCV1_RH_FOOT_MEN
+            and not _is_gen(tac, u) and tac.eff_role(u) not in _NOT_FIT and c.is_inside(u["x"], u["z"]) is True
+            and not crew(tac, st, u) and not foot_out(tac, st, u)]
+
+
+def _pack_gate(sa, st):
+    c = sa.tac.city
+    if sa.open_gates:
+        stage = (sa.sector or {}).get("stage") or c.plaza
+        return min([g for g in c.gates if g["name"] in sa.open_gates], key=lambda g: _d(g["pos"], stage)), True
+    return sa.sector["gate"], False
+
+
+def _pack_area(sa, st, foes, gate):
+    """The enemies that keep the gate shut for the riders, a superset of is_open's near: ground enemies within
+    SCV1_HOLD_M of the gate, within SCV1_CLEAR_M of its inner side or of the riders' spot, and THR1's throat spears."""
+    tac, gp = sa.tac, tuple(gate["pos"])
+    pts = [(gp, SCV1_HOLD_M)]
+    for f in (lambda: tuple(sa.inner_target(gate)), lambda: tuple(_base(sa, gate))):
+        try:
+            pts.append((f(), SCV1_CLEAR_M))
+        except Exception:  # noqa
+            pass
+    out = [e for e in foes if not e.get("routing") and e.get("visible") is not False and e.get("kind") != "ship"
+           and tac.elevated(e) is not True and any(_d(_p(e), q) <= r for q, r in pts)]
+    try:
+        out += [e for e in THR.spears(sa, st, foes, gate) if e not in out]
+    except Exception:  # noqa
+        pass
+    return out
+
+
+def _pack_inside(sa, st, foes, gate, live, m):
+    """SCV1 fix 21.12. (crash_0344: 32 riders admitted, 32 gave the gate back): the gate is open, its area is clear, but the
+    street net has no way for a single rider (every front holds spears): the pack weighs the fronts in the city instead.
+    [(metres by the streets, enemies)], the nearest first; streets of other spear fronts and trap streets are closed.
+    [] while no rider was refused lately or a rider still rides (the street net goes on)."""
+    if not SCV1_PACK_IN_ON:
+        return []
+    now, t, c = st["tick"], _mem(sa).get("noway"), sa.tac.city
+    if any(_riding(sa, u["id"]) for u in live):
+        _mem(sa).pop("noway", None)     # a rider found a way: a new row of refusals starts
+        t = None
+    if not m.get("in") and (t is None or now - t > 2 * SCV1_RETRY_S):
+        return []
+    if m.get("foot") and not m.get("weak") and not m.get("in") and now - _mem(sa).get("noway0", now) < SCV1_RH_PACK_S:
+        return []       # own foot fights inside: its pins get their time first (CA_PIN_S), then the pack is asked
+    en, out = STR.Spread.live(sa, foes), []
+    if not en:
+        return []
+    inner = tuple(sa.inner_target(gate))
+    if getattr(c, "nodes", None):
+        F, n = STR.fronts(c, en), c.node_at(inner[0], inner[1], near_m=120.0)
+        for fr in F.values():
+            ws = [STR.path(c, {n: 0.0}, q, _pack_shut(sa, F, fr)) for q in _ends(fr)] if n is not None else []
+            ws = [w[0] for w in ws if w is not None]
+            if ws:
+                out.append((min(ws), fr["foes"]))
+    if not out:     # no street net or no front to reach: his men in the city are one group
+        out = [(min(_d(_p(e), inner) for e in en), en)]
+    return sorted(out, key=lambda q: (q[0], q[1][0]["id"]))
+
+
+def _ends(fr):
+    return [fr["node"]] if fr["edge"] is None else [fr["edge"]["a"], fr["edge"]["b"]]
+
+
+def _pack_shut(sa, F, fr):
+    """Street ids the pack never takes on its way to the front fr: traps (DPL3c) and the streets of other spear fronts."""
+    c, out = sa.tac.city, set()
+    for f2 in F.values():
+        if f2["key"] != fr["key"] and any(CA.is_spear(sa.tac, e) for e in f2["foes"]):
+            out |= STR.front_edges(c, f2)
+    return (out - STR.front_edges(c, fr)) | set(DPC.trap_ids(c))
+
+
+def _pack_way(sa, st, foes, gate, u, x, m):
+    """The street points still ahead of rider u on its way to the enemy x (gate first when it stands outside), None without
+    a way. Planned once per target (again when x left its place by SCV1_STRIKE_M): points passed are never ridden again."""
+    c, sp, w = sa.tac.city, getattr(sa, "spread", None), m.setdefault("ways", {}).get(u["id"])
+    if sp is None or not getattr(c, "nodes", None):
+        return None
+    if w is None or w["x"] != x["id"] or _d(w["at"], _p(x)) > SCV1_STRIKE_M:
+        F = STR.fronts(c, STR.Spread.live(sa, foes))
+        fr = next((f for f in F.values() if any(e["id"] == x["id"] for e in f["foes"])), None)
+        k, src, pre, _ref = sp.start(sa, u, gate)
+        av = _pack_shut(sa, F, fr) if fr is not None else ()
+        ws = [q for q in (STR.path(c, src, n, av) for n in _ends(fr)) if q is not None] if fr is not None and k is not None else []
+        thru = False
+        if not ws and fr is not None and k is not None and DT.heavy(sa.tac, st):    # DPL6: no way round the traps: through them
+            with DPC.lift():
+                ex = DPC.cav_net(c, (), None)[1]
+                ws = [q for q in (STR.path(c, src, n, _pack_shut(sa, F, fr), ex) for n in _ends(fr)) if q is not None]
+            thru = bool(ws)
+        if not ws:
+            return None
+        pick = min(ws, key=lambda q: DT.key(c, q, thru))
+        if thru:
+            DT.note(sa.tac, st, u["id"], c, pick[1])
+        pts = [tuple(q) for q in pre] + RT.knots(c, pick[1], None, last_node=False)
+        w = m["ways"][u["id"]] = {"x": x["id"], "at": _p(x), "pts": pts}
+    P = w["pts"]
+    while P and (_d(_p(u), P[0]) <= 20.0 or (len(P) > 1 and _d(_p(u), P[1]) <= _d(P[0], P[1]))):
+        P.pop(0)
+    return list(P)
+
+
+def _pack_ride(sa, st, foes, gate, live, ids, x, m, add):
+    """The pack rides at x in the city: by the streets, gathers SCV1_STRIKE_M before it (SCV1_HOLD_S at most), then all
+    attack; a rider in melee fights on where it is (NR1)."""
+    tac, now = sa.tac, st["tick"]
+    en = STR.Spread.live(sa, foes)
+    out = [e for e in foes if tac.city.is_inside(e["x"], e["z"]) is not True]
+    if m.get("x0") != x["id"]:
+        m.update(x0=x["id"], arr=None, rel=False, ways={}, gp=None)
+    if m["arr"] is None and any(_d(_p(u), _p(x)) <= SCV1_STRIKE_M for u in live):
+        m["arr"] = now
+        m["gp"] = _p(min(live, key=lambda u: _d(_p(u), _p(x))))     # the gather point (a "no" sends the pack back here)
+    if m["arr"] is not None and (now - m["arr"] >= SCV1_HOLD_S or any(tac.contacts(u, en) for u in live)
+                                 or all(_d(_p(u), _p(x)) <= SCV1_MATE_M for u in live)):
+        m["rel"] = True
+    for u in live:
+        if u["id"] not in ids or tac.contacts(u, out):      # melee outside the city: keeps it, as at the gate area
+            continue
+        uid, con, name = u["id"], tac.contacts(u, en), "Rider pack %s" % u["id"]
+        way = None if con or _d(_p(u), _p(x)) <= SCV1_STRIKE_M else _pack_way(sa, st, foes, gate, u, x, m)
+        if way is not None:
+            _march(add, name, uid, _p(x), way, "rider pack: rides by the streets at %s (SCV1 fix 21.12.)" % x["id"])
+        elif con or m["rel"] or _d(_p(u), _p(x)) > SCV1_STRIKE_M:
+            tg = x["id"] if not con or any(e["id"] == x["id"] for e in con) else con[0]["id"]
+            add({"name": name, "units": [uid], "task": "attack", "target": tg, "run": True, "on_target_lost": "halt"},
+                "rider pack: attacks %s in the city (SCV1 fix 21.12.)" % tg)
+        else:
+            add(CA._halt(name, uid), "rider pack: waits %.0f m before %s for the others (SCV1 fix 21.12.)" % (
+                _d(_p(u), _p(x)), x["id"]))
+
+
+def rh_pack(sa, st, free, foes, add):
+    """twai_cityatt.step (owner rule 3, 21.12.): a siege army with riders and missiles only. None = the old path goes on
+    (no pack question, or the pack may take the gate); a text = the army withdraws (the caller does it)."""
+    try:
+        tac, now = sa.tac, st["tick"]
+        m = _mem(sa).setdefault("pack", {"t": None, "go": True, "no": None, "r": 0.0, "a0": None})
+        if sa.phase not in ("assault", "breach", "city") or (m["a0"] is not None and m["a0"] > now):
+            m["a0"] = None          # the assault clock (owner rule 3): runs while the assault phase or a later one is on
+        elif m["a0"] is None:
+            m["a0"] = min(now, getattr(sa, "phase_t", now)) if sa.phase == "assault" else now
+        byp = bypass(sa, st)
+        # rider-heavy army whose fit foot is inside: the pack is asked about the fronts inside only, a "no" = the riders wait
+        m["foot"] = not byp and SCV1_PACK_IN_ON and SCV1_RH_PACK_ON and rh(tac, st)["on"] and bool(foot_inside(sa, st))
+        m["weak"] = _fw_pack(sa, st, foes) if not byp and SCV1_PACK_IN_ON else False    # fix 21.12. b: weak foot, its wave goes in
+        m["foot"] = m["foot"] or m["weak"]
+        if not (SCV1_RH_PACK_ON and SCV1_RH_ON and SCV1_ON) or not (byp or m["foot"]) or tac.__dict__.get("_vilsa") is not None \
+                or sa.phase not in ("assault", "breach", "city") or (
+                    not m["weak"] and any(j.get("what") == "gate" for j in sa.jobs.values())):   # weak: a ram at another gate is no reason to wait
+            m.update({"t": None, "go": True, "no": None, "x": None, "in": False})      # no pack question (a ram still works at the gate: it goes first)
+            return None
+        gate, opened = _pack_gate(sa, st)
+        area = _pack_area(sa, st, foes, gate)
+        if m["foot"] and area:
+            if not m.get("in"):
+                return None     # the gate area is the foot's job as long as it is there
+            area = []           # the pack is on its ride in the city: it goes on
+        keep2 = __import__("twai_gatequeue").support_ids(sa)     # GQ1c fix f: two riders may be kept for the second gate
+        live = [u for u in tac.own(st) if tac.is_cav_unit(u) and not _is_gen(tac, u) and not u.get("routing")
+                and (u.get("men") or 0) > 0 and u["id"] not in keep2]
+        groups = [area] if area else [g for _w, g in _pack_inside(sa, st, foes, gate, live, m)] if opened and live else []
+        if not groups:
+            m.update({"no": None, "in": False, "x": None})
+            return None
+        if not live:
+            return None
+        inside = not area
+        xs = [max(g, key=lambda e: (bool(CA.is_spear(tac, e)), STR1M.ratio_power(tac, e), e["id"])) for g in groups]
+        x = xs[0]
+        if inside:      # the front of the last decision first (no flicker between two fronts)
+            x = next((e for g in groups for e in g if e["id"] == m.get("x")), None)
+            xs = xs if x is None else [x] + [e for g, e in zip(groups, xs) if x not in g]
+        if x is None or m["t"] is None or now - m["t"] >= SCV1_RH_PACK_S or bool(m.get("in_said")) != inside:
+            lead = max(live, key=lambda u: (STR1M.ratio_power(tac, u), u["id"]))
+            best = None
+            held = inside and m.get("in") and x is not None and SCV1_PACK_KEEP_ON    # committed: the pack rides at x already
+            mates = tuple(sorted(u["id"] for u in live if u is not lead))
+            for e in ([x] if held else xs):        # the nearest group the pack can beat, else the one with the best ratio
+                _fgo, r = FC.decide(tac, st, lead, e, foes, tac.own(st), mates=mates, who="SCV1 pack",
+                                    whole=mates if held else ())    # committed: every pack rider counts in full
+                # owner 21.12.: the pack's own bar is the ratio (SCV1_PACK_R), not FC's; safety stays: no go when FC found no escape
+                esc = tac.__dict__.get("_fc_esc") is not False
+                go = r >= (SCV1_PACK_KEEP_R if held else SCV1_PACK_R) and esc   # committed: no only clearly below the bar
+                if best is None or go or r > best[1]:
+                    best = (e, r, go, esc)
+                if go:
+                    break
+            x, r, go, esc = best
+            m["no"] = None if go or m["foot"] else (m["no"] if m["no"] is not None else now)   # foot inside: never a withdraw
+            if go != m["go"] or m["t"] is None or (inside and (go or not m.get("in_said")) and m.get("x") != x["id"]):
+                n = len(next(g for g in groups if x in g)) - 1
+                yes = "the pack rides in and attacks it" if inside else "the pack takes the gate" + (
+                    ", attacks the gate area" if opened else ", burns it")
+                tac.log(PKL + "%d riders against %s at %s (+%d %s): ratio %.2f (bar %.2f%s): %s" % (
+                    len(live), x["id"], gate["name"], n, "at its front in the city, the street net refuses single riders"
+                    if inside else "in the gate area", r, SCV1_PACK_KEEP_R if held else SCV1_PACK_R, (
+                        ", riding at it" if held else "") + ("" if esc else ", no escape"),
+                    yes if go else "too weak, %s%sdecision again in %d s" % (
+                        "back to the gather point, " if held and m.get("gp") else "",
+                        "own foot fights inside, the riders wait, " if m["foot"] else "", SCV1_RH_PACK_S)))
+            if held and not go:
+                m["back"] = m.get("gp")
+            m.update({"t": now, "go": go, "r": r, "x": x["id"], "in": inside and go, "in_said": inside})
+        if not m["go"] and m.get("back"):        # a committed pack said no: back to its gather point (NR1: melee stays)
+            ids, en = {f["id"] for f in free}, STR.Spread.live(sa, foes)
+            for u in live:
+                if u["id"] in ids and not tac.contacts(u, foes):
+                    _march(add, "Rider pack %s" % u["id"], u["id"], m["back"], [],
+                           "rider pack: too weak now, back to the gather point (SCV1 fix 21.12.)")
+            if all(_d(_p(u), m["back"]) <= SCV1_SPOT_SIDE_M or tac.contacts(u, en) for u in live):
+                m["back"] = None
+        if m["go"]:
+            m["back"] = None
+        if not m["go"]:
+            if m["no"] is not None and now - m["no"] >= SCV1_RH_PACK_S and (
+                    __import__("twai_giveup").contact_ok(tac, st) or now - m["a0"] >= SCV1_PACK_FREE_S):   # owner 21.12.: GU2, or 120 s of assault
+                return "rider army without foot for the gate: %d riders too weak against %s at %s (ratio %.2f)" % (
+                    len(live), x["id"], gate["name"], m["r"])
+            return None
+        if opened and inside:
+            _pack_ride(sa, st, foes, gate, live, {f["id"] for f in free}, x, m, add)
+        elif opened:
+            ids = {f["id"] for f in free}
+            out = [e for e in foes if tac.city.is_inside(e["x"], e["z"]) is not True]
+            for u in live:       # a rider in melee outside the city keeps it (GQ1b keep, NR1: one owner a unit)
+                if u["id"] in ids and not tac.contacts(u, out):
+                    add({"name": "Rider pack %s" % u["id"], "units": [u["id"]], "task": "attack", "target": x["id"],
+                         "run": True, "on_target_lost": "halt"}, "rider pack: clears %s at %s (SCV1 fix 21.12.)" % (
+                        x["id"], gate["name"]))
+        return None
+    except Exception as ex:  # noqa
+        sa.tac.log(PKL + "error %r, the old orders go on" % (ex,))
+        return None
+
+
+# ---------------------------------------------------------------- SCV1 fix 21.12. b: a weak foot takes the riders with it
+# Owner 21.12.: when the own foot is clearly too weak for the city (foot power alone well under the defenders near the
+# gate and its ways), the riders go in WITH the foot wave right away and do their job on the street net (Spread._cav_step,
+# CA.fit spear fronts, THR1, traps, the force check stay), instead of waiting until the foot pins enemies. A strong foot
+# keeps the old order (the foot holds the gate area first, then the riders).
+FWL = "SCV1 fix weak foot: "
+
+
+def _seg_d(p, a, b):
+    ax, az, bx, bz = a[0], a[1], b[0], b[1]
+    L2 = (bx - ax) ** 2 + (bz - az) ** 2
+    k = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * (bx - ax) + (p[1] - az) * (bz - az)) / L2))
+    return _d(p, (ax + (bx - ax) * k, az + (bz - az) * k))
+
+
+def foot_weak(sa, st, foes, entry):
+    """Once per tick (SiegeAttack._other_groups, a gate open): True while the own foot (melee and missile foot, not the
+    general) has less than SCV1_FW_R of the power (STR1 ratio_power) of the defenders inside within SCV1_FW_M of the inner
+    gate side or SCV1_FW_WAY_M of its way to the square; latched until SCV1_FW_OUT. No defender seen or no foot at all: off. Men on the walls
+    do not count. Stored for is_open / rh_pinned (tac._scv1_fw); blockade and shun stay: no ride through other enemies. Logs when it changes. Never raises."""
+    tac = sa.tac
+    m = tac.__dict__.setdefault("_scv1_fw", {"on": False, "tick": None, "r": None})
+    try:
+        if not (SCV1_ON and SCV1_FW_ON) or entry is None:
+            m.update(on=False, tick=st.get("tick"))
+            return False
+        if m["tick"] == st.get("tick") and m.get("gate") == entry["name"]:
+            return m["on"]
+        c = tac.city
+        inner = tuple(sa.inner_target(entry)) if hasattr(sa, "inner_target") else tuple(entry["pos"])
+        try:
+            way = [inner] + [tuple(p) for p in tac.gate_route(entry)]
+        except Exception:  # noqa
+            way = [inner]
+        if len(way) < 2:
+            way = way + way
+
+        def near(e):
+            p = _p(e)
+            return _d(p, inner) <= SCV1_FW_M or min(_seg_d(p, way[k], way[k + 1]) for k in range(len(way) - 1)) <= SCV1_FW_WAY_M
+        dfd = [e for e in foes if not e.get("routing") and e.get("visible") is not False and e.get("kind") != "ship"
+               and (e.get("men") or 0) > 0 and tac.elevated(e) is not True and c.is_inside(e["x"], e["z"]) is True and near(e)]
+        foot = [u for u in tac.own(st) if u.get("kind") == "inf" and not u.get("routing") and (u.get("men") or 0) > 0
+                and not _is_gen(tac, u)]
+        pf = sum(STR1M.ratio_power(tac, e) for e in dfd)
+        po = sum(STR1M.ratio_power(tac, u) for u in foot)
+        r = po / pf if pf > 0 and foot else None     # no foot at all: no wave to go with, that is the rider army rule (rh)
+        on = r is not None and r < (SCV1_FW_OUT if m["on"] else SCV1_FW_R)
+        if on != m["on"]:
+            tac.log(FWL + ("own foot too weak for the city (foot power %.0f against %.0f of %d defenders near %s, ratio "
+                           "%.2f < %.2f guessed): the riders go in with the foot wave and attack along the street net"
+                           % (po, pf, len(dfd), entry["name"], r, SCV1_FW_R) if on else
+                           "own foot strong enough again (ratio %s): the foot secures the gate first, then the riders"
+                           % ("%.2f" % r if r is not None else "-, no defender seen or no foot left")))
+        m.update(on=on, tick=st.get("tick"), r=r, gate=entry["name"])
+        return on
+    except Exception as ex:  # noqa
+        tac.log(FWL + "error %r, the old order goes on" % (ex,))
+        m.update(on=False, tick=st.get("tick"))
+        return False
+
+
+def fw_on(tac, st):
+    """foot_weak of this tick (False when it was not asked this tick or the switch is off)."""
+    m = tac.__dict__.get("_scv1_fw") or {}
+    return bool(SCV1_ON and SCV1_FW_ON and m.get("on") and m.get("tick") == st.get("tick"))
+
+
+def _fw_pack(sa, st, foes):
+    """rh_pack: True while the riders go in with a too weak foot (a gate open, its wave on the way in)."""
+    if not (SCV1_ON and SCV1_FW_ON) or not sa.open_gates or sa.phase not in ("breach", "city"):
+        return False
+    gate, opened = _pack_gate(sa, st)
+    return bool(opened and cav_in(sa, st, foes, gate) and foot_weak(sa, st, foes, gate))
+
+
+def cav_in(sa, st, foes, entry):
+    """twai_siege._other_groups: the riders may get their city orders (GQ1b admission, street net, SCV1 after): phase
+    city as before, or (fix 21.12. b) a gate open in phase breach while the foot is too weak and its wave at that gate
+    goes in (no wave, or the wave left the hold point). Never raises."""
+    try:
+        if entry is None:
+            return False
+        weak = foot_weak(sa, st, foes, entry)
+        if sa.phase == "city":
+            return True
+        if not weak or sa.phase != "breach":
+            return False
+        w = (getattr(getattr(sa, "_gq1", None), "waves", None) or {}).get(entry["name"])
+        return w is None or w.get("go") is not None
+    except Exception:  # noqa
+        return sa.phase == "city" and entry is not None

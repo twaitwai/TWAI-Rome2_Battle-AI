@@ -140,8 +140,10 @@ if (Test-Path $att64) {
     if ($nm.Count -gt 0) { $procNames = $nm }
     $ca = @("choice", "--game", "$game"); if ($ask64) { $ca += "--ask" }
     $ch = "$((& $py @pyPre $att64 @ca) | Select-Object -Last 1)".Trim()
-    if ($ch -eq "ask") {
-        $a64 = Read-Host "Second game build found (attila64). Start it? [Y/n]"
+    if ($ch -eq "ask" -and -not $ask64) {   # owner 21.12.: an installed second build is used without a question
+        $ch = "yes"; & $py @pyPre $att64 remember --value $ch | Out-Null
+    } elseif ($ch -eq "ask") {   # start option --ask: the old question
+        $a64 = Read-Host "Second game build found. Start it? [Y/n]"
         $ch = if ($a64 -in "n", "N", "no", "nein") { "no" } else { "yes" }
         & $py @pyPre $att64 remember --value $ch | Out-Null
     }

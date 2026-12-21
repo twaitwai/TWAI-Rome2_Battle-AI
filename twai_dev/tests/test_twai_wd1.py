@@ -2,6 +2,8 @@
 own "withdrawing"; the tactician sends no leg and no second line while the unit moves. A unit that stands gets the line
 again (WD_ONCE_RETRIES times), then the old legs. Run: PYTHONPATH=. python3 test_twai_wd1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_withdrawaway as _WAFX
+_WAFX.WAF1_ON = False   # WAF1 off here (this file checks the first withdraw line, WAF1 puts a run move before it; test_twai_waf1.py checks WAF1)
 import math
 import os
 import sys

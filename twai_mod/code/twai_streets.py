@@ -9,8 +9,11 @@ Hooks: twai_siege.SiegeAttack.step, switch twai_siege.ATT_SPREAD. No import of t
 import heapq
 import math
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
+import twai_throat as THR      # THR1: spears in the gate throat close it for riders (switch THR.THR1_ON)
 
 import twai_heavyfoot as HV   # HV1: heavy slow foot, no long ways round (switch HV.HEAVYFOOT_ON)
+import twai_dplroute as DPC   # DPL3c: streets with a trap are closed for riders (switch DPC.DPL3C_ON)
+import twai_dplthru as DPT    # DPL6: a rider-heavy army with no way round the traps rides through them (switch DPT.DPL6_ON)
 
 SN_UNIT_W = 25.0          # one unit fights across this much street width
 SN_BEHIND = 1             # ... plus this many units behind the fighting ones, per side of a front
@@ -29,6 +32,7 @@ SN_GATE_FREE_M = 40.0     # capture gate: until the gate is taken and no enemy i
 SN_GATE_PASS_M = 70.0     # a way round that passes this close to a closed gate's inner side sends one unit to capture it
 SN_GATE_AT_M = 30.0       # the capturer stands at the gate within this distance
 SN_CAP_MAX_S = 150        # a second gate not taken this long after the capturer arrived is given up
+GHW1_ON = True          # GHW1 21.12. (owner): the holder of a taken gate stays while own units still wait outside for it
 SN_VIL_ON = True          # SN fix 09.12. (owner): TWAI attacks a village: the foot inside the ring walks the street net like in a
 #                           walled city (VilAttack, Spread), the village has no wall: the entries are all its gaps (VIL1)
 SN_VIL_OUT_M = 40.0       # a gap's "outside" point lies this far out along its outward direction (the riders' spots)
@@ -204,6 +208,7 @@ class Spread:
 
     def __init__(self, walker=None):
         self.plan, self.cap, self.block, self.cap_done = {}, {}, {}, set()
+        self.ghw_seen = set()     # GHW1: gates whose "holder stays" line was logged for the current wait
         import twai_route as RT      # here, not at the top: twai_route imports this module
         import twai_cavroute as CR   # SN4: cavalry ways by score (switch twai_cavroute.CR_ON)
         import twai_cavapproach as CA   # SN4b: final approach, lurk (switch twai_cavapproach.CA_ON)
@@ -335,11 +340,12 @@ class Spread:
                     r = self.cap[nm] = {"uid": t, "t": now, "arr": None}
             elif taken:
                 if not th:
-                    if r is not None:
-                        tac.log("Siege attack: capture gate: %s is taken and no enemy is within %d m, %s joins the fight "
-                                "again (owner rule)" % (nm, SN_GATE_FREE_M, r["uid"]))
-                        self.cap.pop(nm)
-                    continue
+                    if not (r is not None and self.ghw_keep(sa, nm, r, now)):     # GHW1: units still wait outside: stay
+                        if r is not None:
+                            tac.log("Siege attack: capture gate: %s is taken and no enemy is within %d m, %s joins the fight "
+                                    "again (owner rule)" % (nm, SN_GATE_FREE_M, r["uid"]))
+                            self.cap.pop(nm)
+                        continue
                 if r is None and g is entry:
                     t = (sa.holder[0] if sa.holder else None) or getattr(sa, "gate_taker", None)
                     if t not in by and t not in used:
@@ -371,6 +377,20 @@ class Spread:
             else:
                 self.march(add, "Capture gate %s" % nm, uid, tg, [],
                            "capture gate %s: stands at its inner side until it is taken" % nm, 35)
+
+    def ghw_keep(self, sa, nm, r, now):
+        """GHW1: True while own units wait outside for gate nm (twai_gatequeue.waiting): the holder keeps its order."""
+        try:
+            import twai_gatequeue as GQ
+            w = GQ.waiting(sa, nm, now, exclude=(r["uid"],)) if GHW1_ON else []
+        except Exception:
+            w = []
+        if not w:
+            self.ghw_seen.discard(nm)
+        elif nm not in self.ghw_seen:
+            self.ghw_seen.add(nm)
+            sa.tac.log("Siege attack: GHW1: %s keeps %s (%d units still wait outside for it)" % (r["uid"], nm, len(w)))
+        return bool(w)
 
     def pass_gate(self, sa, st, ref, pts):
         """A closed gate without a capturer whose inner side the way (ref, pts) passes within SN_GATE_PASS_M, or None."""
@@ -505,6 +525,7 @@ class Spread:
         live = self.live(sa, foes)
         by = {e["id"]: e for e in live}
         cand = {u["id"]: u for u in cav if u["id"] not in used and not u.get("routing")}
+        add = THR.guard_add(sa, st, foes, add)    # THR1: a rider in melee takes no move through the enemy
         self.keep(sa, st, cand, by, add, cav=True)
         F = fronts(c, live)
         sp = {k: any(self.spear(tac, f) for f in fr["foes"]) for k, fr in F.items()}
@@ -516,37 +537,49 @@ class Spread:
         pinned = self.CA.fit(self, tac, st, pinned, bool(cand))     # SN4b: spears pinned 5 s and still
         scv, pk = self.SCV.SCV1_ON, {fr["key"] for fr in pinned}    # SCV1: blockades closed, class 1 only when pinned
         closed |= self.SCV.blockade(tac, st, F) if scv else set()
-        closed |= __import__("twai_dplroute").trap_ids(c)   # DPL3c: streets with a trap are never ridden (both ways)
         rh = self.SCV.bypass(sa, st)    # SCV1 fix 12.12.: a rider army (no fit foot) may ride at any front without spears
         from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general") or rh
-        for uid, u in sorted(cand.items()):
-            if self.CA.lurk(self, tac, st, u, by, add):    # SN4b: lurks after a dropped way
-                continue
-            k0, src, pre, ref = self.start(sa, u, entry)
-            if k0 is None:
-                continue
-            best = None
+
+        def find(uid, src, k0, ref, pen=None, extra=None):
+            """The best way (score, way, foes, why, src) for rider uid, or None. closed plus the trap streets (DPL3c: never ridden,
+            both ways; none inside DPC.lift()). DPL6 lift pass: pen(edges) is added to the score (fewest traps first), extra to
+            round_way's metres."""
+            best, cl0, pen = None, closed | DPC.trap_ids(c), pen or (lambda es: 0.0)
             if self.block.get(uid, -1) <= now:
                 for k, fr in F.items():       # 1. soft targets on a front without spears
                     soft = self.CA.pick(self, uid, [f for f in fr["foes"] if from_role(f)], by, now)
                     if sp[k] or not soft or (scv and k not in pk):
                         continue
-                    cl = closed - front_edges(c, fr) if scv else closed
+                    cl = cl0 - front_edges(c, fr) if scv else cl0
                     ends = [fr["node"]] if fr["edge"] is None else [fr["edge"]["a"], fr["edge"]["b"]]
                     rs = self.CR.front_ways(tac, st, fr, soft, src, cl) if self.CR.CR_ON else [
                         (r[0], r[0], r[1], fr["edge"] is not None) for r in (path(c, src, n, cl) for n in ends) if r]
                     if rs:                    # (score, metres, edges, last node); SN4: score = ride + side penalties
-                        S, L, es, last = min(rs, key=lambda r: r[0])
+                        S, L, es, last = min(rs, key=lambda r: r[0] + pen(r[2]))
+                        S += pen(es)
                         if best is None or S < best[0]:
                             best = (S, {"L": L, "es": es, "end": None, "last": last}, soft,
                                     "missiles and the general", src)
                 if best is None:
                     for fr in [x for x in pinned if self.CA.pick(self, uid, x["foes"], by, now)]:  # 2. the rear of a
                         # pinned front, round by streets without spears
-                        w = round_way(c, fr, ref, src, k0, avoid=closed - front_edges(c, fr))
-                        if w and w["L2"] - w["L1"] <= SN_MAX_EXTRA_M and (best is None or w["L2"] < best[0]) and (
+                        w = round_way(c, fr, ref, src, k0, avoid=cl0 - front_edges(c, fr), extra=extra)
+                        if w and w["L2"] - w["L1"] <= SN_MAX_EXTRA_M and (best is None or w["L2"] + pen(w["es"]) < best[0]) and (
                                 not self.CR.bad_way(tac, st, w, fr["foes"])):
-                            best = (w["L2"], w, fr["foes"], "the rear of the pinned enemy", w["src"])
+                            best = (w["L2"] + pen(w["es"]), w, fr["foes"], "the rear of the pinned enemy", w["src"])
+            return best
+        for uid, u in sorted(cand.items()):
+            if self.CA.lurk(self, tac, st, u, by, add):    # SN4b: lurks after a dropped way
+                continue
+            k0, src, pre, ref = self.start(sa, u, entry)
+            if k0 is None or (pre and THR.block(sa, st, u, foes, entry, add)):    # THR1: spears in the gate throat: it waits
+                continue
+            best = find(uid, src, k0, ref)
+            if best is None and DPT.heavy(tac, st):    # DPL6: a rider army, no way round the traps: once more with them open
+                with DPC.lift():
+                    best = find(uid, src, k0, ref, DPT.pen(c), DPT.extra(c))
+                if best is not None:
+                    DPT.note(tac, st, uid, c, best[1].get("es"))
             if self.CA.lurk(self, tac, st, u, by, add, best):    # SN4b: no route yet: lurks on
                 continue
             if best is not None:

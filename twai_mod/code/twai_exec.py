@@ -67,13 +67,16 @@ import twai_slotwidth as WSW   # WS1: slots by the DP1 order width, tight wall s
 import twai_oneside as OS   # OS1: a flank run-up goes to the side free of own units (switch OS.OS1_ON)
 import twai_shieldside as MSH   # MSH1: shooters run up to an open shield arc, foot to half range (MSH.MSH1_ON)
 import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before a new charge (RCH.RCH1_ON)
+import twai_wallshift as WS   # WSH1: wall piece order numbers of the map as the game lists them (switch WS.WSH1_ON)
 import twai_z15row as ZR   # ZR1: Z15b as a ladder row, B5/B7/B8 logged (ZR.ZR1_ON); ZR2: the ladder decides Z15b
 
 # ---------------------------------------------------------------- Settings
 
 RANGED_WORDS = ("archer", "bow", "toxot", "sling", "javel", "peltast", "skirm", "akont",
-                "sagitt", "funditor", "velit", "levis", "hippotox", "dart")
-RANGED_MIN_RANGE = 110.0   # from this range on, a foot unit counts as missiles (DeI javelins: 85)
+                "sagitt", "funditor", "velit", "levis", "hippotox", "dart",
+                "armbrust", "arbal", "balest", "ballest")   # XB1 21.12.: crossbows (MK1212 armbrustschutzen, range 108)
+RANGED_MIN_RANGE = 100.0   # from this range on, a foot unit counts as missiles (DeI javelins: 85); XB1 21.12.: was 110,
+#                            the MK1212 crossbows (108 m) counted as foot: melee attacks, PJ1 charges, no shot
 SPEAR_WORDS = ("spear", "hopl", "pike", "phalang", "sarissa", "doru", "lonch")
 
 DEFAULT_WIDTH = 40.0       # width of a unit when the bridge reports none (only for the slot calculation)
@@ -101,6 +104,11 @@ NO_EVADE_M = 60.0          # Z15b: an enemy cavalry this close that charges fast
 LINE_DEPTH_GAP = 35.0      # two groups overlap when their slots are closer in depth than this (metres)
 ENGAGE_RELEASE = 20.0      # engage_within: keep the target as long as it is only this much further away
 STUCK_TICKS = 8            # standstill before an order is repeated
+OCCUPY_NEAR_M = 35.0       # XB1 21.12. (sessions 20261221_154232, _162317): no occupy resend to a unit this close to its
+#                            vehicle; all four take-overs attached 1-4 s after the resends (every 2-8 s) stopped
+ROUTKEEP_ON = True         # RK1 21.12. (owner game test 20261221_032746, game crash): a routing unit with men stays under
+#                            TWAI control (order keep) instead of a release. After a release the game AI took it into its
+#                            own attack plan; TWAI taking it back after the rally crashed the game. Off: release as before
 E503R_DRIFT_ON = True      # owner 09.12. (village heap 20261208_111206): a unit that walks away from the target of its unchanged
 #                            move or attack order gets the order again (the game AI planner took the army and nobody noticed)
 EXE_DRIFT_M = 40.0         # chosen: the distance to the target grew by more than this since the order (or the closest point)
@@ -284,6 +292,8 @@ def parse_state(txt):
                 st["vehicles"][int(_num(p[0]))] = {"x": _num(p[1]), "z": _num(p[2])}
         elif line.startswith("last_seq="):
             st["last_seq"] = line[9:]
+        elif line.startswith("wd="):
+            st["wd"] = int(_num(line[3:]) or 0)   # WDG1: how often the bridge watchdog gave the units back to the game AI
         elif line.startswith("u="):
             p = line[2:].split(",")
             if len(p) < 10:
@@ -389,6 +399,7 @@ def normalize_plan(plan, st):
                "free_form": bool(g.get("free_form")), "vehicle": g.get("vehicle"),
                "radius": g.get("radius"), "pure": bool(g.get("pure")), "melee": bool(g.get("melee")),
                "force": bool(g.get("force")),   # WF1: withdraw not obeyed, the rout line goes out
+               "waf1": g.get("waf1"),   # WAF1: the point of the run away from his units before the withdraw line
                "hc1": g.get("hc1"),   # HC1: missile riders of a hammer charge that throw on the run-in (twai_hammercharge)
                "ge1": g.get("ge1"),   # GE1: the general's escape legs always go out (GE.resend)
                "rn1b": g.get("rn1b"),   # RN1b: ids of this move group that run although the group walks (twai_formrun)
@@ -594,6 +605,7 @@ class Executor:
         self.status = {}    # id -> short text for the situation report and display
         self.stuck = set()
         self._foe_pos = {}
+        self._veh_pos = {}       # XB1 21.12.: own vehicle i -> (x, z) of this tick (occupy resend)
         self._foe_rout = set()   # PU2 fix 15.12. (c): routing enemy ids of this tick
         self.pu2_closed = False  # PU2 fix 15.12. (c): set each tick by twai_pursuit2.engine_step
         self.speeds = {}    # id -> [speed_run, speed_charge] from the tactician (Z15b)
@@ -666,7 +678,7 @@ class Executor:
             if u["kind"] == "ship":
                 continue
             if not alive(u):
-                orders[uid] = ("release",)
+                orders[uid] = ("keep",) if ROUTKEEP_ON and u["routing"] and (u.get("men") or 0) > 0 else ("release",)   # RK1
                 self.status[uid] = "routing" if u["routing"] else "destroyed"
                 continue
             m = self.mem.get(uid)
@@ -711,15 +723,22 @@ class Executor:
             self.status[uid] = "assaults building %d" % g["building"]
             # Z13z4 (owner G13w3: a gate burns only with melee attack selected; with fire mode the order does
             # nothing): foot and cavalry assault in melee mode (bridge Z13z4 sets uc:melee(true) first)
-            if u.get("kind") in ("inf", "ranged", "cav") or g.get("melee"):
-                return ("attack_building", g["building"], gait, "melee")
-            return ("attack_building", g["building"], gait)
+            mel = "melee" if (u.get("kind") in ("inf", "ranged", "cav") or g.get("melee")) else None
+            bk, bat = g["building"], g.get("at")
+            if WS.WSH1_ON:   # WSH1: a wall piece the game lists under another number goes out under it, with its spot and name
+                bk, bat = WS.out(bk, bat)
+            if bat:   # WSC1: a wall piece goes with its spot and name (twai_wallkey)
+                return ("attack_building", bk, gait, mel, tuple(bat))
+            return ("attack_building", bk, gait, "melee") if mel else ("attack_building", bk, gait)
 
         if g["task"] == "occupy":
             self.status[uid] = "takes over siege vehicle %d" % g["vehicle"]
             return ("occupy", g["vehicle"], gait)
 
         if g["task"] == "withdraw":
+            if g.get("waf1"):   # WAF1: first the run away from his units (twai_withdrawaway), the withdraw line follows
+                self.status[uid] = "moves away from the enemy before it withdraws (WAF1)"
+                return ("move", float(g["waf1"][0]), float(g["waf1"][1]), "run")
             if (ROUT_ON or g.get("force")) and "rout" in (st.get("caps") or ()):
                 self.status[uid] = "flees from the battlefield (rout%s)" % ("" if ROUT_ON else ", withdraw not obeyed")
                 return ("rout",)
@@ -1154,7 +1173,9 @@ class Executor:
             return math.hypot(prev[1] - o[1], prev[2] - o[2]) > RESEND_MOVE or abs(prev[3] - o[3]) > 5.0
         if o[0] == "occupy":
             # Z13x: again only to a unit that stands still (it did not get to the vehicle)
-            return prev[1] != o[1] or bool(u and not u["moving"] and tick - self.sent.get(uid, tick) >= STUCK_TICKS)
+            vp = getattr(self, "_veh_pos", {}).get(o[1])   # XB1 21.12.: not while it stands at its vehicle (boarding)
+            return prev[1] != o[1] or bool(u and not u["moving"] and tick - self.sent.get(uid, tick) >= STUCK_TICKS
+                                           and not (vp and math.hypot(u["x"] - vp[0], u["z"] - vp[1]) <= OCCUPY_NEAR_M))
         if o[0] == "attack_building":
             if prev[1] != o[1] or prev[2] != o[2]:
                 return True
@@ -1218,6 +1239,8 @@ class Executor:
     def order_lines(self, st, orders):
         """Order lines for twai_orders.txt, only for changed orders. Remembers what was sent."""
         self._foe_pos = {u["id"]: pos(u) for u in st["units"] if u["side"] == "E"}
+        self._veh_pos = {i: (v["x"], v["z"]) for i, v in (st.get("vehicles") or {}).items()
+                         if isinstance(v, dict) and v.get("x") is not None}   # XB1 21.12.
         self._foe_rout = {u["id"] for u in st["units"] if u["side"] == "E" and u.get("routing")}   # PU2 fix 15.12. (c)
         lines = []
         for uid, o in orders.items():
@@ -1310,7 +1333,8 @@ def fmt(uid, o):
         mode = _get(o, 2)
         return "o=%s,attack,%s%s" % (uid, o[1], ("," + mode) if mode else "")
     if o[0] == "attack_building":
-        return "o=%s,attack_building,%d,%s%s" % (uid, o[1], o[2], ",melee" if _get(o, 3) == "melee" else "")
+        return "o=%s,attack_building,%d,%s%s%s" % (uid, o[1], o[2], ",melee" if _get(o, 3) == "melee" else "",
+                                                   __import__("twai_wallkey").field(_get(o, 4)))   # WSC1
     if o[0] == "occupy":
         return "o=%s,occupy,%d,%s" % (uid, o[1], o[2])
     if o[0] == "zone":
@@ -1326,10 +1350,11 @@ def fmt(uid, o):
 
 # ---------------------------------------------------------------- Files
 
-def write_orders(path, seq, lines):
+def write_orders(path, seq, lines, hb=None):
+    """hb: WDG1 heartbeat (Python's step tick), an extra line hb=<n> after seq=; an old bridge ignores it."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write("seq=%d\n%s\nend\n" % (seq, "\n".join(lines)))
+        f.write("seq=%d\n%s%s\nend\n" % (seq, "" if hb is None else "hb=%d\n" % hb, "\n".join(lines)))
     os.replace(tmp, path)
 
 

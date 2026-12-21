@@ -5,6 +5,8 @@ piece 21) push slowly, ram crew A1.4 (vehicle 4), gallery vehicle 5 without a cr
 Switch off: the old behaviour (gallery_step, ATT_GAL_ON False). Needs the maps (TWAI_GAME with twai_karten) and
 twai_units.json. Start: python twai_dev\\tests\\test_twai_se2.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_towerwalk as _TW  # noqa: E402
+_TW.TW1_ON = False   # TW1 (21.12.) sends waiting melee behind the towers; this scene checks the waiting groups
 import math
 import os
 

@@ -1,3 +1,4 @@
+-- TK2 2026-12-21 (owner go, game crash in the game AI): a unit taken from the game AI gets its first order 2 ticks later (twai_tk2, off with twai_takeover_off.txt)
 -- VIL1 fix mapfp 2026-12-15 (owner go 15.12.: get the map from the game): once per battle a sample of bm:buildings() (count,
 -- name, position, central_position; way B per item) into twai_buildings_map.txt for twai_mapfp.py. Crash guard kind mapfp
 -- (twai_mapfp_trying.txt -> twai_mapfp_bad.txt), off with twai_mapfp_off.txt, not in the cap= line. Section "VIL1 fix mapfp".
@@ -217,6 +218,12 @@ end
 local tick, last_seq = 0, ""
 local ai_idx, pl_idx = nil, nil
 local ctrl = {}
+-- WDG1 (20.12., owner go): heartbeat watchdog state. A global on purpose (the main chunk is near Lua's 200 locals limit).
+-- Functions and the explanation are in the WDG1 section before read_orders.
+twai_wdg = {on = true, S = 30, hb = nil, seen = false, applied = false, armed = false, fired = false, t = 0, rel = 0}
+-- TK2 (21.12., owner go): two-step takeover state, also a global (200 locals limit). Functions and the explanation are in the TK2
+-- section before the WDG1 section.
+twai_tk2 = {on = true, N = 2, held = {}, ids = {}, n = 0, chk = nil, errlog = nil}
 local attack_way = nil
 local no_extra = false
 
@@ -397,6 +404,7 @@ local ship_probe = nil       -- Z13z11e: function(id, e, u) logging the game AI'
 local function write_state()
 	local out = {"tick=" .. tick, "last_seq=" .. last_seq, "ai=" .. ai_idx}
 	if bphase ~= "?" then out[#out + 1] = "phase=" .. bphase end
+	if twai_wdg and twai_wdg.rel > 0 then out[#out + 1] = "wd=" .. twai_wdg.rel end   -- WDG1: watchdog releases so far (Python sends its orders again)
 	if caps_line then
 		local okc, cl = pcall(caps_line)
 		if okc and cl then out[#out + 1] = cl end
@@ -667,6 +675,7 @@ local NEW_KINDS = {"zone", "fire", "skirmish", "guard", "planner", "teleport", "
 NEW_KINDS[#NEW_KINDS + 1] = "planprobe"   -- PLANPROBE 13.12.: crash guard only, not in the cap= line (Python has no use for it)
 NEW_KINDS[#NEW_KINDS + 1] = "mapfp"   -- VIL1 fix 15.12.: building fingerprint, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "ng1probe"   -- NG1 fix 14.12.: ability probe, crash guard only, not in the cap= line
+NEW_KINDS[#NEW_KINDS + 1] = "loose"   -- LSF1 21.12.: o=ID,loose,1|0 = change_formation_spacing, in the cap= line after end (Python: missiles outside)
 local newk = {}
 
 local function newk_setup()
@@ -730,10 +739,11 @@ caps_line = function()
 	if not newk.zone then newk_setup() end
 	local on = {}
 	if not ammo.off then on[#on + 1] = "shot" end
-	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" then on[#on + 1] = k end end
+	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" and k ~= "loose" then on[#on + 1] = k end end
 	if bend.on then on[#on + 1] = "end" end   -- SPD2: the bridge writes end=1 when the battle is over
 	if not newk.sa.off and ownsa.ok() then on[#on + 1] = "own_sa" end   -- PH4: field 20 for own units too
 	if NG1_PROBE_ON and ng1_ok and ng1_ok() then on[#on + 1] = "gen_sa" end   -- NG1 fix 14.12. (b): gen flag from the ability
+	if not newk.loose.off then on[#on + 1] = "loose" end   -- LSF1 21.12.: last, the older cap tests keep their order
 	return "cap=" .. table.concat(on, ",")
 end
 
@@ -1506,14 +1516,19 @@ local function exec(f)
 	if record then return "ok" end
 	if probe_busy[id] then return "ok" end
 	if lnd2.on[id] and cmd ~= "release" then return lnd2.hold(id, cmd) end   -- LND1 fix 08.12. (4): the probe leads the ship
+	local fresh = planners[id] and PLANNER_OUT[cmd] and true or false   -- TK2: the unit leaves the game AI planner with this order
 	if planners[id] and (PLANNER_OUT[cmd] or cmd == "release") then planner_drop(id) end
 	if cmd == "release" then
 		lnd2.on[id] = nil
+		if twai_tk2.held[id] then pcall(twai_tk2.drop, id, "release") end   -- TK2: a release drops the held orders of the unit
 		if ctrl[id] then pcall(function() ctrl[id]:release_control() end); ctrl[id] = nil end
 		melee_state[id] = nil
 		planner_retake()   -- 2026-12-09 release: the game AI must not take the other scripted units (owner test 20261208_140208)
 		return "ok"
 	end
+	local okh, held_res = pcall(twai_tk2.hold, id, cmd, f, fresh)   -- TK2: first order of a unit taken now waits TK2 ticks (twai_tk2.hold)
+	if okh and held_res then return held_res end
+	if not okh and not twai_tk2.errlog then twai_tk2.errlog = true; log("TK2: hold failed (" .. tostring(held_res) .. "), orders go out at once") end
 	local uc = get_ctrl(id)
 	if not uc then return "unknown unit" end
 	if lnd2.watch then   -- LND2probe watch 12.12. (log only): the bridge's last order per unit for the pull source line
@@ -1582,6 +1597,23 @@ local function exec(f)
 	elseif cmd == "skirmish" then
 		return newcall("skirmish", id, "change_behaviour_active(skirmish)",
 			function() uc:change_behaviour_active("skirmish", f[3] ~= "0") end)
+	elseif cmd == "loose" then
+		-- LSF1 2026-12-21 (owner: missiles outside always in loose formation): o=ID,loose,1|0. Fix 21.12.b (session
+		-- 20261221_182558: a land unit's unitcontroller has no loose_formation, "attempt to call method 'loose_formation' (a nil
+		-- value)", the guard switched the kind off after 3 calls): the game's behaviour list (UNIT_CAPABILITIES in
+		-- empire.retail.dll: defend, drop_siege_equipment, abandon_artillery_engines, change_formation_spacing, dismount, ...)
+		-- has change_formation_spacing, so change_behaviour_active("change_formation_spacing", b) as for drop_siege_equipment.
+		-- The first 6 calls log the unit's is_behaviour_active (does 1 mean loose?). Crash guard twai_loose_trying.txt ->
+		-- twai_loose_bad.txt, off with twai_loose_off.txt (cap loose)
+		local res = newcall("loose", id, "change_behaviour_active(change_formation_spacing)",
+			function() uc:change_behaviour_active("change_formation_spacing", f[3] ~= "0") end)
+		if res == "ok" and (newk.loose.said or 0) < 6 then
+			newk.loose.said = (newk.loose.said or 0) + 1
+			local _, lu = find(id)
+			log("loose " .. id .. "," .. tostring(f[3]) .. ": change_formation_spacing set, is_behaviour_active " ..
+				tostring(lu and safe_call(lu, "is_behaviour_active", "change_formation_spacing")))
+		end
+		return res
 	elseif cmd == "guard" then
 		return newcall("guard", id, "guard_mode", function() uc:guard_mode(f[3] ~= "0") end)
 	elseif cmd == "withdraw" then
@@ -1632,11 +1664,187 @@ local function exec(f)
 	return "unknown command"
 end
 
+-- TK2 (21.12., owner go; game test 21.12., game crash in the game AI): when TWAI takes a unit back from the game AI and gives it a
+-- direct order in the same tick, the plan of the game AI can still hold the unit, and the game crashes when that plan ends.
+-- Two-step takeover: an order for a unit the bridge does not control yet (get_ctrl would call take_control) takes control at once
+-- (get_ctrl), but the order itself is held back for TK2_TICKS = twai_tk2.N = 2 bridge ticks and issued by twai_tk2.flush, which
+-- runs every tick right after read_orders. Rules: units already controlled act at once as before. A newer order replaces a held
+-- one (its due tick stays, a stream of orders does not postpone it); ability, melee, skirmish, fire, guard and ammo orders wait
+-- with the unit (same keyed value: the newer replaces the older, not for ability: it toggles, every one is kept). An order
+-- release drops the held orders, a unit that died, is gone or lost its controller (released elsewhere) drops them too. The held
+-- order counts as received: exec returns "ok", read_orders has set last_seq before, so Python's acknowledgement (E203, E503R)
+-- stays truthful; a failure at the flush is logged like one in read_orders ("order <body>: <result>", twai_diag counts those
+-- as bridge problems) with "(TK2, after the hold)" added. A unit that leaves the game AI planner with a move, attack, halt,
+-- zone, attack_building or occupy order (planner_drop takes it back inside exec) is held like a fresh takeover. defend hands
+-- the unit to the planner and is not delayed (no direct order, the hand-over timing of the landing logic stays). Not delayed: during the deployment (bphase "deploy"): the game AI has no plan then and the
+-- teleport order is refused after it. The first orders after the battle start are delayed like all others (2 s of
+-- 600 s do not matter, units stand in their deployment zones). Off with twai_takeover_off.txt in the exchange folder. All calls
+-- run under pcall, an error never reaches the bridge tick.
+twai_tk2.SUB = {ability = true, melee = true, skirmish = true, fire = true, guard = true, ammo = true}
+
+twai_tk2.setup = function()
+	local k = twai_tk2
+	if k.chk then return end
+	k.chk = true
+	pcall(function() local r = open("twai_takeover_off.txt", "r"); if r then r:close(); k.on = false end end)
+	if k.on then
+		log("TK2: two-step takeover on (the first command for a unit taken from the game AI waits " .. k.N .. " ticks, not in the deployment)")
+	else
+		log("TK2: off (twai_takeover_off.txt): a unit taken from the game AI gets its command at once, as before")
+	end
+end
+
+twai_tk2.drop = function(id, why)
+	local k = twai_tk2
+	local h = k.held[id]
+	if not h then return end
+	k.held[id] = nil
+	log("TK2: " .. id .. " " .. #h.q .. " held orders dropped (" .. tostring(why) .. ")")
+end
+
+-- exec calls this for every order that is not a release: returns "ok" when the order was held back, nil when exec goes on
+twai_tk2.hold = function(id, cmd, f, fresh)
+	local k = twai_tk2
+	if not k.chk then k.setup() end
+	if not k.on or bphase == "deploy" then return nil end
+	local h = k.held[id]
+	if not h then
+		if cmd == "defend" then return nil end   -- hands the unit to the game AI planner, no direct order (Python's hand-over timing stays)
+		if ctrl[id] and not fresh then return nil end                         -- controlled already: acts at once
+		if string.sub(id, 1, 1) ~= "A" or not roster[id] then return nil end  -- exec answers "unknown unit" as before
+		-- step 1: take control now (a unit that just left the planner was taken back by planner_drop in exec: fresh)
+		if not ctrl[id] and not get_ctrl(id) then return nil end
+		h = {due = tick + k.N, q = {}}
+		k.held[id] = h
+		k.ids[#k.ids + 1] = id   -- arrival order: the flush issues the units in the order Python sent them
+		k.n = k.n + 1
+		log("TK2: " .. id .. (fresh and " left the game AI planner" or " taken from the game AI") .. ", first " .. tostring(cmd) .. " held for " .. k.N .. " ticks")
+	end
+	local key = "main"
+	if k.SUB[cmd] then
+		key = tostring(cmd) .. ":" .. ((cmd == "ammo") and tostring(f[3]) or "")
+		if cmd == "ability" then key = nil end     -- an ability toggles: every one is kept in order
+	end
+	if key then
+		for i = #h.q, 1, -1 do
+			if h.q[i].key == key then table.remove(h.q, i) end
+		end
+	end
+	h.q[#h.q + 1] = {key = key, f = f}
+	return "ok"
+end
+
+-- every tick after read_orders (bridge tick, own pcall): step 2, issue the held orders of the units that are due
+twai_tk2.flush = function()
+	local k = twai_tk2
+	if not next(k.held) then
+		if k.ids[1] then k.ids = {} end
+		return
+	end
+	local ids, keep, done = k.ids, {}, {}
+	k.ids = keep
+	for _, id in ipairs(ids) do
+		local h = k.held[id]
+		if h then keep[#keep + 1] = id end
+		local _, u = find(id)
+		local men = u and safe_call(u, "number_of_men_alive")
+		if not h then
+			-- dropped or issued earlier
+		elseif not ctrl[id] then
+			k.drop(id, "unit no longer controlled")
+		elseif not u or type(men) ~= "number" or men <= 0 then
+			k.drop(id, "unit dead or gone")
+		elseif tick >= h.due then
+			k.held[id] = nil   -- from now on exec treats the unit as controlled and executes at once
+			keep[#keep] = nil
+			for _, e in ipairs(h.q) do
+				local ok, res = pcall(exec, e.f)
+				if not ok or res ~= "ok" then
+					log("order " .. table.concat(e.f, ",") .. ": " .. tostring(res) .. " (TK2, after the hold)")
+				end
+			end
+			done[#done + 1] = id
+		end
+	end
+	if #done > 0 then
+		log("TK2: tick " .. tick .. ": held first orders issued for " .. #done .. " units (" .. table.concat(done, " ", 1, math.min(#done, 6)) .. (#done > 6 and " ..." or "") .. ")")
+	end
+end
+
+-- WDG1 (20.12., owner go): heartbeat watchdog. Python writes hb=<its tick> into twai_orders.txt at every step
+-- (twai_watchdog.py), also when it has no new order. If Python stops (crash, stall, a step that fails every tick) the
+-- units TWAI controls would keep their last order for ever. Armed only when a heartbeat has CHANGED once (a stale file of
+-- an earlier battle or an old Python never arms it), the deployment is over (bphase not "deploy") and one Python order
+-- was applied. Counted in bridge ticks (battle time: pause and fast forward behave), S = 30. Without a new hb value for
+-- S ticks every unit in ctrl[] goes back to the game AI (release_control, ctrl[id] = nil and melee_state cleared, so
+-- the next order takes it again), once, with one log line; the state line wd=<n> tells Python to send its orders again.
+-- A new hb value: log line "heartbeat back". Not touched: units of the landing probe (lnd2.on) and the own_army hold
+-- (pp.army), which have their own end. Off with twai_watchdog_off.txt in the exchange folder. All calls are under pcall.
+twai_wdg.hb_note = function(txt)
+	local w = twai_wdg
+	if not w.on then return end
+	local hb = string.match(txt, "\nhb=(%d+)")
+	if not hb then return end
+	if w.hb == nil then w.hb = hb; w.t = tick; return end   -- first sight: may be a stale file, not yet a heartbeat
+	if hb ~= w.hb then
+		w.hb = hb
+		w.t = tick
+		w.seen = true
+		if w.fired then
+			w.fired = false
+			log("WDG1: heartbeat back (python tick " .. hb .. "): TWAI orders take the units again")
+		end
+	end
+end
+
+twai_wdg.release = function()
+	local w = twai_wdg
+	w.fired = true
+	w.rel = w.rel + 1
+	local n = 0
+	for id in pairs(planners) do
+		if not lnd2.on[id] then pcall(planner_drop, id) end
+	end
+	for id, c in pairs(ctrl) do
+		if not lnd2.on[id] and not (pp.army and pp.army[id]) then
+			pcall(function() c:release_control() end)
+			ctrl[id] = nil
+			melee_state[id] = nil
+			n = n + 1
+		end
+	end
+	log("WDG1: no heartbeat for " .. w.S .. " s: units back to the game AI (" .. n .. " units, release " .. w.rel .. ")")
+end
+
+twai_wdg.check = function()
+	local w = twai_wdg
+	if w.chk == nil then
+		w.chk = true
+		pcall(function() local r = open("twai_watchdog_off.txt", "r"); if r then r:close(); w.on = false end end)
+		if w.on then
+			log("WDG1: heartbeat watchdog on (" .. w.S .. " s without hb= in twai_orders.txt: units back to the game AI)")
+		else
+			log("WDG1: off (twai_watchdog_off.txt): units keep their last order if Python stops, as before")
+		end
+	end
+	if not w.on or bend.done then return end
+	if not w.armed then
+		if w.seen and w.applied and bphase ~= "deploy" then
+			w.armed = true
+			w.t = tick
+			log("WDG1: armed at tick " .. tick .. " (heartbeat running, first Python order applied, deployment over)")
+		end
+		return
+	end
+	if not w.fired and tick - w.t >= w.S then w.release() end
+end
+
 local function read_orders()
 	local r = open("twai_orders.txt", "r")
 	if not r then return end
 	local txt = r:read("*a"); r:close()
 	if not txt or not string.find(txt, "\nend") then return end
+	pcall(function() twai_wdg.hb_note(txt) end)   -- WDG1: heartbeat line hb=, every tick, also when the seq is unchanged
 	local seq = string.match(txt, "seq=(%d+)")
 	if not seq or seq == last_seq then return end
 	last_seq = seq
@@ -1654,6 +1862,7 @@ local function read_orders()
 			end
 		end
 	end
+	if n - bad > 0 and twai_wdg then twai_wdg.applied = true end   -- WDG1: Python's first applied order arms the watchdog
 	log("seq " .. seq .. ": " .. n .. " orders, " .. bad .. " problems")
 end
 
@@ -3628,6 +3837,10 @@ function twai_bridge_tick()
 		add("orders", t0)
 	end)
 	if not ok then log("ERR tick " .. tick .. ": " .. tostring(err)) end
+	pcall(function()   -- TK2: second step of the takeover (issue the held first orders), own pcall, outside the main pcall
+		local okk, errk = pcall(twai_tk2.flush)
+		if not okk and not twai_tk2.errlog then twai_tk2.errlog = true; log("TK2: flush failed: " .. tostring(errk)) end
+	end)
 	local okn, errn = pcall(twai_naval_tick)
 	if not okn then log("ERR naval " .. tick .. ": " .. tostring(errn)) end
 	local okl, errl = pcall(twai_land_tick)
@@ -3655,6 +3868,10 @@ function twai_bridge_tick()
 		if not okw then pcall(sw.err, errw) end
 		if sw.on then pcall(sw.extra_tick) end   -- 12.12.: pull source line and method lists (log only)
 	end
+	pcall(function()   -- WDG1: heartbeat watchdog, own pcall, outside the main pcall (runs even if the main one failed)
+		local okd, errd = pcall(function() twai_wdg.check() end)
+		if not okd and not twai_wdg.errlog then twai_wdg.errlog = true; log("WDG1: check failed: " .. tostring(errd)) end
+	end)
 	-- UI3: nothing after the pcalls may raise into the engine (kept from UI2).
 	pcall(function()
 		local dt = clock() - start
@@ -3663,12 +3880,13 @@ function twai_bridge_tick()
 	end)
 end
 
-log("twai_battle4f.lua loaded (version 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles)")
+log("twai_battle4f.lua loaded (version 2026-12-21f LSF1 fix: o=ID,loose,1|0 = change_behaviour_active(change_formation_spacing) (kind loose); 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles; 2026-12-20 WDG1: heartbeat watchdog, hb= line in twai_orders.txt, 30 s without a new one release the units, state line wd=, off with twai_watchdog_off.txt; 2026-12-21 TK2: two-step takeover, the first command for a unit taken from the game AI waits 2 ticks, off with twai_takeover_off.txt)")
 pcall(function()
 	local r = open("twai_record.txt", "r")
 	if r then r:close(); record = true end
 end)
 log("Record mode " .. (record and "ON (twai_record.txt): no orders are executed, the game AI and the player lead" or "off"))
+pcall(twai_tk2.setup)   -- TK2: reads twai_takeover_off.txt, one log line
 pcall(function()
 	local r = open("twai_ammo_trying.txt", "r")
 	if not r then return end

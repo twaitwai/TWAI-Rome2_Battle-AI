@@ -159,7 +159,7 @@ HP = GQ.hold_point(WG, WG["outside"])   # GQ1's hold point of the waiting foot (
 check("the spots lie %.0f m beside the foot's hold point (%.0f m outside the gate), side by side %.0f m apart, farther out, outside the walls (%s, %s)" % (
       math.dist(s20, HP), math.dist(HP, WG["pos"]), math.dist(s20, s21), [round(v) for v in s20], [round(v) for v in s21]),
       abs(math.dist(s20, HP) - SCV.SCV1_BESIDE_M) < 1.0 and abs(math.dist(HP, WG["pos"]) - SCV.SCV1_SPOT_M) < 1.0
-      and abs(math.dist(s20, s21) - SCV.SCV1_SPOT_SIDE_M) < 1.0 and math.dist(s21, HP) > math.dist(s20, HP) + 15
+      and abs(math.dist(s20, s21) - SCV.STS.gate_step(sc, [], SCV.SCV1_SPOT_SIDE_M)) < 1.0 and math.dist(s21, HP) > math.dist(s20, HP) + 15
       and not inside(s20) and not inside(s21), (s20, s21, HP))
 LD = []
 td, sd = attacker([GEN] + PIN + [R20, R21] + PIKES + BOWS, LD)

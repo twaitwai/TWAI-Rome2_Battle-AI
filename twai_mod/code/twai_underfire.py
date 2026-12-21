@@ -38,6 +38,7 @@ advances as one at the pace of its slowest unit. Off: as before.
 import twai_engineposture as PS
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
 import twai_posture as PO     # ATR1: the power ratio (as the posture)
+import twai_uf4 as UF4        # UF4: re-arm, away cap, no leaving at the same speed (UF4.UF4_ON)
 
 UF1_ON = True          # UF1 switch (owner: new switches on); False = the engine exactly as before
 UF1_MIN_UNITS = 2      # guessed: "several" units without testudo under fire
@@ -158,7 +159,7 @@ def attack(tac, st):
     if not UF1_ON:
         return False
     s = tac.__dict__.get("_uf1")
-    if s is not None and s["done"]:
+    if s is not None and s["done"] and not UF4.rearm(tac, st, s):   # UF4: fires again after UF4_REARM_S
         return False
     if not PS.is_field(tac) or tac.posture() != "defend":
         if s is not None and s.get("away") is not None:
@@ -197,6 +198,9 @@ def attack(tac, st):
     cnt = [uid for uid in cnt if uid in hit]   # still hit this tick (not in melee, not routing)
     worn = _worn(tac, st, s, foes, contact, now) if ATR1_ON else None
     if s["away"] is not None:   # ATR1: out of his range; attack once the ratio is clearly good enough
+        why4 = UF4.away_over(tac, st, s)   # UF4: away cap, no way left, shooters as fast: attack
+        if why4:
+            return _attack(tac, st, s, "UF4: " + why4)
         if now - s["away"] < ATR1_HOLD_S:
             return False
         s["away"] = now
@@ -226,6 +230,7 @@ def attack(tac, st):
 def _attack(tac, st, s, text):
     """The UF1 action (once per battle): posture attack, phase advance. Ends an ATR1 away state."""
     s["done"] = True
+    UF4.fired(tac, st["tick"])   # UF4: the re-arm clock
     _away_end(tac, s, None)
     tac.log(text)
     tac.plan["posture"] = "attack"
@@ -234,6 +239,7 @@ def _attack(tac, st, s, text):
 
 
 def _away_end(tac, s, why):
+    UF4.ended(tac)   # UF4: the away clock stops
     if s.get("away") is not None or getattr(tac, "_atr1_away", False):
         s["away"] = None
         tac._atr1_away = False
@@ -294,6 +300,7 @@ def _can_leave(tac, st):
             return False, "map edge unknown"
         if not DW.shooters(tac, st):
             return False, "no shooter of his known"
-        return True, ""
+        ok4, no4 = UF4.speed_ok(tac, st)   # UF4: not away from shooters as fast as our slowest unit
+        return (True, "") if ok4 else (False, no4)
     except Exception as ex:  # noqa: BLE001
         return __import__("twai_diag").swallow(getattr(tac, "log", None), "ATR1", ex, (False, "%s: %s" % (type(ex).__name__, ex)))   # W0

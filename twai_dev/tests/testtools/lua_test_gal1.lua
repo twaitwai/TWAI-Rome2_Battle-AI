@@ -56,7 +56,8 @@ step()
 fire("Deployed")
 step()
 orders(801, {"o=A1.2,drop", "o=A1.3,drop", "o=A1.4,drop", "o=A1.5,drop", "o=A1.6,move,10.0,20.0,run"})
-for i = 1, 3 do step() end
+-- TK2 21.12.: the first orders of units taken now run 2 ticks later, the state line needs one more tick to show the result
+for i = 1, 4 do step() end
 print("DROP " .. table.concat(got, " "))
 local st = io.open("twai_state.txt"):read("*a")
 for line in string.gmatch(st, "[^\n]+") do

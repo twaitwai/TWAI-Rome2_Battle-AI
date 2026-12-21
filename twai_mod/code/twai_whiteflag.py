@@ -24,6 +24,7 @@ critical both), GE1 (twai_genfight: critical only), RW1 rule 2 (critical only, g
 Switch WD3_ON False: everything as before. No import of twai_tactics.
 """
 import twai_tripwire as TRIP   # P2b tripwires (log only)
+import twai_morx as MX   # MORX (e): score_off, the break score for an off-map decision
 import math
 import sys
 
@@ -71,7 +72,8 @@ def breaking(tac, u):
         return False
     LC = _mod("twai_lostcheck")
     try:
-        return (h1.level(u["id"]) or 0) >= LC.LOST1_WAVER_LEVEL or (h1.score(u["id"]) or 0) >= LC.LOST1_WAVER_SCORE
+        return ((h1.level(u["id"]) or 0) >= LC.LOST1_WAVER_LEVEL
+                or (MX.score_off(tac, u["id"]) or 0) >= LC.LOST1_WAVER_SCORE)   # MORX (e): off-map rule, game rout signal
     except Exception:  # noqa
         return False
 

@@ -627,7 +627,7 @@ def run_scene(no, ticks=None):
                 d["withdraw_order"] = True
                 d["leaves"] = u.general
             o = u.order
-            if o and o[0] == "attack":
+            if o and o[0] == "attack" and not u.routing:   # RK1: a routing own unit keeps its order but fights nobody
                 t = sim.units.get(o[1])
                 d["attacking"] = True
                 if t is not None and t.side == "E" and not t.gone:

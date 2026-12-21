@@ -35,6 +35,8 @@ import os
 import struct
 import time
 
+import twai_morx as MX   # MORX: morale numbers relative to the load order (MX.MORX_ON)
+
 MOR1_ON = True              # MOR1: memory morale for H1 (changes nothing while MOR1_OFFSET is None)
 MOR2_ON = True              # MOR2: the configured layout below is used; False = as with MOR1_OFFSET None (no morale)
 
@@ -104,14 +106,15 @@ def decode(raw, kind=None):
     return v if math.isfinite(v) else None
 
 
-def percent(raw, base=None, broken=None):
+def percent(raw, base=None, broken=None, min_span=None):
     """Morale 0..100 from a raw value, or None. Global scale when MOR1_FULL/ZERO are set, else MOR2: the share of the
-    way from the unit's calm baseline (100) down to the DeI broken threshold (0)."""
+    way from the unit's calm baseline (100) down to the DeI broken threshold (0). min_span (MORX, a share of the morale
+    band of the load order) replaces MOR2_MIN_SPAN."""
     if raw is None or not configured():
         return None
     if global_scale():
         return max(0.0, min(100.0, 100.0 * (raw - MOR1_ZERO) / float(MOR1_FULL - MOR1_ZERO)))
-    if base is None or broken is None or base - broken < MOR2_MIN_SPAN:
+    if base is None or broken is None or base - broken < (MOR2_MIN_SPAN if min_span is None else min_span):
         return None
     return max(0.0, min(100.0, 100.0 * (raw - broken) / float(base - broken)))
 
@@ -128,14 +131,18 @@ def dei_state(raw, ums):
         return ""
 
 
-_UMS = {}   # game dir -> (signature, rows)
+_UMS = {}   # (game dir, table, prefix) -> (signature, rows)
 
 
 def ums_rows():
     """{key: value} of the ums_ rows of the _kv_morale tables of the active load order (highest pack first), cached;
     {} when nothing is readable. TWAI side only: the helper never calls it (lazy imports)."""
-    if UMS_OVERRIDE is not None:
-        return dict(UMS_OVERRIDE)
+    return dict(UMS_OVERRIDE) if UMS_OVERRIDE is not None else kv_rows("_kv_morale_tables", "ums_")
+
+
+def kv_rows(t, prefix):
+    """{key: value} of the numeric rows of a _kv table of the active load order whose key starts with prefix, cached;
+    {} when nothing is readable (ums_rows; MORX looks at all _kv_morale rows with prefix "")."""
     try:
         import twai_paths
         import twai_mapfiles as M
@@ -144,11 +151,11 @@ def ums_rows():
         if not packs:
             return {}
         sig = M._signature(packs, M.read_used_mods(g)[2])
-        hit = _UMS.get(g)
+        hit = _UMS.get((g, t, prefix))
         if hit and hit[0] == sig:
             return dict(hit[1])
         import twai_db as TD
-        schema, t, src = TD.load_schema(M.schema_path(g)), "_kv_morale_tables", []
+        schema, src = TD.load_schema(M.schema_path(g)), []
         for n, p in packs:
             files = {inner.rsplit("\\", 1)[-1]: M.read_pack_file(p, inner)
                      for inner in M.pack_files(p, "db\\%s\\" % t)}
@@ -157,9 +164,9 @@ def ums_rows():
         out = {}
         for r in (M.merge_rows(src, t, schema) if src else []):
             k, v = str(r.get("key") or ""), r.get("value")
-            if k.startswith("ums_") and k not in out and isinstance(v, (int, float)) and not isinstance(v, bool):
+            if k.startswith(prefix) and k not in out and isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[k] = float(v)
-        _UMS[g] = (sig, out)
+        _UMS[(g, t, prefix)] = (sig, out)
         return dict(out)
     except Exception:  # noqa
         return {}
@@ -387,11 +394,17 @@ class MoraleMem:
         self.rlog = {}          # MOR2: uid -> (flag set, state routing) of the last rout flag line
         self.ums = None         # MOR2: ums_ rows of the load order, read once
         self.ums_said = False
+        self.rows = None        # MORX: all _kv_morale rows, read once when ums_ has no broken threshold
+        self.bkey = None        # MORX: the broken threshold key found by words ("" = none)
+        self.bnd = None         # MORX: morale band of the load order (False = unknown)
+        self.calm_n = {}        # MORX: uid -> number of calm readings (the baseline is frozen after MX.BASE_N)
+        self.applied = {}       # MORX: uid -> True when the last blend() used the memory morale
 
     def reset(self):
         self.next_t = self.mtime = None
         self.read, self.ptr, self.est, self.logged = {}, {}, {}, {}
         self.base, self.rflag, self.rlog = {}, {}, {}
+        self.calm_n, self.applied = {}, {}
         self.probe_t = None
         if self.truth:
             self._write({"type": "start", "t": round(clock(), 3)})
@@ -449,7 +462,10 @@ class MoraleMem:
             if e["morale"] is not None:
                 self.read[uid] = (e["morale"], ftime)
                 if self._calm(tac, by_id.get(uid), e):
-                    self.base[uid] = max(self.base.get(uid, e["morale"]), e["morale"])
+                    n = self.calm_n.get(uid, 0)
+                    self.calm_n[uid] = n + 1
+                    if not MX.MORX_ON or n < MX.BASE_N:   # MORX: the baseline of the early calm readings, then frozen
+                        self.base[uid] = max(self.base.get(uid, e["morale"]), e["morale"])
 
     @staticmethod
     def _calm(tac, u, e):
@@ -468,10 +484,35 @@ class MoraleMem:
         if self.ums is None:
             self.ums = ums_rows()
         v = self.ums.get(MOR2_BREAK_KEY)
+        if v is None and MX.MORX_ON:
+            v = self._other_break(tac)
         if v is None and not self.ums_said and tac is not None:
             self.ums_said = True
             _log(tac, "MOR2: no %s in the load order (memory morale off, H1 keeps the estimate)" % MOR2_BREAK_KEY)
         return v
+
+    def _other_break(self, tac):
+        """MORX: the broken threshold of a load order without MOR2_BREAK_KEY, found by words in all _kv_morale rows; the key
+        is logged once. None = MOR2 stays off."""
+        if self.bkey is None:
+            self.rows = dict(UMS_OVERRIDE) if UMS_OVERRIDE is not None else kv_rows("_kv_morale_tables", "")
+            self.bkey = MX.find_break_key(self.rows) or ""
+            if self.bkey and tac is not None:
+                _log(tac, "MORX: no %s, the broken threshold is %s = %s of the load order"
+                     % (MOR2_BREAK_KEY, self.bkey, self.rows[self.bkey]))
+        return self.rows.get(self.bkey) if self.bkey else None
+
+    def _band(self, tac):
+        """MORX: morale band of the load order (steady minus broken threshold, else the unit morale spread), 0 = unknown."""
+        if self.bnd is None:
+            b = MX.band(self.rows if self.rows else (self.ums or {}), self.broken(tac), getattr(tac, "db", None))
+            self.bnd = b if b and b > 0 else 0
+        return self.bnd
+
+    def _min_span(self, tac):
+        """MORX: smallest accepted baseline minus broken threshold, a share of the band; None = MOR2_MIN_SPAN."""
+        b = self._band(tac) if MX.MORX_ON else 0
+        return MX.min_span(b) if b else None
 
     def reading(self, uid, tac=None):
         """(morale %, age s) of a fresh reading, or None."""
@@ -481,13 +522,17 @@ class MoraleMem:
         age = clock() - r[1]
         if age > STALE_S:
             return None
-        pct = percent(r[0]) if global_scale() else percent(r[0], self.base.get(uid), self.broken(tac))
+        pct = percent(r[0]) if global_scale() else percent(r[0], self.base.get(uid), self.broken(tac), self._min_span(tac))
         return None if pct is None else (pct, max(0.0, age))
 
     def rout_flag(self, uid):
         """MOR2: fresh rout flag byte of a unit (0 calm, 2 or 3 routing or shattered), or None."""
         r = self.rflag.get(uid)
         return None if r is None or clock() - r[1] > STALE_S else r[0]
+
+    def was_applied(self, uid):
+        """MORX: True when the last blend() of the unit used the memory morale (the score is then not pure estimate)."""
+        return bool(self.applied.get(uid))
 
     def _rout_log(self, tac, st, now):
         """MOR2: logs a unit when its pair (memory rout flag set, state routing) changes; calm units stay silent."""
@@ -531,10 +576,18 @@ class MoraleMem:
         self._write({"t": round(now, 3), "tick": st.get("tick"), "u": rows})
 
     def blend(self, tac, u, est):
+        self.applied[u["id"]] = False
         r = self.reading(u["id"], tac)
         if r is None:
             return est
         pct = r[0]
+        w = MOR1_WEIGHT
+        if MX.MORX_ON and not global_scale() and self._band(tac):
+            # MORX: a baseline just above the broken threshold carries little memory weight (modifier noise)
+            w = MOR1_WEIGHT * MX.span_weight(self.base[u["id"]] - self.broken(tac), self._band(tac))
+            if w <= 0.0:
+                return est
+        self.applied[u["id"]] = True
         self.est[u["id"]] = int(round(est))
         last, now = self.logged.get(u["id"]), clock()
         if last is None or (now - last[0] >= LOG_S and abs(pct - last[1]) >= LOG_STEP):
@@ -543,7 +596,7 @@ class MoraleMem:
             more = ("raw %d" % round(raw) if global_scale() else "raw %d, fresh %d, DeI %s"
                     % (round(raw), round(self.base[u["id"]]), dei_state(raw, self.ums or {}) or "?"))
             _log(tac, "MOR1: %s morale %d (memory) vs break estimate %d (%s)" % (u["id"], round(pct), round(est), more))
-        return MOR1_WEIGHT * (100.0 - pct) + (1.0 - MOR1_WEIGHT) * est
+        return w * (100.0 - pct) + (1.0 - w) * est
 
 
 from twai_unitq import log_safe as _log
@@ -572,6 +625,15 @@ def blend(tac, u, est):
         return est if mm is None else mm.blend(tac, u, est)
     except Exception:  # noqa
         return est
+
+
+def applied(tac, uid):
+    """MORX: True when the H1 score of the unit was changed by the memory morale in its last evaluation."""
+    try:
+        mm = tac.__dict__.get("mor1")
+        return False if mm is None else mm.was_applied(uid)
+    except Exception:  # noqa
+        return False
 
 
 def rout_flag(tac, uid):

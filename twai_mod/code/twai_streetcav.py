@@ -18,6 +18,7 @@ import sys
 
 import twai_cavdefence as CD   # SN5a: fall back reset, SN4b approach and lurk (switch CD.CD_ON)
 import twai_cavroute as CR
+import twai_dplthru as DT   # DPL6: a rider-heavy army with no way round the traps rides through them (switch DT.DPL6_ON)
 import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee (switch MCV.MCAV1_ON)
 import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
 import twai_route as RT
@@ -192,7 +193,20 @@ def _ways(c, src, t, avoid, extra):     # SN4: moved to twai_cavroute.ways
 def plan_route(tac, st, u, t, pinner=None):
     """Street route for own unit u into the rear or flank of enemy t (pinner: the own unit that holds t; None = any side).
     Returns (route, why): route {"knots" [(x, z)], "nodes" [node ids], "names" "n35-n23-n40-n20", "edges" [S/L names],
-    "L" metres, "direct" metres, "ride_s", "arrive" (x, z)} or None with the reason ("free spear on S1", ...)."""
+    "L" metres, "direct" metres, "ride_s", "arrive" (x, z)} or None with the reason ("free spear on S1", ...).
+    DPL6 (owner 21.12.): no route for a rider of a rider-heavy army with the trap streets closed: once more with them open, the
+    way with the fewest trap items (route["thru"] = their ids), logged and marked so that replan does not end the ride."""
+    best, why = _plan_route(tac, st, u, t, pinner)
+    if best is None and DT.heavy(tac, st) and tac.eff_role(u) in CAV_ROLES:
+        with CR.DPC.lift():
+            b2, w2 = _plan_route(tac, st, u, t, pinner)
+        if b2 is not None and b2.get("thru"):
+            DT.note(tac, st, u["id"], tac.city, None, b2["thru"])
+            return b2, w2
+    return best, why
+
+
+def _plan_route(tac, st, u, t, pinner=None):
     c = tac.city
     key, src = _src(c, pos(u))
     if not src:
@@ -223,7 +237,7 @@ def plan_route(tac, st, u, t, pinner=None):
         nodes = ([es[0]["frm"]] + [e["to"] for e in es]) if es else list(src)[:1]
         cands.append({"knots": K, "nodes": nodes, "names": "-".join("n%d" % n for n in nodes),
                       "edges": [ename(e) for e in es], "L": L, "direct": direct, "ride_s": L / max(1.0, spd),
-                      "arrive": a, "cost": cost})
+                      "arrive": a, "cost": cost, "thru": CR.DPC.thru_ids(c, es)})
     best, why = CR.pick(tac, st, t, cands, why)     # SN4: lowest score (switch off: the shortest)
     if best is None and not cands and (bad or mine or beh):    # name what closes the shortest way (SN3a fix 17.12.: own plugs and the behind rule too)
         free = sorted(_ways(c, src, t, set(mine), extra), key=lambda w: w[0])   # the shortest way round the own plugs: what the enemy closes

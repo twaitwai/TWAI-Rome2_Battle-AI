@@ -8,7 +8,8 @@ battle is lost = the withdraw goes ahead as before.
 of his place with no faster rider cutting off the way back (twai_genradius.start_ok); a running directive ends when he
 would leave the radius (twai_genradius.end_why). Refused or ended: the directive is dropped, a move to his place replaces
 the group, the log says why and Claude is told like PT1 ("Plan task broken", twai_plancheck.ask).
-Siege, hold profile and the switch off: unchanged. Never raises (an error = the old rule). No import of twai_tactics."""
+Siege, hold profile and the switch off: unchanged (RW1g, twai_rwsiege: in a siege or settlement attack the general never
+withdraws alone and stays inside the walls and on capture points). Never raises (an error = the old rule). No import of twai_tactics."""
 import sys
 import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 

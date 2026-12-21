@@ -15,6 +15,8 @@ import twai_general2 as G2
 import twai_localplan as LP
 import twai_startplan as SP
 import twai_tactics as T
+__import__("twai_mapwait").MPW1_ON = False   # MPW1 21.12. pin: these village and siege ticks run in no time while the
+#   map pick (a thread) still runs; the wait itself: test_twai_mapwait
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

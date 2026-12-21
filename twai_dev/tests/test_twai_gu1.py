@@ -10,6 +10,8 @@ import twai_giveup as GU
 import twai_tactics as T
 import twai_verdict as V
 import twai_withdraw as WF
+import twai_withdrawaway as _WAFX
+_WAFX.WAF1_ON = False   # WAF1 off here (static units: this file checks the GU1 profiles with the plain withdraw line)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)

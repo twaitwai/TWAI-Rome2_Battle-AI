@@ -130,6 +130,7 @@ import twai_vilattr as VA   # VIL4d fix (owner 09.12.): attack mode by melee uni
 import twai_vilarrive as VAR   # VIL4d fix 09.12.: gaps dealt by arrival time, the go does not idle
 import twai_vilpush as VP   # VIL4a/VIL4g/VIL1 fix 09.12.: own column points, whole-attack team, early approach
 import twai_genhome as GH   # GE4 fix 14.12.: every general behind his own gap group, normal general behaviour
+import twai_bleedgo as BG   # BLG1 20.12.: a bleeding army (men lost at range, no melee) goes
 import twai_vilring as VR   # VIL4g fix 15.12. (VIL sides step 2): outside legs to the own gap, pass fights another group holds
 import twai_vilfill as VF   # VIL4d fix 15.12. (VIL sides step 4): late units fill the weakest gap, a 4th side for big masses
 import twai_vilrider as VRS   # VIL4d fix 15.12. (VIL sides step 3): riders on 2 sides, mouth strike behind the pin gate, one job
@@ -1245,7 +1246,7 @@ def attack_mode(tac, st, s=None):
             mode = "quality" if mo * k < mh else "mass"
         else:
             mode = "quality" if (cpm >= qh or mo < mh) else "mass"
-        if v4 and s["amode"] is not None and mode != s["amode"]:   # VIL4d: a new mode before the go: plan anew
+        if v4 and s["amode"] is not None and mode != s["amode"] and not s.get("bleed"):   # VIL4d: a new mode before the go: plan anew (BLG1: not when bleeding)
             s["aplan"], s["t0"] = None, None
             s.pop("stage_m", None)
             s.pop("wait_s", None)
@@ -2020,6 +2021,8 @@ def _attack(tac, st, s, m, foes, used, now):
         go_c = ready or hit or soon or now - s["t0"] >= wait
         if VIL4D_PREP_ON and _prep_hold(tac, s, mode, free, gs, foes, now, go_c, hit):   # W1.1: missile preparation
             go_c = False
+        if not go_c and BG.force(tac, st, s, foes, now, cm * 1.4):   # BLG1: losing men at range without melee: go now
+            go_c = True
         if go_c:
             s["go"] = True
             tac.log("%s: all gap groups go at once (%s)" % (w, "all ready" if ready else (

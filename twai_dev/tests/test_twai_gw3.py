@@ -4,6 +4,8 @@ in a battle not lost goes through GW2's last-resort check (hook in twai_retreat.
 directive for the general obeys GN2's radius and the way back (hook in twai_genplus.final). Synthetic scenes, full
 Tactician.step plus executor, types from twai_units.json. Start: python test_twai_gw3.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_withdrawaway as _WAFX
+_WAFX.WAF1_ON = False   # WAF1 off here (this file checks the first withdraw line, WAF1 puts a run move before it; test_twai_waf1.py checks WAF1)
 import os
 
 import twai_exec as X

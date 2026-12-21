@@ -31,10 +31,14 @@ import os
 import twai_streets as STR
 import twai_strength as STR1M   # STR1 fix 09.12.: strength ratios from stats with the global switch
 import twai_route as RT   # RT: routes knot by knot, street net text for Claude
+import twai_mapwait as MPW   # MPW1: ram crews TWAI commanded before the siege plan
 import twai_ramkeep as RK  # RM1: the ram crew keeps its ram and its gate (switch RAMKEEP_ON)
 import twai_gallery as GAL  # SE2: one unit pushes each gallery to a ladder or tower wall piece (switch GAL.SE2_ON)
 import twai_gatequeue as GQ  # GQ1: one unit after another through an open gate (switch ATT_GATE_QUEUE)
+import twai_stageslot as STS  # STS1: waiting places side by side, out of reach of towers and missiles (switch STS.STS1_ON)
+import twai_siegemiss as SGM  # SGM1: missiles keep out of tower range unless an assault works (switch SGM.SGM1_ON)
 import twai_siegecav as SCV  # SCV1: the cavalry never rides ahead alone (switch SCV.SCV1_ON)
+import twai_siegegenbox as SGB  # SGB1: flank guard riders help the general (switch SGB.SGB1_ON)
 import twai_walldoor as WD    # WDR1: a blocked wall door: free units walk along the wall to a free one (ATT_WALL_DOOR)
 
 # ---------------------------------------------------------------- Constants (Z13s)
@@ -250,6 +254,9 @@ ATT_RAM_AT_GATE_M = 25.0            # ... to the gate (a point ATT_RAM_WALK_OUT_
                                     # attack_building; at the end the crew stood 20 m from the gate, the ram at it)
 ATT_RAM_WALK_OUT_M = 6.0
 RAMKEEP_ON = True                   # RM1 (session 20261116_175936): the ram crew keeps its ram and gate (twai_ramkeep)
+RAMHOLD_ON = True                   # RM1 fix 21.12. (session 20261221_011021): a unit that mounts a vehicle after its
+                                    # take-over timed out gets the vehicle's job; no Sally for a take-over walker
+RAMGATE_ON = True                   # RM1 fix 21.12.: the gate the game AI drives the ram to becomes the ram's gate
 ATT_SPREAD = True                   # RT 11.11. 20:30: ON (owner 19:59; the ways round are walked knot by knot by
 #                                     twai_route.Walker, one short stretch per order). SN (owner 11.11., session 20261111_005834: after the break-in all units took the
 #                                     shortest way to the nearest enemy, 9 units in one 34 m street): twai_streets splits the
@@ -1017,7 +1024,7 @@ class SiegeAttack:
         d = norm(ac[0] - go[0], ac[1] - go[1])
         if d == (0.0, 0.0):
             d = norm(go[0] - c.plaza[0], go[1] - c.plaza[1])
-        need = ATT_TOWER_RANGE_M + ATT_STAGE_MARGIN_M
+        need = STS.tower_range(self)[0] + ATT_STAGE_MARGIN_M   # STS1: the range of the loaded data (190 m was Rome II)
         ok = lambda p: (all(dist(p, t) >= need for t in c.tower_pts) and walkable(c, p)
                         and c.is_inside(p[0], p[1]) is not True and max(abs(p[0]), abs(p[1])) < 1000)
         for k in range(120, 800, 10):
@@ -1043,7 +1050,7 @@ class SiegeAttack:
         """Z13v: equipment by the absolute width at the start (G13r: tower pushers 7 m, ram 9 m, other foot 15-25 m):
         'tower', 'ram', else the old share rule ('engine', 'ladder')."""
         w = u.get("width")
-        if u.get("kind") == "inf" and w and w < EQUIP_WIDTH_M and not self.tac.is_general(u):
+        if u.get("kind") in ("inf", "ranged") and w and w < EQUIP_WIDTH_M and not self.tac.is_general(u):   # XB1b
             return "tower" if w <= ATT_TOWER_MAX_W else "ram"
         return narrow_class(u, r, med)
 
@@ -1115,6 +1122,7 @@ class SiegeAttack:
                     waiting = []      # the owner says the attacker holds the gate: no "not open after all"
             if RAMKEEP_ON:
                 waiting = [u for u in waiting if not RK.ram_crew(self, st, u)]   # RM1: kept ram crew
+            waiting = [u for u in waiting if not GQ.held(self, u["id"])]   # GQ1c: it waits for its wave at the gate
             fr = min(waiting, key=lambda u: dist(pos(u), gp))["id"] if waiting else None
             if fr is None:
                 s["front"] = None
@@ -1183,6 +1191,7 @@ class SiegeAttack:
                     "%s %s" % (uid, k) for uid, k in sorted(self.kinds.items())))
             self.set_phase("approach", now, "battle start")
         sec = self.sector
+        __import__("twai_wallshift").plan(tac)   # WSH1: the game's numbers of the wall pieces (cached per battle)
         gate = sec["gate"]
         stage = sec["stage"]
         own = [u for u in tac.own(st) if u["id"] not in used]
@@ -1233,12 +1242,16 @@ class SiegeAttack:
         locked = self.locked(st) if ATT_LOCK_ON else set()
         for e in outside_foes:
             near = [u for u in foot + cav if u["id"] not in busy and u["id"] not in self.jobs
+                    and not (RAMHOLD_ON and u["id"] in self.reocc)   # RM1 fix 21.12.: a take-over walker is a carrier
                     and u["id"] not in locked and dist(pos(u), pos(e)) <= ATT_SALLY_M and not SCV.burner(self, u["id"])]
             near = SCV.sally(self, st, near, e, foes, cav)     # SCV1: a rider only when the force check allows it
             for u in sorted(near, key=lambda u: dist(pos(u), pos(e)))[:2]:
                 busy.add(u["id"])
                 add({"name": "Sally %s" % u["id"], "units": [u["id"]], "task": "attack", "target": e["id"],
                      "run": True, "on_target_lost": "halt"}, "fights %s, who came out of the city" % e["id"])
+        self._sgb1_foot = foot   # SGB1b: the foot the hook below may use as helpers
+        for g, why in SGB.groups(self, st, foes, cav, busy, now, general):   # SGB1 (owner 21.12.): free riders help the general
+            add(g, why)
         foot = [u for u in foot if u["id"] not in busy]
         cav = [u for u in cav if u["id"] not in busy]
         import twai_cityatt as CA     # SG1 city.11: all siege equipment lost, no gate open: withdraw or burn a gate
@@ -1249,11 +1262,12 @@ class SiegeAttack:
             import twai_enginelost as SE1     # SE1: crew of a lost engine back to the staging line (switch SE1_ON)
             SE1.release(self, st, foot)
             self.update_jobs(st, foot, gate)
+        MPW.rams(self, st, foot, gate)   # MPW1: ram crews TWAI commanded before get their gate job at once
         if self.phase == "approach":
             # Z13v: carriers keep their equipment and get no formation order (a width order may make them leave it)
             for u in foot:
-                if self.kinds.get(u["id"]) in ("tower", "ram", "engine") and u["id"] not in used:
-                    if ATT_RAM_HANDS_OFF and self.kinds.get(u["id"]) == "ram":
+                if self.kinds.get(u["id"]) in ("tower", "ram", "engine") and u["id"] not in used and not MPW.leads(self, u["id"]):
+                    if ATT_RAM_HANDS_OFF and self.kinds.get(u["id"]) == "ram" and not MPW.commanded(tac, u["id"]):
                         self.hands_off(u["id"], True)
                         add({"name": "Ram %s" % u["id"], "units": [u["id"]], "task": "keep"},
                             "ram crew with the game AI from the start (never commanded, the game rams)")
@@ -1282,9 +1296,13 @@ class SiegeAttack:
         if opened:
             entry = min(opened, key=lambda g: dist(g["pos"], stage))
         # Z13x: siege vehicles without crew (v= lines of the bridge) get a new one from the waiting foot
+        __import__("twai_misscrew").step(self, st)   # MSC1 (owner 21.12.): a missile crew drops its vehicle first
+        __import__("twai_towersync").step(self, st, foes)   # TS1 (owner 21.12.): towers and ladders set off together
         self.update_vehicles(st, rest)
         for u in rest:
             r = self.reocc.get(u["id"])
+            if r and __import__("twai_crewnudge").step(self, st, u, r, add):
+                continue   # CN1 (owner tests 21.12.): a short push shows whether the new crew holds the tower
             if r:
                 add({"name": "Crew %s" % u["id"], "units": [u["id"]], "task": "occupy", "vehicle": r["i"], "run": True},
                     "takes over the %s (vehicle %d) that lost its crew" % (self.veh_kind.get(r["i"], "equipment"), r["i"]))
@@ -1305,7 +1323,10 @@ class SiegeAttack:
         # the deck once the defenders gave way)
         self.update_follow(st, rest, opened)
         if ATT_GATE_QUEUE and opened and self.phase in ("breach", "city"):   # GQ1 (owner 01.12.2026)
-            GQ.step(self, st, foes, rest, opened, stage, min(opened, key=lambda g: dist(g["pos"], stage)), add)
+            GQ.step(self, st, foes, rest, opened, stage, min(opened, key=lambda g: dist(g["pos"], stage)), add,
+                    [u for u in cav if u["id"] not in used])   # GQ1c fix 21.12. f: riders may support a second gate
+        elif ATT_GATE_QUEUE and GQ.GQW_ON and not opened and self.phase in ("assault", "breach"):
+            GQ.forward(self, st, foes, rest, stage, add)   # GQ1c (owner 21.12.): ready at the gate when the ram breaks it
         for u in rest:
             f = self.follow.get(u["id"])
             if f:
@@ -1318,6 +1339,8 @@ class SiegeAttack:
                 if ATT_FOLLOW_ENGAGE:
                     g["engage_within_m"] = 30
                 add(g, "goes up through the docked tower at wall piece %d" % f["k"])
+        rest = [u for u in rest if u["id"] not in used]
+        __import__("twai_towerwalk").step(self, st, rest, add)   # TW1 (owner 21.12.): melee foot walks behind the towers
         rest = [u for u in rest if u["id"] not in used]
         # Z13z3: one own unit holds a taken gate from inside while the army comes in (else the gate test flickered)
         self.update_holder(st, entry, [u for u in up if u["id"] not in used], add)
@@ -1362,6 +1385,13 @@ class SiegeAttack:
             add({"name": "Ram %s" % u["id"], "units": [u["id"]], "task": "keep"},
                 "ram crew with the game AI from the start (never commanded): it rams %s %d" % (j["what"], j["k"]))
             return
+        if __import__("twai_towersync").hold(self, j, u, add):   # TS1: together, no tower far ahead (not in bow reach)
+            return
+        __import__("twai_recrewdock").step(self, j, u)   # RCD1: a take-over crew occupies its tower again first, a tower that did not start goes to the game AI
+        if __import__("twai_ladgame").hand(self, j, u, max(1, j.get("since") or 1)):   # LG1
+            add({"name": "Ladder %s" % u["id"], "units": [u["id"]], "task": "release"},
+                "sets up its %s at wall piece %d with the game AI (LG1)" % (self.kinds.get(u["id"]) or "equipment", j["k"]))
+            return
         if j.get("game"):
             add({"name": "Ram %s" % u["id"], "units": [u["id"]], "task": "release"},
                 "rams %s %d with the game AI (TWAI takes it back when the gate is open)" % (j["what"], j["k"]))
@@ -1387,7 +1417,8 @@ class SiegeAttack:
                 self.kinds.get(u["id"]) or "equipment", j["claim"][0]))
             return
         add({"name": "Assault %s" % u["id"], "units": [u["id"]], "task": "assault", "building": j["k"],
-             "building_pos": [j["pos"][0], j["pos"][1]], "run": False},
+             "building_pos": [j["pos"][0], j["pos"][1]], "run": False,
+             "at": __import__("twai_wallkey").at(self.tac, j["k"])},   # WSC1: the wall piece's spot and name for the bridge
             "assault with siege equipment on %s %d at (%.0f, %.0f)" % (j["what"], j["k"], j["pos"][0], j["pos"][1]))
 
     def _foot_groups(self, entry, rest, add, used, stage, fwd, gate, up, tac, team, st, foes, c):
@@ -1407,6 +1438,7 @@ class SiegeAttack:
                 rows = [rest] if len(rest) <= ATT_LINE_MAX else [rest[:(len(rest) + 1) // 2], rest[(len(rest) + 1) // 2:]]
                 for i, row in enumerate(rows):
                     p = (stage[0] - fwd[0] * 45.0 * i, stage[1] - fwd[1] * 45.0 * i)
+                    p = STS.foot_row(self, st, row, p, fwd, gate, foes, i)     # STS1: out of reach with the whole line
                     add({"name": "Stage foot %d" % (i + 1), "units": [u["id"] for u in row], "task": "move",
                          "to": list(p), "shape": "line", "face": list(gate["pos"]), "engage_within_m": 50},
                         "waits out of tower range at the staging line")
@@ -1446,7 +1478,11 @@ class SiegeAttack:
                 at_sq = dist(pos(u), c.plaza) <= ATT_SQUARE_M
                 wps = [] if c.is_inside(u["x"], u["z"]) is True else [list(p) for p in way[:-1]]
                 why = "holds the square" if at_sq else "goes in through %s to the square" % g["name"]
-                if ways and not at_sq:
+                sqw = (self.__dict__.get("_gqn_sq") or {}).get(u["id"]) if entry is not None else None
+                if sqw and not at_sq:
+                    wps = [list(p) for p in sqw]      # GQ1c fix 21.12. g: by free streets only
+                    why += " by the free streets"
+                elif ways and not at_sq:
                     k = n_in % len(ways)
                     n_in += 1
                     # only the street points still ahead of the unit (nearer to the square than it)
@@ -1462,15 +1498,23 @@ class SiegeAttack:
         # missiles: cover the docking pieces from ATT_MISSILE_COVER_M, shoot the defenders on the wall there
         cover = self.cover_point(sec)
         wall_foes = [e for e in foes if tac.elevated(e) is True]
+        STS.begin(self, st, groups, {u["id"] for u in list(miss) + list(cav) + list(general)}, stage)   # STS1
         for i, u in enumerate(miss):
             if u["id"] in used:
                 continue
             if self.phase == "approach":
-                p = (stage[0] + fwd[0] * 15.0 + lat[0] * (i - len(miss) / 2.0) * 35.0,
-                     stage[1] + fwd[1] * 15.0 + lat[1] * (i - len(miss) / 2.0) * 35.0)
+                fo, o = SGM.duel_order(self, st, u, miss, gate, foes)     # SGM1 (owner 21.12.): a missile duel they win
+                if o is not None:
+                    add(o[0], o[1])
+                    continue
+                p = STS.missiles(self, st, u, miss, stage, fwd, lat, gate, fo, used)
                 add({"name": "Missiles %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p), "shape": "free",
                      "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"])},
                     "missiles in front of the staging line")
+                continue
+            o = SGM.missile_order(self, st, u, i, miss, stage, fwd, lat, gate, foes, opened) if SGM.SGM1_ON else None
+            if o is not None:     # SGM1 (owner 21.12.): no move-up into tower range without a working assault
+                add(o[0], o[1])
                 continue
             rng = (tac.db.get(u["type"]).get("missile") or {}).get("range") or u.get("range") or 120
             tg = [e for e in wall_foes + [e for e in foes if c.is_inside(e["x"], e["z"]) is True]
@@ -1494,27 +1538,28 @@ class SiegeAttack:
                     add(job[0], job[1])
                     continue
                 add({"name": "Artillery %s" % u["id"], "units": [u["id"]], "task": "assault", "building": gate["k"],
-                     "building_pos": list(gate["pos"]), "run": False}, "artillery shoots %s" % gate["name"])
+                     "building_pos": list(gate["pos"]), "run": False, "at": __import__("twai_wallkey").at(self.tac, gate["k"])},
+                    "artillery shoots %s" % gate["name"])   # WSC1: the gate's spot and name
         # cavalry: flanks of the staging line, into the city only when a gate is open and the foot is inside
-        gq = GQ.mounted(self, st, foes, cav, general, entry, add) if (     # GQ1b: riders and the general only through a
-            ATT_GATE_QUEUE and self.phase == "city" and entry is not None) else None   # free gate, riders one at a time
+        cin = SCV.cav_in(self, st, foes, entry)   # SCV1 fix 21.12. b: phase city, or a too weak foot takes the riders along
+        gq = GQ.mounted(self, st, foes, cav, [g for g in general if self.phase == "city"], entry, add) if (   # GQ1b: riders
+            ATT_GATE_QUEUE and cin) else None   # and the general only through a free gate, riders one at a time
         cq = SCV.ready(self, st, foes, cav, gq, entry, used, add)   # SCV1: admitted riders gather, then ride together
-        if ATT_SPREAD and self.phase == "city" and entry is not None and getattr(self, "spread", None) is not None:
+        if ATT_SPREAD and cin and getattr(self, "spread", None) is not None:
             self.spread.cav_step(self, st, foes, [u for u in cav if cq is None or u["id"] in cq], used, add, entry)  # SN
-        if SCV.SCV1_ON and self.phase == "city" and entry is not None:   # SCV1: no run to the square, the rider waits
+        if SCV.SCV1_ON and cin:   # SCV1: no run to the square, the rider waits
             SCV.after(self, st, foes, cav, cq, entry, used, add)
         for i, u in enumerate(cav):
             if u["id"] in used:
                 continue
-            if self.phase == "city" and entry is not None and (cq is None or u["id"] in cq):
+            if cin and (cq is None or u["id"] in cq):
                 way = self.way_in(entry)
                 add({"name": "Cavalry %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(c.plaza),
                      "shape": "free", "positions": [{"unit": u["id"], "x": c.plaza[0], "z": c.plaza[1]}],
                      "waypoints": [list(p) for p in way[:-1]], "run": True, "engage_within_m": 40},
                     "follows the foot through %s to the square" % entry["name"])
             else:
-                side = 1 if i % 2 == 0 else -1
-                p = (stage[0] + lat[0] * side * 140.0 - fwd[0] * 30.0, stage[1] + lat[1] * side * 140.0 - fwd[1] * 30.0)
+                p = STS.rider(self, st, u, cav, stage, fwd, lat, gate, foes, used)   # STS1: one slot per rider
                 add({"name": "Cavalry %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p), "shape": "free",
                      "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"]),
                      "engage_within_m": SCV.guard_m(self, st, u, p, foes)}, "guards the flank of the staging line against sallies")
@@ -1526,11 +1571,13 @@ class SiegeAttack:
                 p = (entry.get("outside") or entry["pos"]) if gq is None else GQ.hold_point(entry, stage, c.is_inside)
                 why = "follows to the gate %s" % entry["name"]
             else:
-                p = (stage[0] - fwd[0] * 70.0, stage[1] - fwd[1] * 70.0)
+                p = STS.general(self, st, u, stage, fwd, lat, gate, foes)
                 why = "General behind the staging line"
             add({"name": "General %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p), "shape": "free",
                  "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"]),
                  "engage_within_m": 40}, why)
+        __import__("twai_misswide").widen(self, st, groups)   # MWD1 (owner 21.12.): missiles wide with a few ranks
+        __import__("twai_missloose").step(self, st)   # LSF1 (owner 21.12.): missiles outside in loose formation
         return groups
 
     def square_ways(self, gate):
@@ -1590,6 +1637,7 @@ class SiegeAttack:
         tac, c = self.tac, self.tac.city
         inside = [e for e in foes if not e.get("routing") and e.get("visible") is not False and e.get("kind") != "ship"
                   and c.is_inside(e["x"], e["z"]) is True and tac.elevated(e) is not True]
+        self._gqn_sq = {}
         if not inside:
             self.city_tg = {}
             return set()
@@ -1604,11 +1652,38 @@ class SiegeAttack:
         free = {u["id"]: u for u in units if not (ATT_STAY_UP and tac.elevated(u) is True)}
         old = getattr(self, "city_tg", {}) or {}
         tg, count = {}, {}
-        for uid, eid in old.items():          # keep a target while it lives (no flicker)
+        if GQ.GQP_ON:     # GQ1c fix 21.12. (owner): by power per way (hold / beat the first enemy), else all onto one
+            busy, ob = {}, {u["id"]: u for u in tac.own(st)}
+            for uid, eid in (getattr(self, "clear", None) or {}).items():   # clear_step's fighters count on their enemy
+                if uid not in free and uid in ob and eid in by:
+                    busy[eid] = busy.get(eid, 0.0) + GQ._pw(tac, ob[uid])
+            gw = GQ.ways(self, st, list(free.values()), foes, entry)     # per way on the street net (None: no net)
+            wok, wm = GQ.way_fn(gw)
+            far = {e["id"]: min([wm(u, e) for u in free.values() if wok(u, e)] or [1e9]) for e in inside}
+            if gw is not None:
+                order = sorted(inside, key=lambda e: (0 if way_d(e) <= ATT_CITY_WAY_M else 1, far[e["id"]], e["id"]))
+            tg = GQ.teams(tac, list(free.values()), order, busy=busy, old=old, ok=wok, way=wm,
+                          mem=self.__dict__.setdefault("_gqp_city", {}), why="in the city")
+            self._gqn_sq = {}
+            for uid, u in sorted(free.items()):       # not needed on a way: a free way to the square, else to the nearest team
+                if uid in tg or gw is None:
+                    continue
+                sq = GQ.square_way(self, st, u, foes, entry)
+                near = [e for e in order if e["id"] in tg.values() and wok(u, e)]
+                if sq is False and near:
+                    tg[uid] = min(near, key=lambda e: (wm(u, e), e["id"]))["id"]
+                elif sq:
+                    self._gqn_sq[uid] = sq
+            for uid, eid in sorted(tg.items()):
+                if old.get(uid) != eid:
+                    tac.log("Siege attack: %s attacks %s in the city (%s) before the square (owner rule: every enemy in "
+                            "the city first, enough power per way)" % (
+                                uid, eid, "on the way to the square" if way_d(by[eid]) <= ATT_CITY_WAY_M else "off the way"))
+        for uid, eid in ([] if GQ.GQP_ON else old.items()):   # keep a target while it lives (no flicker)
             if uid in free and eid in by and count.get(eid, 0) < ATT_CITY_PER_FOE:
                 tg[uid] = eid
                 count[eid] = count.get(eid, 0) + 1
-        for e in order:
+        for e in ([] if GQ.GQP_ON else order):
             while count.get(e["id"], 0) < ATT_CITY_PER_FOE:
                 cands = [u for k, u in free.items() if k not in tg]
                 if not cands:
@@ -1628,6 +1703,10 @@ class SiegeAttack:
                 if g is not None:
                     add(g[0], g[1])
                     continue
+            if GQ.GQP_ON:
+                GQ.attack(self, st, units_by[uid], by[eid], gw, foes, add, "City %s" % uid,
+                          "attacks %s in the city before the square" % eid)
+                continue
             add({"name": "City %s" % uid, "units": [uid], "task": "attack", "target": eid, "run": True,
                  "on_target_lost": "halt"}, "attacks %s in the city before the square" % eid)
         return set(tg)
@@ -1771,7 +1850,18 @@ class SiegeAttack:
             u, e = mine.get(uid), by.get(self.clear[uid])
             if u is None or e is None or dist(pos(u), pos(e)) > ATT_CLEAR_DROP_M:
                 self.clear.pop(uid)
-        count = {}
+        count, pend, was = {}, [], {}
+        gw = GQ.ways(self, st, [u for uid, u in mine.items() if uid not in used], foes) if GQ.GQP_ON else None
+        wok, wm = GQ.way_fn(gw)
+        if GQ.GQP_ON:      # GQ1c fix 21.12.: teams that fell below the hold bar on several enemies are teamed anew
+            pw, ob = {}, {u["id"]: u for u in tac.own(st)}
+            for uid, eid in self.clear.items():
+                if uid in ob and eid in by:
+                    pw[eid] = pw.get(eid, 0.0) + GQ._pw(tac, ob[uid])
+            if len(pw) > 1 and any(p < GQ.GQP_HOLD * GQ._pw(tac, by[eid]) for eid, p in pw.items()):
+                was = {uid: eid for uid, eid in self.clear.items() if uid in mine and uid not in used}
+                for uid in was:
+                    self.clear.pop(uid)
         for eid in self.clear.values():
             count[eid] = count.get(eid, 0) + 1
         for uid, u in sorted(mine.items()):
@@ -1791,9 +1881,12 @@ class SiegeAttack:
                 count[eid] = max(0, count.get(eid, 1) - 1)
                 eid = None
             if eid is None:
-                near = [e for e in bad if dist(pos(u), pos(e)) <= reach(e) and on_way(u, e)
+                near = [e for e in bad if (dist(pos(u), pos(e)) <= reach(e) or was.get(uid) == e["id"]) and on_way(u, e)
                         and not (ATT_STAY_UP and up_now and tac.elevated(e) is not True)]
                 if not near:
+                    continue
+                if GQ.GQP_ON:      # GQ1c fix 21.12.: the units without target are teamed by power below
+                    pend.append(u)
                     continue
                 free = [e for e in near if count.get(e["id"], 0) < ATT_CLEAR_PER_FOE]
                 e = min(free or near, key=lambda f: dist(pos(u), pos(f)))
@@ -1803,8 +1896,36 @@ class SiegeAttack:
                 tac.log("Siege attack: %s clears the way first: attacks %s (%.0f m away, %s) before it goes on%s" % (
                     uid, eid, dist(pos(u), pos(e)), "on the wall" if tac.elevated(e) is True else "inside",
                     " to take %s" % gate["name"] if gate is not None else ""))
+            if GQ.GQP_ON:
+                GQ.attack(self, st, u, by[eid], gw, foes, add, "Clear %s" % uid,
+                          "clears %s before it goes on to the gate or the square" % eid)
+                continue
             add({"name": "Clear %s" % uid, "units": [uid], "task": "attack", "target": eid, "run": True,
                  "on_target_lost": "halt"}, "clears %s before it goes on to the gate or the square" % eid)
+        if pend:   # GQ1c fix 21.12. (owner): enough power per enemy (hold / beat bars, GQ.teams), else all onto one
+            ob, busy = {u["id"]: u for u in tac.own(st)}, {}
+            for uid, eid in self.clear.items():
+                if uid in ob and eid in by:
+                    busy[eid] = busy.get(eid, 0.0) + GQ._pw(tac, ob[uid])
+
+            def may(u, e):
+                return ((dist(pos(u), pos(e)) <= reach(e) or was.get(u["id"]) == e["id"]) and on_way(u, e) and wok(u, e)
+                        and not (ATT_STAY_UP and tac.elevated(u) is True and tac.elevated(e) is not True))
+            order = sorted(bad, key=lambda e: (min(wm(u, e) for u in pend), e["id"]))
+            tg = GQ.teams(tac, pend, order, busy=busy, ok=may, way=wm, old=was, mem=self.__dict__.setdefault("_gqp_clear", {}),
+                          rest="near", why="near them")
+            for u in pend:
+                eid = tg.get(u["id"])
+                if eid is None:
+                    continue
+                e = by[eid]
+                self.clear[u["id"]] = eid
+                if was.get(u["id"]) != eid:
+                    tac.log("Siege attack: %s clears the way first: attacks %s (%.0f m away, %s) before it goes on%s" % (
+                        u["id"], eid, dist(pos(u), pos(e)), "on the wall" if tac.elevated(e) is True else "inside",
+                        " to take %s" % gate["name"] if gate is not None else ""))
+                GQ.attack(self, st, u, e, gw, foes, add, "Clear %s" % u["id"],
+                          "clears %s before it goes on to the gate or the square" % eid)
 
     def gate_team(self, st, units, foes, gate):
         """Z13z10 (ATT_GATE_ONE): ids of the units that go for the gate while no gate is open: one taker (the unit on the
@@ -2045,7 +2166,7 @@ class SiegeAttack:
         if j["what"] == "gate":
             if self._job_gate(tac, j, st, u, uid, d, now):
                 return
-        if self.is_up(u, now):
+        if self.is_up(u, now) or __import__("twai_ladback").inside(self, j, u, now):   # LG2: climbed with the game AI, stands inside
             if not j.get("up"):
                 j["up"] = now
                 tac.log("Siege attack: %s is on the wall (climbed at %s %d)" % (uid, j["what"], j["k"]))
@@ -2057,6 +2178,8 @@ class SiegeAttack:
                 dk = self.docked.get(j["k"])
                 if dk:
                     self.follow[uid] = {"k": j["k"], "to": dk["to"], "since": now}
+            return
+        if __import__("twai_ladgame").keep(j):   # LG1: with the game AI until it is on the wall
             return
         if j.get("docked"):
             return
@@ -2117,7 +2240,8 @@ class SiegeAttack:
         # siege equipment"; a move order later pushed the ram to the gate): the crew of a ram pushes it by a move order
         # to the gate, at the gate attack_building again
         crew = uid in self.veh_crew.values() and (w or 99) < EQUIP_WIDTH_M
-        if ATT_RAM_DIRECT and j["what"] == "gate" and crew and j.get("direct") is None and not j.get("claim"):
+        if (ATT_RAM_DIRECT and j["what"] == "gate" and crew and j.get("direct") is None and not j.get("claim")
+                and not (j.get("pushed") and j.get("walk"))):   # MPW1: it pushes the ram by a move order
             j["direct"], j["start_d"] = now, d
             tac.log("Siege attack: %s holds its ram: attack_building on the gate %d directly, in melee mode (no march "
                     "order)" % (uid, j["k"]))
@@ -2130,11 +2254,13 @@ class SiegeAttack:
                     "what TWAI does not manage; attack_building never rammed)" % (uid, j["k"]))
             return
         if j.get("walk") is not None:
-            if d <= ATT_RAM_AT_GATE_M:
+            if d <= ATT_RAM_AT_GATE_M and MPW.pushed_home(j, d, now):   # MPW1: a push goes on until the ram stands
                 j.pop("walk")
                 j["since"], j["start_d"], j["at_gate"] = now, d, now
                 tac.log("Siege attack: %s stands at %s %d with its %s: attack_building again (ram it)" % (
                     uid, j["what"], j["k"], self.kinds.get(uid) or "equipment"))
+            elif MPW.push_failed(self, j, d, now, uid, ATT_RAM_DIRECT_GAIN_M):   # MPW1
+                pass
             elif not crew and now - j["walk"] >= ATT_RAM_WALK_S:
                 self.jobs.pop(uid)
                 self.no_equip.add(uid)
@@ -2151,6 +2277,8 @@ class SiegeAttack:
             return      # at the gate with the ram: it stays on the gate until the gate breaks or it loses the ram
         wait = ATT_REFUSE_SURE_S if self.kinds.get(uid) in ("tower", "ram") else ATT_REFUSE_S
         if now - j["since"] >= wait and j["start_d"] - d < 10.0 and d > 30.0:
+            if __import__("twai_ladgame").refuse(self, j, uid, now, "did not move in %d s" % wait):   # LG1
+                return
             self.jobs.pop(uid)
             self.no_equip.add(uid)
             if self.kinds.get(uid) == "unknown":
@@ -2162,6 +2290,8 @@ class SiegeAttack:
             if d <= EQUIP_FOOT_M:
                 j.setdefault("foot", now)
                 if now - j["foot"] >= ATT_CLIMB_WAIT_S:
+                    if __import__("twai_ladgame").refuse(self, j, uid, now, "stood %d s at the wall" % ATT_CLIMB_WAIT_S):
+                        return   # LG1
                     self.jobs.pop(uid)
                     self.no_equip.add(uid)
                     if self.kinds.get(uid) == "unknown":
@@ -2171,6 +2301,8 @@ class SiegeAttack:
 
     def _job_gate(self, tac, j, st, u, uid, d, now):
         """SPLIT2: update_jobs part, a job on a gate: gate open, ram keep (RM1), hands on the ram, game control. True = done with this job for this tick."""
+        if RAMGATE_ON and (j.get("hands") is not None or j.get("game")):
+            d = RK.follow_gate(self, st, j, u, d)   # RM1 fix 21.12.: the game AI's gate becomes the ram's gate
         g = next((g for g in tac.city.gates if g.get("k") == j["k"]), None)
         if g is not None and self.gate_open(st, g) and not (RAMKEEP_ON and RK.keep(self, st, u, j, g)):
             self.hands_off(uid, False)
@@ -2195,6 +2327,7 @@ class SiegeAttack:
                 j.pop("hands")
                 self.hands_off(uid, False)
                 j["since"], j["start_d"] = now, d
+                MPW.takeover(self, st, u, j)   # MPW1: occupy at once if it is off its ram
                 tac.log("Siege attack: the game AI did not move the ram of %s %.0f m towards %s in %d s: TWAI takes "
                         "it (attack_building on the gate in melee mode)" % (
                             uid, ATT_RAM_HANDS_GAIN_M, g["name"] if g is not None else j["k"], ATT_RAM_HANDS_OFF_S))
@@ -2225,6 +2358,8 @@ class SiegeAttack:
                 j["game"] = now
                 tac.log("Siege attack: %s stood %d s at the gate %d with its ram, gate health %s -> %s: handed to the "
                         "game AI" % (uid, ATT_RAM_GATE_S, j["k"], j.get("gate_h"), h))
+        elif MPW.push(self, j, d, now, uid, crew):   # MPW1: attack_building does not move it, a move order does
+            return
         elif now - j["direct"] >= ATT_RAM_DIRECT_S and j["start_d"] - d < ATT_RAM_DIRECT_GAIN_M:
             j["game"] = now
             tac.log("Siege attack: %s did not move its ram %.0f m towards the gate %d in %d s with attack_building: "
@@ -2238,11 +2373,14 @@ class SiegeAttack:
 
     def _new_jobs(self, foot, tac, gate, st, now):
         """SPLIT2: update_jobs part, hand out new assault jobs (free docks and the gate) to units that carry equipment."""
+        if RAMGATE_ON and RK.RM_OWN_ON and self.phase in ("assault", "breach", "city"):
+            RK.own_gate(self, st, foot, gate)   # RM1 fix 21.12.: a second ram the game AI drives gets its gate as job
         if self.phase not in ("assault", "breach"):
             return
         taken = {j["k"] for j in self.jobs.values()}
         free_docks = [(p, f) for p, f in self.sector["docks"] if p["k"] not in taken]
-        gate_taken = any(j["what"] == "gate" for j in self.jobs.values())
+        gate_taken = any(j["what"] == "gate" and (not RAMGATE_ON or j["k"] == gate["k"])   # RM1 fix 21.12.: a ram
+                         for j in self.jobs.values())                                       # that took another gate
         if not self.kinds and not self.jobs and self.phase == "assault":
             # nobody looks narrow: the narrowest foot units try first, the next ones when they turn out empty
             r, _med = width_ratios(foot)
@@ -2267,7 +2405,8 @@ class SiegeAttack:
                 self.jobs[u["id"]] = {"what": "gate", "k": gate["k"], "pos": tuple(gate["pos"]), "since": now,
                                       "start_d": dist(pos(u), gate["pos"])}
                 gate_taken = True
-                if ATT_RAM_HANDS_OFF and kind == "ram" and u["id"] not in self.hands_tried:
+                if (ATT_RAM_HANDS_OFF and kind == "ram" and u["id"] not in self.hands_tried
+                        and not MPW.commanded(tac, u["id"])):   # MPW1: the game AI does not lead a commanded crew
                     self.hands_tried.add(u["id"])
                     self.hands_off(u["id"], True)
                     self.jobs[u["id"]]["hands"] = now
@@ -2280,7 +2419,8 @@ class SiegeAttack:
                 continue
             if not free_docks:
                 continue
-            p, f = min(free_docks, key=lambda pf: dist(pos(u), pf[1]))
+            # TWX1 (owner test 20261221_195615): towers go to their pieces side by side (may swap two jobs), else the nearest
+            p, f = __import__("twai_towerorder").pick(self, st, u, free_docks) or min(free_docks, key=lambda pf: dist(pos(u), pf[1]))
             free_docks.remove((p, f))
             self.jobs[u["id"]] = {"what": "wall piece", "k": p["k"], "pos": tuple(p["pos"]), "since": now,
                                   "start_d": dist(pos(u), p["pos"])}
@@ -2331,7 +2471,7 @@ class SiegeAttack:
         if not veh:
             return
         tac, c, now = self.tac, self.tac.city, st["tick"]
-        own = {u["id"]: u for u in tac.own(st) if u.get("kind") == "inf"}
+        own = {u["id"]: u for u in tac.own(st) if u.get("kind") in ("inf", "ranged")}   # XB1b: crossbows push towers
         for i, v in veh.items():
             p = (v["x"], v["z"])
             # only a narrow unit pushes or holds it (G13r: A1.3 stood wide next to the tower it had left for 75 s)
@@ -2346,6 +2486,8 @@ class SiegeAttack:
                     tac.log("Siege attack: vehicle %d is a %s, crew %s" % (i, k, u["id"]))
                 if u["id"] in self.jobs:
                     self.veh_job[i] = dict(self.jobs[u["id"]])
+                elif RAMHOLD_ON:
+                    RK.adopt_holder(self, st, i, u)   # RM1 fix 21.12.: mounted after its take-over timed out
                 self.veh_free.pop(i, None)
             else:
                 self.veh_free.setdefault(i, now)
@@ -2360,7 +2502,8 @@ class SiegeAttack:
                 self.reocc.pop(uid)
                 tac.log("Siege attack: %s stops taking over vehicle %d: %s holds it" % (uid, r["i"], crew))
                 continue
-            if dist(pos(u), (v["x"], v["z"])) <= ATT_VEH_NEAR_M and (u.get("width") or 99) < EQUIP_WIDTH_M:
+            if dist(pos(u), (v["x"], v["z"])) <= ATT_VEH_CREW_M and (u.get("width") or 99) < EQUIP_WIDTH_M:
+                # CN1 21.12.: the designated taker within ATT_VEH_CREW_M (A1.3 stood 23 m from its tower, test 162317)
                 self.reocc.pop(uid)
                 self.veh_crew[r["i"]] = uid
                 kind = self.veh_kind.get(r["i"], "tower")
@@ -2372,9 +2515,12 @@ class SiegeAttack:
                                       "start_d": dist(pos(u), j["pos"])}
                 tac.log("Siege attack: %s took over vehicle %d (%s)%s" % (
                     uid, r["i"], kind, " and goes on to %s %d" % (j["what"], j["k"]) if j else ""))
+                __import__("twai_recrewdock").took_over(self, uid, r["i"], now)   # RCD1: a take-over crew, not a deployment crew
             elif now - r["since"] >= ATT_REOCC_MAX_S:
                 self.reocc.pop(uid)
                 self.no_reocc.add(uid)
+                if RAMHOLD_ON:
+                    RK.late(self, uid, r["i"])   # RM1 fix 21.12.: it may still mount it (adopt_holder)
                 tac.log("Siege attack: %s did not take over vehicle %d in %d s, waits again" % (uid, r["i"], ATT_REOCC_MAX_S))
         if self.open_gates or self.phase not in ("assault", "breach"):
             return
@@ -2402,10 +2548,13 @@ class SiegeAttack:
             cands = [u for u in rest if u["id"] not in self.no_reocc and u["id"] not in self.reocc
                      and u["id"] not in self.follow and u["id"] not in self.tac.hands_off
                      and not (self.burn and u["id"] in self.burn["units"])
+                     and u["id"] not in self.veh_crew.values() and (u.get("width") or 99) >= EQUIP_WIDTH_M   # CN1 21.12.
                      and dist(pos(u), p) <= (ATT_REOCC_RAM_M if ram else ATT_REOCC_M)]
             if ram:
                 # a fresh melee unit (the old crew left it, maybe because it was attacked): no missiles
                 cands = [u for u in cands if u.get("kind") == "inf"] or cands
+            if __import__("twai_misscrew").MSC1_ON:   # MSC1 (owner 21.12.): never a missile unit for any vehicle
+                cands = [u for u in cands if __import__("twai_misscrew").melee(self.tac, u)]
             if not cands:
                 continue
             u = min(cands, key=lambda w: dist(pos(w), p))
@@ -2427,7 +2576,7 @@ class SiegeAttack:
             for g in self.gal.values():
                 g["escort"] = []
             return
-        own = {u["id"]: u for u in tac.own(st) if u.get("kind") == "inf"}
+        own = {u["id"]: u for u in tac.own(st) if u.get("kind") in ("inf", "ranged")}   # XB1b: crossbows push towers
         walls = [j for j in self.jobs.values() if j["what"] == "wall piece" and not j.get("gallery")]
         walls += [dict(j) for j in self.veh_job.values() if j.get("what") == "wall piece"]
         for i, v in sorted(veh.items()):
@@ -2528,7 +2677,8 @@ class SiegeAttack:
             b["units"] = units
             for x in units:
                 add({"name": "Burn %s" % x, "units": [x], "task": "assault", "building": b["k"],
-                     "building_pos": list(b["pos"]), "run": True, "melee": True},
+                     "building_pos": list(b["pos"]), "run": True, "melee": True,
+                     "at": __import__("twai_wallkey").at(self.tac, b["k"])},   # WSC1: the gate's spot and name
                     "sets %s on fire (melee mode)" % b["gate"])
             return
         if self.phase not in ("assault", "breach") or self.open_gates or not rest:
@@ -2714,7 +2864,7 @@ class SiegeAttack:
                 "shoot the defenders on the wall. Open gates: %s. Docked towers at wall pieces: %s. Own men on the wall: %s. "
                 "You may send a unit with the directive action \"assault\" and x, z to the wall piece or gate nearest to "
                 "that point." % (
-                    self.phase, g["name"], g["pos"][0], g["pos"][1], int(ATT_TOWER_RANGE_M), sec["stage"][0],
+                    self.phase, g["name"], g["pos"][0], g["pos"][1], int(STS.tower_range(self)[0]), sec["stage"][0],
                     sec["stage"][1], ATT_TOWER_MAX_W, EQUIP_WIDTH_M, jobs, ATT_FOLLOW_UNITS,
                     ATT_GATE_TAKE_S, int(ATT_GATE_FREE_M), int(ATT_CLEAR_M), int(ATT_CLEAR_MISSILE_M),
                     ", ".join(sorted(self.open_gates)) or "none",

@@ -174,7 +174,10 @@ XY = [(-50, 78), (-58, 84), (-70, 88), (-76, 82), (-80, 92), (-84, 96), (-90, 90
 
 
 def street(types_, on, ticks=(100, 101, 102)):
-    HV.HEAVYFOOT_ON = on
+    """HV1 on against off at the Spread hook alone: the street ways of GQ1c fix g (GQN_ON), which ask HV1 too, are off here
+    (test_twai_gq1c_ways.py C5 checks them; moving() below runs with them on)."""
+    import twai_gatequeue as GQ
+    HV.HEAVYFOOT_ON, GQ.GQN_ON = on, False
     SG.ATT_SPREAD = True
     log = []
     ta = T.Tactician(DB, log=log.append)
@@ -188,7 +191,7 @@ def street(types_, on, ticks=(100, 101, 102)):
     for t in ticks:
         st = mkst(units, t, BROKEN)
         g = sa.step(st, [u for u in st["units"] if u["side"] == "E"], set())
-    HV.HEAVYFOOT_ON = False
+    HV.HEAVYFOOT_ON, GQ.GQN_ON = False, True
     return sa, g, log
 
 

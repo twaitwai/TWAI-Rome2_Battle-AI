@@ -47,9 +47,11 @@ import twai_elephant as EL   # E1: elephants by their own rules (stay in the mel
 import twai_reserve as RS    # RS1: the reserve follows the fight and reinforces a losing line
 import twai_mcover as MC     # MS1: missile foot goes ahead only with cover (escort or behind own melee foot)
 import twai_withdraw as WF   # WF1: withdraw instead of rout, enforced (nothing cancels it, forced when not obeyed)
+import twai_withdrawaway as WAF   # WAF1: a unit that gets the withdraw first runs 100 m away from his units (switch WAF.WAF1_ON)
 import twai_giveup as GU     # GU1: give-up profile per battle type and side (switch GU.GIVEUP_ON in twai_giveup.py)
 import twai_genfind as GF    # NG1: armies without a general (switch GF.NOGEN_ON in twai_genfind.py)
 import twai_retreat as RW    # RW1: leave the field only by withdraw (switch RW.RETREAT_WD_ON in twai_retreat.py)
+import twai_rwsiege as RWS   # RW1g: the general of a siege or settlement attack never withdraws alone (RWS.RW1G_ON)
 import twai_phalanx as PH    # PH1: phalanx formation by belief (switch PHALANX2_ON)
 import twai_streetcav as SC  # SN3a: street cavalry hit and run in the siege defence (switch STREETCAV_ON)
 import twai_cavdefence as CD  # SN5a: no frontal cavalry charge in the defence, re-plan after a fall back (CD.CD_ON)
@@ -105,11 +107,13 @@ import twai_terrrecheck as TRC  # MX4: TERR1 once more when the TERR2 battle map
 import twai_command as CMD  # CMD1: sectors and formations board tac.board, measure only (CMD.CMD1_ON)
 import twai_genguard as GG  # GE3: sticky guards on the rider at the general, keep-away from faster riders (GG.GE3_ON)
 import twai_genfire as GFR  # GE1 fix: the general leaves the range of missile units that hit him (GFR.GE1_FIRE_ON)
+import twai_fireshelter as FSH  # UF3: settlement defence under unanswered fire: shelter or sortie (FSH.UF3_ON)
 import twai_genpos as GP  # GE4: the general behind the centre, the escort only when a threat goes for him (GP.GE4_ON)
 import twai_genhome as GH  # GE4 fix 14.12.: every general behind his own line or gap group (GH.GE4_MULTI_ON)
 import twai_linekeep as LK  # LC1: a side job takes a line 1 unit only where it is effective (LK.LC1_ON)
 import twai_pikewall as PKW  # PKW1: own pikes as one unbroken wall in line 1 (PKW.PKW1_ON)
 import twai_formation as CO  # CO1: line 1 and 2 advance closed, at most 10 s of march ahead (CO.CO1_ON)
+import twai_dplthru as DPT  # DPL6: a rider-heavy army with no way round the traps rides through them (DPT.DPL6_ON)
 import twai_lineintact as LH  # LH1: the line stays intact until every enemy land unit is engaged (LH.LH1_ON)
 import twai_advtell as ADV  # ADV3: engine refusals told to Claude, LH1-held units not offered (ADV.ADV3_ON)
 import twai_pairfront as PRF  # PR1: frontal pairing of line 1 from 100 m, contact by distance (PRF.PR1_ON)
@@ -126,6 +130,7 @@ import twai_bracecharge as BRC  # BR1: spears, hoplites, pikes brace for a charg
 import twai_anchorpace as AP  # AP1: the anchor waits while it is more than 40 m ahead of the line (AP.AP1_ON)
 import twai_cavhold as CH  # CH1: cavalry waits behind own spears while outnumbered (CH.CH1_ON)
 import twai_cavsweep as CSW  # CS1: cavalry superiority sweep (CSW.CS1_ON)
+import twai_mcavprey as MCP  # MCP1: the hammer hunt chases enemy missile riders by the speed/strength matrix (MCP.MCP1_ON)
 import twai_cmdcav as CMDC  # CMD4: cavalry leader, the riders and the mounted general as one group (CMDC.CMD4_ON)
 import twai_cmdbait as BT  # CMD4f: cavalry bait plan; fix: a sortie keeps its rider (BT.CMD4F_FIX_ON)
 import twai_gamespeed as SPD  # SPD1: ticks per Python step at every battle speed (SPD.SPD1_ON)
@@ -666,6 +671,8 @@ SIEGE_WALL_DRAG_MAX_M = 90.0   # ... width at most this
 SIEGE_ARCHER_DOWN = True       # Z13z4 (owner G13w3): missiles come down inside instead of moving along the walkway
                                # (dock near, quiet section) and shoot from below with attack orders (focus: ladders, towers)
 SIEGE_FORM_OFF_UP = True       # Z13z4: phalanx / defensive / shield formations off before a unit goes up onto the wall
+OCCUPY_NOFORM_ON = True        # Z13v fix 21.12. (A1.5 got the phalanx on its way to take over a ram): no formation
+#                                toggle for a unit with the occupy task (siege equipment crew)
 SIEGE_FORM_UP_HOLD_S = 60      # Z13z5: ... and not on again for this long (G13w4: on/off every 6 s while it climbed)
 SIEGE_OUT_GUARD = True         # Z13z5 (G13w4: A1.11 walked out of the West gate on its way up): defence foot outside the walls ...
 SIEGE_OUT_S = 5                # ... for this long goes back in through the nearest gate
@@ -2109,6 +2116,8 @@ class Tactician:
                 self.siege_on = True
                 self.log("Siege mode: AI defends %s (wall, gates, streets instead of a line)" % (
                     getattr(self.city, "tile", "?")))
+            if FSH.FSO.walled_out(self):   # UF3FW (FSO.UF3FW_ON): the force outside plays the field step, the rest the siege
+                return FSH.FSO.siege_out(self, st, foes, groups, used)
             return self.siege_finish(st, foes, groups, used)
 
         if LT.LATE1_ON:   # LATE1: a role-less own unit (late, allied A2.x) gets the set_plan role now, not at the next plan
@@ -2295,6 +2304,7 @@ class Tactician:
         SPG.apply(self, st, groups, foes)   # SP1 (switch SPG.SP1_ON): melee on cavalry charges, spear ids for the executor
         FR.publish(self, st, foes)   # FR1 (switch FR.FR1_ON): pike/phalanx ids for the executor, FR1 log lines
         st["pa1_field"] = True   # PA1 (switch twai_patharound.PA1_ON): field battle, the executor paths round unit blocks
+        DPT.publish(self, st)   # DPL6 (switch DPT.DPL6_ON): st["dpl6_rh"] for PA1, rider army rides through traps when no way round
         if DP.DP1_ON:   # DP1: per unit width of the pikes and hoplites for the executor (field only)
             st["dp1_width"] = DP.widths(self, st)
             WSW.mark(st)   # WS1: u["width_dp1"] for LK.width (PKW1 wall, BA2 and LH1 lanes, BO1 slot laterals)
@@ -2379,6 +2389,8 @@ class Tactician:
             HCC.late(self, st, groups, foes)
         GFR.apply(self, st, groups, foes)   # GE1 fix: the general under missile fire leaves their range (field, village, fort)
         groups = VCY.finish(self, st, foes, groups, used, STREETCAV_ON)   # CTY1 fix 09.12.: village defence, *_VIL_ON
+        if FSH.UF3_ON:   # UF3: settlement defence under fire it cannot answer: shelter out of his range or sortie
+            FSH.apply(self, st, groups, foes)
         if PAD.PA2_ON:   # PA2: a line member attacking the enemy in front of its slot: PA1 takes the direct path
             PAD.mark(self, st, groups, foes)
         if ARB.ARB0_ON:   # ARB0: owner of each unit after the last group writer (FX3: after PA2), churn and ping-pong log only
@@ -2443,6 +2455,8 @@ class Tactician:
         groups = self.siege_filter(groups, st)
         if SL.SL_ON and self.siege_def():   # SN5b: the sortie orders pass the filter (it lets out only directed sallies)
             groups = SL.after(self, groups)
+        if FSH.UF3_ON and self.siege_def():   # UF3: after the filter (a sortie leaves the walls), before SD1 (passes it)
+            FSH.apply(self, st, groups, foes)
         if CTY.CTY1_ON and self.siege_def():   # CTY1: city board (sectors, blockades, goal), measure only; SD1 stays last
             CTY.update(self, st, foes, groups)
         if SD.SD1_ON and self.siege_def():   # SD1: W1/W2 on the final orders, defenders stay inside the walls
@@ -2980,15 +2994,22 @@ class Tactician:
                 prey = [e for e in foes if is_missile(self.db.role_of(e)) and dist(pos(e), wait) < 220
                         and not any(is_spear(self.db.get(x["type"]), self.db.role_of(x)) and dist(pos(x), pos(e)) < 60
                                     for x in foes)]
+                prey = MCP.prey(self, st, units, prey, foes) if MCP.MCP1_ON else prey   # MCP1: leash on the rider
                 prey = PF.prey(self, st, units, prey) if PF.PIKE1_ON else prey   # PIKE1: never through a pike front
                 if prey and self.phase in ("advance", "engage"):
                     keep = {u["id"] for u in units if BT.hunt_yields(self, u["id"], st.get("tick"))}   # CMD4f fix: CMD8a
                     for u in units:
                         if u["id"] in keep:   # CMD4f fix: a sortie or ride back holds its rider: it keeps its wait
                             continue
-                        t = min(prey, key=lambda e: dist(pos(e), pos(u)))
+                        t, kr = MCP.pick(self, st, u, prey, foes) if MCP.MCP1_ON else (
+                            min(prey, key=lambda e: dist(pos(e), pos(u))), None)   # MCP1: the matrix per rider
+                        if t is None:   # MCP1: no prey this rider may take: it keeps its wait
+                            keep.add(u["id"])
+                            continue
                         groups.append({"name": "Hunt %s" % u["id"], "units": [u["id"]], "task": "attack",
                                        "target": t["id"], "run": True, "on_target_lost": "halt"})
+                        if kr:   # MCP1 rule 2: fire attack (skirmish on, MD1 judges the duel)
+                            groups[-1]["keep_range_m"] = kr
                         self.notes[u["id"]] = "hunts missiles %s" % t["id"]
                         used.add(u["id"])
                     units = [u for u in units if u["id"] in keep]   # CMD4f fix: the held riders keep the wait group
@@ -3731,6 +3752,10 @@ class Tactician:
         uid, now = u["id"], st["tick"]
         wd = {"name": "Withdraw %s" % uid, "units": [uid], "task": "withdraw"}
         self.notes[uid] = "withdraws from the battlefield (%s)" % why
+        if WAF.WAF1_ON:   # WAF1 (owner 21.12.): first 100 m away from his units, then the withdraw line (twai_withdrawaway)
+            g = WAF.pre(self, st, u, foes, why, wd)
+            if g is not None:
+                return g
         if WD_FORCE_ON:
             return self.wdf.group(self, st, u, foes, why)   # WF1
         if WD_ONCE:
@@ -4017,6 +4042,8 @@ class Tactician:
         TRIP.check("T02-R4", "hold_now true while no_leave false", lambda: GU.hold_now(self) and not RW.no_leave(self), self)
         if GU.hold_now(self) or RW.no_leave(self):
             return None   # GU1 / RW1: hold profile: no withdraw for anyone, the general included, hopeless or not
+        if RWS.gen_stays(self, st, g, False):
+            return None   # RW1g: siege or settlement attack: the general never withdraws alone
         mates =[a for a in own if a["id"] != g["id"] and not TRIP.rt(a, "T01-538", "twai_tactics.Tactician.general_withdraw") and dist(pos(a), pos(g)) < GENERAL_ALONE_M]
         if mates:
             return None
@@ -4274,7 +4301,8 @@ class Tactician:
                 continue
             if now - self.ability_t.get(uid, -99) < ABILITY_GAP:
                 continue
-            if g.get("task") in ("assault", "zone", "keep", "defend", "release") or g.get("free_form") or g.get("pure"):
+            if g.get("task") in ("assault", "zone", "keep", "defend", "release") or g.get("free_form") or g.get("pure") \
+                    or (OCCUPY_NOFORM_ON and g.get("task") == "occupy"):
                 continue   # Z13v: no formation for units with siege equipment, on wall places or going up a tower
             near_wall = self.siege_wall_close(u)
             if near_wall and self.siege_att() and self.siege_wall_close(u, SIEGE_ATT_NO_FORM_M):

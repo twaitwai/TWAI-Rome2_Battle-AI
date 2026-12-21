@@ -75,6 +75,7 @@ OWNERS = [
     # GH2: all free riders mass on his far general (twai_genmass), over JG1, CMD4 and roles
     ("GH2 ", "GH2", "task", "F"),
     ("CAU1 ", "CAU1", "safety", "F"),   # CAU1 (twai_caution): the caution offers weighed against the attack
+    ("UF3 ", "UF3", "safety", "R"),   # UF3 (twai_fireshelter): settlement defence under unanswered fire, shelter or sortie
     ("SG1 ", "SG1", "task", "S"),   # SG1: walled city defence, wall door blocks, wall fire, last stand (twai_citywall2)
     ("Relief MX1", "MX1", "shape", "F"),   # MX1: idle line 2 behind the hardest fighting line 1 unit (twai_line2help)
     ("Relief", "H4", "safety", "F"), ("Escort of", "MS1", "safety", "R"), ("Missiles covered", "MS1", "safety", "R"),

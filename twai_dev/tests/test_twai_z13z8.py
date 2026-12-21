@@ -327,7 +327,7 @@ gs = s4c.step(sto(arm + cands, 301, gate_h=0.0), cands, set())
 att_on = {}
 for g in gs:
     if g["name"].startswith("City"):
-        att_on.setdefault(g["target"], []).append(g["units"][0])
+        att_on.setdefault(s4c.city_tg[g["units"][0]], []).append(g["units"][0])   # GQ1c fix g: the order may be a street walk
 check("4c enemies inside on and off the way get attackers before the square (%s)" % att_on,
       "E1.4" in att_on and "E1.6" in att_on and all(len(v) <= SG.ATT_CITY_PER_FOE for v in att_on.values()),
       (att_on, rp, qo))

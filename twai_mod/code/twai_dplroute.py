@@ -25,11 +25,17 @@ Hooks (each at most a few lines, switch DPL3C_ON):
 - twai_streetcav.plan_route: way_m() adds the barricade metres at the rider's speed to the scored length.
 - twai_streets.Spread._cav_step: trap_ids() join the closed streets (siege riders, round ways).
 - twai_route.def_way: foot_extra() barricade metres for the village defence street walk.
+- DPL6 (owner 21.12.): lift() / trap_on() / thru_ids() / thru_mark() / thru_ok(), used by twai_dplthru (a rider-heavy army that
+  finds no way round the traps rides through them: the way with the fewest trap items, else the shortest).
 No orders are written here: the existing systems choose (arbitration unchanged). Never raises."""
+import contextlib
 import math
 import os
 import time
 
+TRAP_KEEP_ON = True         # DPL5 (owner 21.12.): a trap seen placed stays for the whole battle (its damage is not
+#                             tracked yet); barricades still go when the reader says gone. The memory clears when the
+#                             file is not "ok" (between battles) or goes stale
 DPL3C_ON = True             # DPL3c (owner 19.12.): riders round traps, everyone round / through barricades by time
 FILE_NAME = "twai_deployables_mem.json"
 FILE_OVERRIDE = None        # tests: full path of the json file (else DIR, else the game folder)
@@ -47,12 +53,18 @@ CHAIN_GAP_M = 30.0          # fix 19.12.: items of one kind whose circles are le
 CHAIN_STEP_M = 0.75         # ... covered by filler circles every CHAIN_STEP_M radius along the segment between them
 GOAL_OUT_M = 3.0            # fix 19.12.: a slot inside a footprint moves out to its edge plus the mover's half width plus this
 MOUTH_M = 30.0              # an item in an open area closes the street mouths this near (as twai_streetcav.SC_MOUTH_M)
+THRU_EXTRA_M = 100.0        # DPL6 (owner 21.12.): metres added per trap item on a street while the closure is lifted (fewest traps first)
+THRU_KEEP_S = 120           # DPL6: a ride planned through traps may pass them this long (replan does not call it "trap on the way")
 TRAP_WORDS = ("stake", "spike", "caltrop", "sharp_stone", "brimstone")   # trap kinds (deployable keys)
 BARR_WORDS = ("barricade",)  # barricade kinds; other kinds (fireball: not a ground item) are left out
 DEF_HP = {"barricade": 4000.0}   # hit points when neither the item nor DPL2's table has them
 
-_F = {"chk": None, "mtime": None, "t": None, "items": [], "tab": None}
+_F = {"chk": None, "mtime": None, "t": None, "items": [], "tab": None, "kept": {}}
 _CITY = {}
+_LIFT = {"on": False}       # DPL6: True inside lift(): trap streets are not closed, they cost THRU_EXTRA_M per item
+_THRU = {}                  # DPL6: unit id -> tick of its last ride planned through traps
+_SAID = set()               # DPL6: (unit id, trap ids) already logged
+_FQ = []                    # DPL6: field ride-throughs waiting for the tactician's log (unit id, trap ids)
 
 
 def _num(v):
@@ -128,13 +140,20 @@ def parse(text):
         return None, None
     out = []
     for e in d["items"]:
-        if not isinstance(e, dict) or e.get("gone") is not False:
-            continue
+        if not isinstance(e, dict) or (e.get("gone") is not False and not (
+                TRAP_KEEP_ON and "dpl %s %s" % (str(e.get("kind")).replace("deployable_", ""), e.get("id")) in _F["kept"])):
+            continue   # DPL5: a gone trap stays only when it was seen placed before
         x, z, c = _num(e.get("x")), _num(e.get("z")), cls_of(e.get("kind"))
         if x is None or z is None or c is None or (x == 0 and z == 0):
             continue   # fix 19.12.: (0, 0) is an unplaced pool item (safety net, the reader leaves them out)
         out.append({"id": "dpl %s %s" % (str(e.get("kind")).replace("deployable_", ""), e.get("id")),
                     "kind": e.get("kind"), "cls": c, "x": x, "z": z, "r": radius(e.get("kind")), "hp": e.get("hp")})
+    if TRAP_KEEP_ON:   # DPL5: traps seen before stay, also after the reader dropped them
+        ids = {o["id"] for o in out}
+        for o in out:
+            if o["cls"] == "trap":
+                _F["kept"][o["id"]] = o
+        out += [o for k, o in _F["kept"].items() if k not in ids]
     return out + chain(out), t
 
 
@@ -173,18 +192,25 @@ def items():
             elif mt != _F["mtime"]:
                 with open(path, encoding="utf-8-sig", errors="replace") as f:
                     its, t = parse(f.read())
+                if t is None:
+                    _F["kept"] = {}   # DPL5: no battle in the file: forget the kept traps
                 _F.update(mtime=mt, t=t, items=its or [])
         except Exception:  # noqa
             _F.update(mtime=None, t=None, items=[])
     if _F["t"] is None or now - _F["t"] > STALE_S:
+        _F["kept"] = {}   # DPL5: stale file: the next battle starts without old traps
         return []
     return _F["items"]
 
 
 def reset():
     """Forget the file and the city caches (tests, a new battle)."""
-    _F.update(chk=None, mtime=None, t=None, items=[], tab=None)
+    _F.update(chk=None, mtime=None, t=None, items=[], tab=None, kept={})
     _CITY.clear()
+    _LIFT["on"] = False
+    _THRU.clear()
+    _SAID.clear()
+    del _FQ[:]
 
 
 # ---------------------------------------------------------------- field (PA1)
@@ -271,7 +297,7 @@ def _net(c):
     if key in _CITY:
         return _CITY[key]
     import twai_streets as STR
-    traps, barr = {}, {}
+    traps, barr, tids = {}, {}, {}
     es = STR.edges(c)
     for i in its:
         p = (i["x"], i["z"])
@@ -283,18 +309,20 @@ def _net(c):
         for eid in ids:
             if i["cls"] == "trap":
                 traps[eid] = i["kind"]
+                tids.setdefault(eid, []).append(i["id"])   # DPL6: the item ids per street (for the log, the fewest-traps pick)
             elif not i.get("fill"):
                 barr[eid] = barr.get(eid, 0.0) + break_s(i["kind"], i["hp"])
     if len(_CITY) > 8:
         _CITY.clear()
     _CITY[key] = (traps, barr)
+    _CITY[("ids",) + key] = tids
     return traps, barr
 
 
 def trap_ids(c):
-    """Street ids with a trap (closed for riders in both directions)."""
+    """Street ids with a trap (closed for riders in both directions). DPL6: none inside lift()."""
     try:
-        return set(_net(c)[0])
+        return set() if _LIFT["on"] else set(_net(c)[0])
     except Exception:  # noqa
         return set()
 
@@ -309,6 +337,10 @@ def cav_net(c, avoid, extra):
         ex = dict(extra or {})
         for eid, s in barr.items():
             ex[eid] = ex.get(eid, 0.0) + s * REF_CAV_MS
+        if _LIFT["on"]:   # DPL6: the trap streets stay open, each trap item costs THRU_EXTRA_M metres
+            for eid, ids in trap_items(c).items():
+                ex[eid] = ex.get(eid, 0.0) + THRU_EXTRA_M * len(ids)
+            return avoid, ex
         return set(avoid or ()) | set(traps), ex
     except Exception:  # noqa
         return avoid, extra
@@ -338,8 +370,10 @@ def way_m(c, es, spd):
 
 
 def knots_trap(K, k, here, clear=10.0):
-    """twai_cavroute.replan: why the rest of a ride (here, then knots K[k:]) passes a trap, or None."""
+    """twai_cavroute.replan: why the rest of a ride (here, then knots K[k:]) passes a trap, or None. DPL6: None inside lift()."""
     try:
+        if _LIFT["on"]:
+            return None
         traps = [i for i in items() if i["cls"] == "trap"]
         if not traps or not K:
             return None
@@ -351,3 +385,52 @@ def knots_trap(K, k, here, clear=10.0):
         return None
     except Exception:  # noqa
         return None
+
+
+# ---------------------------------------------------------------- DPL6: riders ride through traps when no way round exists
+
+@contextlib.contextmanager
+def lift():
+    """DPL6 (owner 21.12.): inside this block the trap streets are not closed (trap_ids empty, cav_net adds THRU_EXTRA_M metres
+    per trap item instead, knots_trap says None). The caller (twai_dplthru) uses it only for a rider-heavy army whose search with
+    the traps closed found no way."""
+    was = _LIFT["on"]
+    _LIFT["on"] = True
+    try:
+        yield
+    finally:
+        _LIFT["on"] = was
+
+
+def trap_items(c):
+    """{street id: [trap item ids]} of the city c (the items that close that street), {} without traps."""
+    try:
+        _net(c)
+        return dict(_CITY.get(("ids", id(c), _F["mtime"])) or {})
+    except Exception:  # noqa
+        return {}
+
+
+def trap_on(c, es):
+    """The distinct trap item ids on the streets es (edge dicts), sorted."""
+    try:
+        ti = trap_items(c)
+        return sorted({i for e in es or () for i in ti.get(e["id"], ())})
+    except Exception:  # noqa
+        return []
+
+
+def thru_ids(c, es):
+    """The trap item ids on the way es while lift() is on (a way planned through traps), else []."""
+    return trap_on(c, es) if _LIFT["on"] else []
+
+
+def thru_mark(uid, now):
+    """A ride of uid was planned through traps (DPL6); replan lets it pass them for THRU_KEEP_S."""
+    _THRU[uid] = now
+
+
+def thru_ok(uid, now):
+    """True while uid's ride planned through traps may pass them (twai_cavroute.replan)."""
+    t = _THRU.get(uid)
+    return t is not None and 0 <= now - t <= THRU_KEEP_S

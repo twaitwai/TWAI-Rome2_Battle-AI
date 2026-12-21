@@ -247,6 +247,9 @@ def judge(tac, st, u, g):
     """None when the order may stand, else (reason key, words); the key holds the unit and its aim (log rate)."""
     if g.get("task") in PASS_TASKS:
         return None
+    FSH = sys.modules.get("twai_fireshelter")   # UF3 (owner 20.12.): its shelter and sortie under unanswered fire pass
+    if FSH is not None and FSH.passes(tac, u, g):
+        return None
     out = outside(tac, u)
     if out:
         if returning(tac, st, u, g):
@@ -381,6 +384,9 @@ def sortie_veto(tac, st, t, riders=(), say=True):
     """twai_sally.plan (quiet in the team loop, logged before a launch): reason why SN5b must not ride out to t, None
     when the hunt of W1a is open. riders: the team SN5b would send (fence() checks the same team every tick)."""
     try:
+        FSH = sys.modules.get("twai_fireshelter")   # UF3: SN5b riders may support a UF3 sortie on t
+        if FSH is not None and FSH.open_target(tac, t):
+            return None
         if not tac.is_general(t):
             why = "W1, SN5b rides out in melee: only the hunt on the enemy general leaves the walls"
         else:

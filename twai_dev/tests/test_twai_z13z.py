@@ -6,6 +6,8 @@ vehicle that has one (crews stood 15-16 m from the vehicle point), a crew that d
 by script, Claude's directives for crews are refused, no phalanx toggle for crews.
 Needs the Brundisium map (TWAI_GAME with twai\\data\\twai_karten) and twai_units.json. Run: PYTHONPATH=. python3 test_twai_z13z.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
+import twai_towersync as _TS  # noqa: E402
+_TS.TS1_ON = False   # TS1 (21.12.) holds towers for each other; this older scenario checks other rules
 import importlib.util
 import math
 import os

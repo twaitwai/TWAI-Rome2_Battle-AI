@@ -44,6 +44,10 @@ from twai_unitq import dist_pt as _d
 from twai_unitq import xz_pos as _p
 
 
+SE1_GAME_STUCK_S = 90   # CN1 21.12. (test 20261221_171647): A1.4 held its tower with the game AI (LG1), the game AI let it
+#                         stand 30 s and SE1 sent it back to the staging line; a game AI job gets this long
+
+
 def _mem(sa):
     m = getattr(sa, "se1", None)
     if m is None:
@@ -174,7 +178,7 @@ def _release(sa, st, foot):
                 sa.kinds.get(uid) or "equipment", ",".join(str(i) for i in known), gone_s)
             if last:
                 why += ", last seen at (%.0f, %.0f)" % last
-        elif stand_s >= SE1_STUCK_S:
+        elif stand_s >= (SE1_GAME_STUCK_S if j.get("game") else SE1_STUCK_S):   # CN1 21.12.: the game AI may wait
             why = "stands %d s with its %s, engine destroyed or stuck (%s" % (
                 stand_s, sa.kinds.get(uid) or "equipment",
                 "vehicle %s still in the state at (%.0f, %.0f)" % (hit[0], hit[1][0], hit[1][1]) if hit

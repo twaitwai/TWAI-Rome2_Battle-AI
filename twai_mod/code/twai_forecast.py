@@ -203,18 +203,18 @@ def really(tac, st, u, x, foes, here, join, mates=()):
         return here, join, []
 
 
-def decide(tac, st, u, x, foes, own, mates=(), urgent=False, who="GN1", span=None):
+def decide(tac, st, u, x, foes, own, mates=(), urgent=False, who="GN1", span=None, whole=()):
     """(go, ratio) for rider u taking on x in a long fight; logs the decision (see the module text).
     span (REPLY1, optional): the whole move in seconds when the caller knows it (strike plus way back, a hammer cycle,
     a help ride): ENEMY joiners are counted over max(FC_WINDOW_S, span) and the escape over it too; None = 25 s."""
     try:
-        return _decide(tac, st, u, x, foes, own, mates, urgent, who, span)
+        return _decide(tac, st, u, x, foes, own, mates, urgent, who, span, whole)
     except Exception as ex:  # noqa
         tac.log("%s: forecast error (%s: %s), no long fight" % (who, type(ex).__name__, ex))
         return False, 0.0
 
 
-def _decide(tac, st, u, x, foes, own, mates, urgent, who, span=None):
+def _decide(tac, st, u, x, foes, own, mates, urgent, who, span=None, whole=()):
     CC, FE, F2, NR = _mods()
     now = st["tick"]
     live = [m for m in own if not m.get("routing")]
@@ -254,6 +254,9 @@ def _decide(tac, st, u, x, foes, own, mates, urgent, who, span=None):
     if STR.STR1_ON:   # STR1: own units busy elsewhere count less or not at all; GP flank on the unit counts
         here, ow, fl, busy = STR.fc_own(tac, u, x, here, [m for m, _ in join], [x] + help_ + [f for f, _ in come],
                                         fighting, power, FC_BUSY_W)
+    for m in [m for m in live if m["id"] in whole and m not in here]:   # SCV1 fix 21.12.: a committed pack counts
+        here.append(m)                                                 # every rider riding at x in full
+        ow += power(tac, [m])
     r = fl * ow / max(1e-6, _enemy(tac, st, u, x, [x] + help_ + [f for f, _ in come], own))
     if TM.TR1_ON:   # TR1: the rider's height over the target (kv rules of the load order)
         r *= GX.height_ratio(tac, u, x)
