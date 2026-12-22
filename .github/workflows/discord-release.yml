@@ -1,7 +1,7 @@
 name: Discord release announcement
 
-# Postet bei jedem veroeffentlichten GitHub-Release automatisch
-# eine Ankuendigung mit @Release Pings in den Discord-Kanal "announcements".
+# Posts an announcement with @Release Pings to the Discord channel
+# "announcements" whenever a GitHub release is published.
 on:
   release:
     types: [published]
@@ -13,20 +13,19 @@ jobs:
       - name: Post to Discord
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
-          RELEASE_NAME: ${{ github.event.release.name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_URL: ${{ github.event.release.html_url }}
           RELEASE_BODY: ${{ github.event.release.body }}
         run: |
-          TITLE="${RELEASE_NAME:-$RELEASE_TAG}"
-          # Discord erlaubt max. 4096 Zeichen in der Beschreibung
+          TITLE="TWAI for Rome II ${RELEASE_TAG#v}"
+          # Discord allows max. 4096 characters in the description
           BODY="$(printf '%s' "$RELEASE_BODY" | head -c 3800)"
           jq -n \
-            --arg title "TWAI $TITLE" \
+            --arg title "$TITLE" \
             --arg url "$RELEASE_URL" \
             --arg body "$BODY" \
             '{
-              content: "<@&1579411985206874182> New TWAI version is out!",
+              content: "<@&1579411985206874182> New TWAI version for Rome II is out!",
               allowed_mentions: { roles: ["1579411985206874182"] },
               embeds: [{
                 title: $title,
