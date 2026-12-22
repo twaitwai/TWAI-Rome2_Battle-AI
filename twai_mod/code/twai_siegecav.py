@@ -42,6 +42,7 @@ import twai_tripwire as TRIP   # P2b tripwires (log only)
 import math
 
 import twai_cavapproach as CA
+import twai_cavloose as LO    # SCV1 fix 22.12.: free missiles are a target too (switch LO.LOOSE_ON)
 import twai_dplroute as DPC   # DPL3c: the pack never takes a trap street (DPL6: unless no other way and the army is rider-heavy)
 import twai_dplthru as DT     # DPL6: a rider-heavy army with no way round the traps rides through them (switch DT.DPL6_ON)
 import twai_forecast as FC
@@ -278,12 +279,14 @@ def is_open(sa, st, foes, entry):
         taken[name] = False
     elif held or byp or weak:
         taken[name] = True
-    if taken.get(name) and not near and (pin or byp or weak):
+    free = LO.ids(sa, st, live, entry) if taken.get(name) and not near and not pin else []   # SCV1 fix 22.12.: free missiles
+    if taken.get(name) and not near and (pin or byp or weak or free):
         m["open_t"][name] = now
         why = "own foot (%s) holds the gate area and pins %s" % (held[0]["id"], ", ".join(pin)) if held and pin else (
             "rider army, no fit foot to wait for: free of enemies" if byp else
             "own foot too weak for the city, the riders go in with it: free of enemies" if weak else
-            "the gate area was held, own foot pins %s" % ", ".join(pin))
+            "the gate area was held, own foot pins %s" % ", ".join(pin) if pin else
+            "the gate area was held, free missiles without a spear near them: %s" % ", ".join(free))
     elif near:
         why = "%s stands in the gate area (%.0f m from the inner gate side, %.0f m from the riders' spot)" % (
             near[0]["id"], _d(_p(near[0]), inner), _d(_p(near[0]), base))
@@ -495,6 +498,7 @@ def ride_ok(sp, sa, st, u, foes):
     key = (now, uid, x["id"])
     if key not in m["go"]:
         mates = _pinners(tac, st, [by[i] for i in pl.get("eids", ()) if i in by]) - {uid}
+        mates |= LO.mates(sp, sa, st, u, pl)      # SCV1 fix 22.12.: free missiles: the riders go one after the other, together
         go, r = FC.decide(tac, st, u, x, list(by.values()), tac.own(st), mates=tuple(sorted(mates)), who="SCV1")
         m["go"][key] = (go, r)
     go, r = m["go"][key]
@@ -536,7 +540,7 @@ def strike(sp, sa, tac, st, u, e, w, add, name, d_e, at_end, foes):
             return None
         why = "force check against %s: ratio %.1f, no strike" % (e["id"], r)
     t0 = w.setdefault("scv_hold", now)
-    if now - t0 >= SCV1_HOLD_S:
+    if now - t0 >= LO.hold_s(sp, uid, SCV1_HOLD_S):      # SCV1 fix 22.12.: longer while the next rider comes
         sp.walker.rec.pop(uid, None)
         tac.log(LBL + "%s ends its ride after %d s at its last knot: %s" % (uid, now - t0, why))
         return "gone"

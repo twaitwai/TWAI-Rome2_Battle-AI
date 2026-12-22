@@ -131,6 +131,7 @@ check("a free enemy %.0f m from the riders' spot outside (%.0f m from the inner 
 # ---------------------------------------------------------------- B. wait outside, admit one, ride alone
 print("--- B. riders wait outside until a front is pinned; an admitted rider rides alone on its free way")
 LB = []
+SCV.LO.LOOSE_ON = False      # SCV1 fix 22.12.: free archers open the gate too now; this scene is about the pin rule alone
 tb, sb = attacker([GEN] + PIN + [R20, R21] + FAR + BOWS, LB)
 gs = run(sb, [GEN] + PIN + [R20, R21] + FAR + BOWS, 100)
 q = sb._gq1
@@ -142,6 +143,7 @@ check("nobody pinned: no rider admitted, both keep their outside flank slots (%s
 tb.directives = {"A1.20": ({"unit": "A1.20", "action": "attack", "target": "E1.7"}, 400, 100)}
 w5 = sb.crew_busy("A1.20")
 tb.directives = {}
+SCV.LO.LOOSE_ON = True
 check("Claude's directive into the city for a rider waiting outside is refused while the gate is closed for riders (%s)" % w5,
       w5 and "waits outside" in w5 and "SCV1" in w5, w5)
 LC = []

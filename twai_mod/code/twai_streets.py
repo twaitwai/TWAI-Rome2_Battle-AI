@@ -214,7 +214,9 @@ class Spread:
         import twai_cavapproach as CA   # SN4b: final approach, lurk (switch twai_cavapproach.CA_ON)
         import twai_siegecav as SCV     # SCV1: riders never ahead alone (switch twai_siegecav.SCV1_ON)
         self.RT, self.CR, self.CA, self.walker, self.cl_bad = RT, CR, CA, walker or RT.Walker(), {}
-        self.SCV = SCV
+        import twai_cavloose as LO      # SCV1 fix 22.12.: free missiles are a target too (switch twai_cavloose.LOOSE_ON)
+        self.SCV, self.LO = SCV, LO
+        self.block_lo = {}        # as block, for rides at free missiles only (a stuck ride elsewhere does not bar them)
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
@@ -280,7 +282,7 @@ class Spread:
         shun = (lambda f: self.spear(tac, f)) if r.get("cav") else None
         scv = bool(r.get("cav")) and self.SCV.SCV1_ON     # SCV1: no way through a blockade, strike only near and in force
         return self.walker.order(tac, st, u, live, add, ("Cavalry %s" if r.get("cav") else "Round %s") % u["id"],
-                                 self.speed(tac, u), shun=self.SCV.shun(tac, st, u, shun, r.get("eids")) if scv else shun,
+                                 self.speed(tac, u), shun=self.LO.shun(self, sa, st, u, r, live, self.SCV.shun(tac, st, u, shun, r.get("eids"))) if scv else shun,
                                  final=self.CA.final if r.get("cav") else None, guard=self.SCV.guard(self, sa) if scv else None)
 
     def keep(self, sa, st, cand, by, add, cav=False):
@@ -301,10 +303,12 @@ class Spread:
                 if u is not None and alive:
                     tac.log("Siege attack: street net: %s did not get round in %d s, attacks directly" % (uid, r["limit"]))
                     self.block[uid] = now + SN_RETRY_S
+                    if r.get("loose"):
+                        self.block_lo[uid] = now + SN_RETRY_S
                 self.plan.pop(uid)
                 self.walker.drop(uid)
                 continue
-            if cav and self.CA.drop(self, tac, st, u, r, by):    # SN4: arrival forbidden now (SN4b: then lurk)
+            if cav and (self.LO.drop(self, sa, st, u, r, by) or self.CA.drop(self, tac, st, u, r, by)):    # SN4: arrival forbidden now (SN4b: then lurk)
                 self.plan.pop(uid)
                 self.walker.drop(uid)
                 continue
@@ -312,6 +316,8 @@ class Spread:
             if res in ("gone", "stuck"):
                 if res == "stuck":
                     self.block[uid] = now + SN_RETRY_S
+                    if r.get("loose"):
+                        self.block_lo[uid] = now + SN_RETRY_S
                 self.plan.pop(uid)
                 continue
             key = locate(tac.city, pos(alive[0]))     # the front its enemies stand on now
@@ -537,30 +543,34 @@ class Spread:
         pinned = self.CA.fit(self, tac, st, pinned, bool(cand))     # SN4b: spears pinned 5 s and still
         scv, pk = self.SCV.SCV1_ON, {fr["key"] for fr in pinned}    # SCV1: blockades closed, class 1 only when pinned
         closed |= self.SCV.blockade(tac, st, F) if scv else set()
+        loose = self.LO.targets(sa, st, live, F) if scv else {}     # SCV1 fix 22.12.: free missiles, no free spear near them
         rh = self.SCV.bypass(sa, st)    # SCV1 fix 12.12.: a rider army (no fit foot) may ride at any front without spears
         from_role = lambda e: tac.foe_role(e) in ("missile_inf", "javelin_inf", "artillery") or e.get("general") or rh
 
-        def find(uid, src, k0, ref, pen=None, extra=None):
+        def find(uid, src, k0, ref, pen=None, extra=None, lo=False):
             """The best way (score, way, foes, why, src) for rider uid, or None. closed plus the trap streets (DPL3c: never ridden,
             both ways; none inside DPC.lift()). DPL6 lift pass: pen(edges) is added to the score (fewest traps first), extra to
-            round_way's metres."""
+            round_way's metres. lo: only the free missiles of `loose`, near enough for SCV1's ride time (SCV1 fix 22.12.)."""
             best, cl0, pen = None, closed | DPC.trap_ids(c), pen or (lambda es: 0.0)
-            if self.block.get(uid, -1) <= now:
+            if (self.block_lo if lo else self.block).get(uid, -1) <= now:
                 for k, fr in F.items():       # 1. soft targets on a front without spears
-                    soft = self.CA.pick(self, uid, [f for f in fr["foes"] if from_role(f)], by, now)
-                    if sp[k] or not soft or (scv and k not in pk):
+                    soft = self.CA.pick(self, uid, loose.get(k, []) if lo else [f for f in fr["foes"] if from_role(f)], by, now)
+                    if not soft or (not lo and (sp[k] or (scv and k not in pk))):
                         continue
                     cl = cl0 - front_edges(c, fr) if scv else cl0
+                    if lo:      # no way through a street or area another front fights in: round it, or the rider waits
+                        cl = cl | {i for k2, f2 in F.items() if k2 != k for i in front_edges(c, f2)}
                     ends = [fr["node"]] if fr["edge"] is None else [fr["edge"]["a"], fr["edge"]["b"]]
                     rs = self.CR.front_ways(tac, st, fr, soft, src, cl) if self.CR.CR_ON else [
                         (r[0], r[0], r[1], fr["edge"] is not None) for r in (path(c, src, n, cl) for n in ends) if r]
+                    rs = [r for r in rs if not lo or self.LO.near(tac, cand[uid], r[1])]
                     if rs:                    # (score, metres, edges, last node); SN4: score = ride + side penalties
                         S, L, es, last = min(rs, key=lambda r: r[0] + pen(r[2]))
                         S += pen(es)
                         if best is None or S < best[0]:
                             best = (S, {"L": L, "es": es, "end": None, "last": last}, soft,
-                                    "missiles and the general", src)
-                if best is None:
+                                    self.LO.WHY if lo else "missiles and the general", src)
+                if best is None and not lo:
                     for fr in [x for x in pinned if self.CA.pick(self, uid, x["foes"], by, now)]:  # 2. the rear of a
                         # pinned front, round by streets without spears
                         w = round_way(c, fr, ref, src, k0, avoid=cl0 - front_edges(c, fr), extra=extra)
@@ -574,7 +584,7 @@ class Spread:
             k0, src, pre, ref = self.start(sa, u, entry)
             if k0 is None or (pre and THR.block(sa, st, u, foes, entry, add)):    # THR1: spears in the gate throat: it waits
                 continue
-            best = find(uid, src, k0, ref)
+            best = find(uid, src, k0, ref) or (find(uid, src, k0, ref, lo=True) if loose else None)
             if best is None and DPT.heavy(tac, st):    # DPL6: a rider army, no way round the traps: once more with them open
                 with DPC.lift():
                     best = find(uid, src, k0, ref, DPT.pen(c), DPT.extra(c))
@@ -584,7 +594,14 @@ class Spread:
                 continue
             if best is not None:
                 r = self.launch(sa, u, ("cav", uid), best[2], best[1], pre, best[4], now, cav=True)
-                if scv and not self.SCV.ride_ok(self, sa, st, u, live):     # SCV1: force check before the ride
+                r["loose"] = best[3] == self.LO.WHY
+                ok = not scv or self.SCV.ride_ok(self, sa, st, u, live)     # SCV1: force check before the ride
+                b2 = find(uid, src, k0, ref, lo=True) if not ok and loose and not r["loose"] else None
+                if b2 is not None:            # SCV1 fix 22.12.: too strong there, the free missiles instead
+                    best = b2
+                    r = self.launch(sa, u, ("cav", uid), best[2], best[1], pre, best[4], now, cav=True)
+                    r["loose"], ok = True, self.SCV.ride_ok(self, sa, st, u, live)
+                if not ok:
                     self.plan.pop(uid, None)
                     self.walker.drop(uid)
                     self.SCV.wait(sa, st, u, entry, add, "force check", foes)
